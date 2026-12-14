@@ -79,7 +79,7 @@ checksum:
   name_template: 'checksums.txt'
 
 # Keyless cosign signatures from the release workflow's identity. Signing
-# checksums.txt covers every archive; go-release.yml signs the image by digest.
+# checksums.txt covers every archive; docker_signs below signs the image.
 # See SECURITY.md to verify.
 signs:
   - cmd: cosign
@@ -90,6 +90,16 @@ signs:
       - "${artifact}"
       - "--yes"
     artifacts: checksum
+
+# Keyless cosign signature on each published image, by digest, from the release
+# workflow's identity (go-release.yml attests provenance for the image too, but
+# a provenance attestation is not a signature). See SECURITY.md to verify.
+docker_signs:
+  - cmd: cosign
+    args:
+      - sign
+      - "${artifact}@${digest}"
+      - "--yes"
 
 snapshot:
   version_template: "{{ incpatch .Version }}-next"

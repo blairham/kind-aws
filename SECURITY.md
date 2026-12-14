@@ -64,8 +64,8 @@ cosign verify-blob \
 sha256sum --check --ignore-missing checksums.txt
 ```
 
-**The image** (`ghcr.io/blairham/kind-eks`, which `create` and `install` load into the cluster) is signed by digest.
-Its tags carry no `v`:
+**The image** (`ghcr.io/blairham/kind-eks`, which `create` and `install` load into the cluster) is signed by digest
+in every release after v0.0.0 (v0.0.0's image carries only the provenance below). Its tags carry no `v`:
 
 ```sh
 cosign verify "ghcr.io/blairham/kind-eks:${VERSION#v}" \
