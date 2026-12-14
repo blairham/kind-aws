@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.0.0 (2026-12-14)
+
+
+### Added
+
+* kind-eks, a kind cluster shaped like EKS ([7a298de](https://github.com/blairham/kind-eks/commit/7a298de57ecf59f68515e7b1d809981bd22f9459))
+
+## Changelog
+
 All notable changes to kind-eks are recorded here. A release's notes are its section here.
 release-please writes every section, the first (0.0.0) included, from the Conventional Commit
 titles of the pull requests it carries (see CONTRIBUTING.md); edit a title, not this file.
