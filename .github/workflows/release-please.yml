@@ -55,8 +55,11 @@ jobs:
     name: Release
     needs: release-please
     if: needs.release-please.outputs.release_created == 'true'
+    # Exactly what release.yml's release job asks for: a called workflow cannot
+    # hold more than its caller grants, and GitHub refuses to start the run.
     permissions:
       contents: write
+      packages: write # the image on ghcr.io
       id-token: write
       attestations: write
     uses: ./.github/workflows/release.yml
