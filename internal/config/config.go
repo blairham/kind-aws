@@ -1,0 +1,257 @@
+// SPDX-FileCopyrightText: 2026 Blair Hamilton
+// SPDX-License-Identifier: Apache-2.0
+
+// Package config reads kind-eks.yml: the shape of the EKS cluster a kind
+// cluster stands in for, and the AWS services it depends on.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+
+	"sigs.k8s.io/yaml"
+)
+
+// DefaultFile is the file name looked for when none is given.
+const DefaultFile = "kind-eks.yml"
+
+// Defaults.
+const (
+	DefaultRegion    = "us-east-1"
+	DefaultAddress   = "127.0.0.1"
+	DefaultS3Port    = 8333
+	DefaultMySQLPort = 3306
+	// OwnClass is the load balancer class of kind-eks's own Services (the S3
+	// endpoint); the load balancer controller always serves it.
+	OwnClass = "kind-eks.blairham.github.io/lb"
+)
+
+// File is kind-eks.yml.
+type File struct {
+	S3           *S3           `json:"s3,omitempty"`
+	Name         string        `json:"name"`
+	NodeImage    string        `json:"nodeImage,omitempty"`
+	Region       string        `json:"region,omitempty"`
+	Path         string        `json:"-"`
+	Dir          string        `json:"-"`
+	NodeGroups   []NodeGroup   `json:"nodeGroups,omitempty"`
+	StorageClass []string      `json:"storageClasses,omitempty"`
+	RDS          []RDS         `json:"rds,omitempty"`
+	PodIdentity  []Association `json:"podIdentity,omitempty"`
+	LoadBalancer LoadBalancer  `json:"loadBalancer"`
+}
+
+// NodeGroup is an EKS managed node group: Count worker nodes with the same
+// labels and taints. GPUs advertises that many nvidia.com/gpu on each node,
+// so pods that request a GPU schedule there (they run on the CPU).
+type NodeGroup struct {
+	Labels map[string]string `json:"labels,omitempty"`
+	Name   string            `json:"name"`
+	Taints []Taint           `json:"taints,omitempty"`
+	Count  int               `json:"count,omitempty"`
+	GPUs   int               `json:"gpus,omitempty"`
+}
+
+// Taint is a node taint.
+type Taint struct {
+	Key    string `json:"key"`
+	Value  string `json:"value,omitempty"`
+	Effect string `json:"effect"`
+}
+
+// LoadBalancer configures the stand-in for the AWS Load Balancer Controller.
+type LoadBalancer struct {
+	// Address is the host address published ports bind to and the address
+	// written into each Service's status; default 127.0.0.1.
+	Address string `json:"address,omitempty"`
+	// Classes are the loadBalancerClass values served, such as
+	// service.k8s.aws/nlb.
+	Classes []string `json:"classes,omitempty"`
+	// Default also serves LoadBalancer Services with no class.
+	Default bool `json:"default,omitempty"`
+}
+
+// RDS is one database instance, reached by its real endpoint name.
+type RDS struct {
+	// Parameters are the instance's DB parameter group: each becomes a
+	// mysqld option, as RDS applies them.
+	Parameters     map[string]string `json:"parameters,omitempty"`
+	Endpoint       string            `json:"endpoint"`
+	Engine         string            `json:"engine,omitempty"`
+	Version        string            `json:"version"`
+	MasterUsername string            `json:"masterUsername"`
+	// MasterPassword may name environment variables (${RDS_PASSWORD}); they
+	// are expanded when the file is read, so the secret stays out of it.
+	MasterPassword string `json:"masterPassword"`
+	Storage        string `json:"storage,omitempty"`
+	Port           int32  `json:"port,omitempty"`
+}
+
+// S3 is the S3 stand-in.
+type S3 struct {
+	Storage string   `json:"storage,omitempty"`
+	Buckets []string `json:"buckets,omitempty"`
+	Port    int32    `json:"port,omitempty"`
+}
+
+// Association is an EKS Pod Identity association: pods running as the
+// service account get the role's credentials.
+type Association struct {
+	S3             *S3Access `json:"s3,omitempty"`
+	Namespace      string    `json:"namespace"`
+	ServiceAccount string    `json:"serviceAccount"`
+	RoleARN        string    `json:"roleArn"`
+}
+
+// S3Access is what the role may do in the S3 stand-in.
+type S3Access struct {
+	Read  []string `json:"read,omitempty"`
+	Write []string `json:"write,omitempty"`
+}
+
+// Key names an association uniquely.
+func (a Association) Key() string { return a.Namespace + "/" + a.ServiceAccount }
+
+// Identifier is the instance identifier: the endpoint's first label.
+func (r RDS) Identifier() string {
+	id, _, _ := strings.Cut(r.Endpoint, ".")
+	return id
+}
+
+// ServiceName is the in-cluster Service the endpoint resolves to.
+func (r RDS) ServiceName() string { return "rds-" + r.Identifier() }
+
+// Load reads kind-eks.yml from path, or from DefaultFile when path is empty.
+func Load(path string) (*File, error) {
+	if path == "" {
+		path = DefaultFile
+	}
+	b, err := os.ReadFile(filepath.Clean(path))
+	if err != nil {
+		return nil, err
+	}
+	var f File
+	if err = yaml.UnmarshalStrict(b, &f); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	f.Path, f.Dir = abs, filepath.Dir(abs)
+	f.defaults()
+	if err := f.Validate(); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return &f, nil
+}
+
+func (f *File) defaults() {
+	if f.Region == "" {
+		f.Region = DefaultRegion
+	}
+	if f.LoadBalancer.Address == "" {
+		f.LoadBalancer.Address = DefaultAddress
+	}
+	for i := range f.NodeGroups {
+		if f.NodeGroups[i].Count == 0 {
+			f.NodeGroups[i].Count = 1
+		}
+	}
+	for i := range f.RDS {
+		r := &f.RDS[i]
+		if r.Engine == "" {
+			r.Engine = "mysql"
+		}
+		if r.Port == 0 {
+			r.Port = DefaultMySQLPort
+		}
+		if r.Storage == "" {
+			r.Storage = "20Gi"
+		}
+		r.MasterPassword = os.ExpandEnv(r.MasterPassword)
+	}
+	if f.S3 != nil {
+		if f.S3.Port == 0 {
+			f.S3.Port = DefaultS3Port
+		}
+		if f.S3.Storage == "" {
+			f.S3.Storage = "50Gi"
+		}
+	}
+}
+
+var dnsLabel = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`)
+
+// Validate reports every problem in the file at once.
+func (f *File) Validate() error {
+	var errs []error
+	if !dnsLabel.MatchString(f.Name) {
+		errs = append(errs, fmt.Errorf("name %q: must be a DNS label (the kind cluster is kind-<name>)", f.Name))
+	}
+	errs = append(errs, f.validateNodeGroups()...)
+	for _, r := range f.RDS {
+		if r.Engine != "mysql" {
+			errs = append(errs, fmt.Errorf("rds %s: engine %q is not supported (mysql only)", r.Endpoint, r.Engine))
+		}
+		if r.Endpoint == "" || r.Version == "" || r.MasterUsername == "" {
+			errs = append(errs, fmt.Errorf("rds %q: endpoint, version and masterUsername are required", r.Endpoint))
+		}
+	}
+	for _, a := range f.PodIdentity {
+		if a.Namespace == "" || a.ServiceAccount == "" || a.RoleARN == "" {
+			errs = append(errs, fmt.Errorf("podIdentity: namespace, serviceAccount and roleArn are required (%s)", a.Key()))
+		}
+		if a.S3 != nil && f.S3 == nil {
+			errs = append(errs, fmt.Errorf("podIdentity %s: grants S3 access but there is no s3: section", a.Key()))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (f *File) validateNodeGroups() []error {
+	var errs []error
+	seen := map[string]bool{}
+	for _, g := range f.NodeGroups {
+		if !dnsLabel.MatchString(g.Name) {
+			errs = append(errs, fmt.Errorf("nodeGroups: name %q must be a DNS label", g.Name))
+		}
+		if seen[g.Name] {
+			errs = append(errs, fmt.Errorf("nodeGroups: %q appears twice", g.Name))
+		}
+		seen[g.Name] = true
+		for _, t := range g.Taints {
+			switch t.Effect {
+			case "NoSchedule", "PreferNoSchedule", "NoExecute":
+			default:
+				errs = append(errs, fmt.Errorf("nodeGroups %s: taint %s has effect %q", g.Name, t.Key, t.Effect))
+			}
+		}
+	}
+	return errs
+}
+
+// ValidateSecrets reports secrets that came out empty: only install needs
+// them, so commands that never apply the add-ons work without them set.
+func (f *File) ValidateSecrets() error {
+	var errs []error
+	for _, r := range f.RDS {
+		if r.MasterPassword == "" {
+			errs = append(errs, fmt.Errorf("rds %s: masterPassword is empty (is its environment variable set?)", r.Endpoint))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// ClusterName is the kind cluster's name.
+func (f *File) ClusterName() string { return f.Name }
+
+// Context is the kube context kind writes for the cluster.
+func (f *File) Context() string { return "kind-" + f.Name }
+
+// Classes is every load balancer class the controller serves.
+func (f *File) Classes() []string { return append([]string{OwnClass}, f.LoadBalancer.Classes...) }

@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a vulnerability
+    url: https://github.com/blairham/kind-eks/security/advisories/new
+    about: Privately, please -- especially kind-eks touching a cluster, context or kubeconfig it did not create, or writing outside its state folder.

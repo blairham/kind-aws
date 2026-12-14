@@ -1,0 +1,13 @@
+// SPDX-FileCopyrightText: 2026 Blair Hamilton
+// SPDX-License-Identifier: Apache-2.0
+
+// Command kind-eks makes a kind cluster shaped like EKS.
+package main
+
+import (
+	"os"
+
+	"github.com/blairham/kind-eks/command"
+)
+
+func main() { os.Exit(command.Run(os.Args[1:])) }

@@ -1,0 +1,6 @@
+build/
+dist/
+coverage.out
+coverage.html
+*.test
+.DS_Store

@@ -1,0 +1,28 @@
+name: Feature request
+description: Something kind-eks should do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What would you like kind-eks to do?
+      description: The problem first, then the change you have in mind.
+    validations:
+      required: true
+  - type: dropdown
+    id: part
+    attributes:
+      label: Which part?
+      options:
+        - a new stand-in (another AWS service an EKS workload depends on)
+        - an existing stand-in behaving more like AWS
+        - the cluster (node groups, add-ons, kubeconfig)
+        - kind-eks.yml
+        - something else
+    validations:
+      required: true
+  - type: textarea
+    id: aws
+    attributes:
+      label: What does EKS (or the AWS service) do here?
+      description: kind-eks follows what the workload sees on EKS; say if this would differ from it.

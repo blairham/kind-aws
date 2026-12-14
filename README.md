@@ -1,0 +1,96 @@
+# kind-eks
+
+[![CI](https://github.com/blairham/kind-eks/actions/workflows/ci.yml/badge.svg)](https://github.com/blairham/kind-eks/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/blairham/kind-eks?sort=semver)](https://github.com/blairham/kind-eks/releases/latest)
+[![CodeQL](https://github.com/blairham/kind-eks/actions/workflows/codeql.yml/badge.svg)](https://github.com/blairham/kind-eks/actions/workflows/codeql.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/blairham/kind-eks/badge)](https://scorecard.dev/viewer/?uri=github.com/blairham/kind-eks)
+[![Go version](https://img.shields.io/github/go-mod/go-version/blairham/kind-eks)](go.mod)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+
+A kind cluster shaped like an EKS cluster, with local stand-ins for the AWS services EKS workloads depend on, so
+the same manifests (or the same compose project through [kind-compose](https://github.com/blairham/kind-compose))
+run on your machine exactly as they run on EKS: same node groups, storage classes, load balancer class, database
+hostname, bucket name and Pod Identity association.
+
+| On EKS | kind-eks stand-in |
+| --- | --- |
+| Managed node groups (labels, taints) | A kind worker per node, labeled `eks.amazonaws.com/nodegroup=<group>` plus the group's labels and taints |
+| GPU node group + NVIDIA device plugin | `nvidia.com/gpu` advertised on the group's nodes (the pods run on the CPU) |
+| metrics-server add-on | metrics-server, always (pinned release manifest, `--kubelet-insecure-tls` for kind's kubelets) |
+| EBS CSI storage classes (`gp3`, ...) | Classes of those names on kind's local-path provisioner |
+| AWS Load Balancer Controller (`service.k8s.aws/nlb`) | A controller beside the nodes that publishes each LoadBalancer Service's ports on this machine and writes the address to its status |
+| RDS (MySQL) | A MySQL per instance with RDS's master user; CoreDNS answers the **real endpoint name** with it, so `DB_HOST` is unchanged |
+| S3 | An S3 API (SeaweedFS) with the same bucket names, published on this machine |
+| EKS Pod Identity | A webhook that gives pods running as an associated service account EKS's environment and token, and an agent at `169.254.170.23` that exchanges the token for the role's credentials, allowed exactly the buckets the association names |
+
+## Use
+
+```sh
+kind-eks create -c kind-eks.yml  # the cluster and every add-on; run again to update
+kubectl --context kind-<name> get nodes
+kind-eks load -node-group default <account>.dkr.ecr.<region>.amazonaws.com/app:v1   # private images, by their ECR names
+kind-eks s3 sync ./data s3://my-bucket/data                                         # seed a bucket
+eval "$(kind-eks s3 env)"; aws s3 ls                                                # the S3 stand-in from this machine
+kind-eks delete
+```
+
+## Install
+
+```sh
+brew install blairham/tap/kind-eks
+make install          # from a checkout, into $(go env GOPATH)/bin
+```
+
+Needs docker (colima, Docker Desktop, ...) and nothing else: kind is used as a library. A release pulls its own
+image, `ghcr.io/blairham/kind-eks:<version>`, the first time it needs it. A build from a checkout uses the locally
+built `kind-eks:dev`, so run `make image` first (or pass `-image`).
+
+See [docs/cli.md](docs/cli.md) for every command and option, [CONTRIBUTING.md](CONTRIBUTING.md) before opening a
+pull request, and [SECURITY.md](SECURITY.md) for what kind-eks can touch and how to verify a release.
+
+## Kubeconfig
+
+`create` and `install` add the context `kind-<name>` to your kubeconfig, so kubectl and k9s see it, and never change
+your current context (`-no-merge-context` skips this). kind-eks also keeps its own copy in
+`$XDG_STATE_HOME/kind-eks/<name>/kubeconfig` (or wherever `-kubeconfig` says).
+
+## kind-eks.yml
+
+```yaml
+name: forever                  # kind cluster "forever", context kind-forever
+region: us-east-1
+nodeGroups:
+  - name: default
+  - name: gpu
+    labels: { forever/workload: gpu }
+    taints: [{ key: nvidia.com/gpu, value: "true", effect: NoSchedule }]
+    gpus: 1
+storageClasses: [gp3]
+loadBalancer:
+  classes: [service.k8s.aws/nlb]
+  address: 127.0.0.1           # where published ports bind, and the Service status address
+rds:
+  - endpoint: app-db.abc123.us-east-1.rds.amazonaws.com
+    version: "8.4"
+    masterUsername: admin
+    masterPassword: ${RDS_PASSWORD}     # expanded from the environment at install
+    parameters:                         # the DB parameter group, as mysqld options
+      log_bin_trust_function_creators: "1"
+s3:
+  buckets: [my-bucket]
+podIdentity:
+  - namespace: app
+    serviceAccount: data-sync
+    roleArn: arn:aws:iam::000000000000:role/data-sync
+    s3: { read: [my-bucket] }
+```
+
+## How the pieces run
+
+One binary and one image (`ghcr.io/blairham/kind-eks`, distroless). In the cluster's `kind-eks` namespace: the webhook
+Deployment, the agent DaemonSet (host network, on every node), SeaweedFS and one MySQL StatefulSet per RDS instance.
+Beside the nodes, on the `kind` docker network: the load balancer controller container and one proxy container per
+LoadBalancer Service. Generated keys and the webhook's certificate are kept across `install`s.
+
+Not emulated: IAM policy beyond bucket read/write, security groups, ALB/Ingress, IRSA, and credential expiry
+(issued credentials state a six-hour expiry; the keys behind them are long-lived).

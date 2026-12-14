@@ -1,0 +1,133 @@
+version: 2
+
+# GoReleaser configuration for kind-eks
+# See: https://goreleaser.com
+project_name: kind-eks
+
+builds:
+  - id: kind-eks
+    binary: kind-eks
+    main: ./cmd/kind-eks
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w
+      - -X github.com/blairham/kind-eks/command.Version={{.Version}}
+
+archives:
+  - id: default
+    ids:
+      - kind-eks
+    formats:
+      - tar.gz
+    # this name template makes the OS and Arch compatible with the results of uname.
+    name_template: >-
+      {{ .ProjectName }}_ {{- title .Os }}_ {{- if eq .Arch "amd64" }}x86_64 {{- else }}{{ .Arch }}{{ end }}
+
+# The image create/install load into the cluster: the release's own linux binaries (Dockerfile target `release`),
+# for both architectures a kind node runs. The CLI defaults to ghcr.io/blairham/kind-eks:<its version>.
+dockers_v2:
+  - id: image
+    ids:
+      - kind-eks
+    images:
+      - ghcr.io/blairham/kind-eks
+    dockerfile: Dockerfile
+    flags:
+      - --target=release
+    platforms:
+      - linux/amd64
+      - linux/arm64
+    sbom: false
+    # `latest` moves only on a real release, never a prerelease tag.
+    tags:
+      - "{{ .Version }}"
+      - "{{ if not .Prerelease }}latest{{ end }}"
+    labels:
+      org.opencontainers.image.title: kind-eks
+      org.opencontainers.image.description: The in-cluster parts of kind-eks, a kind cluster shaped like EKS
+      org.opencontainers.image.url: https://github.com/blairham/kind-eks
+      org.opencontainers.image.source: https://github.com/blairham/kind-eks
+      org.opencontainers.image.licenses: Apache-2.0
+      org.opencontainers.image.version: "{{ .Version }}"
+      org.opencontainers.image.revision: "{{ .FullCommit }}"
+      org.opencontainers.image.created: "{{ .Date }}"
+
+# macOS signing + notarization, matching the other blairham tools. Gated on
+# isEnvSet, so releases still succeed unsigned while the secrets are absent.
+notarize:
+  macos:
+    - enabled: '{{ isEnvSet "MACOS_SIGN_P12" }}'
+      ids:
+        - kind-eks
+      sign:
+        certificate: "{{.Env.MACOS_SIGN_P12}}"
+        password: "{{.Env.MACOS_SIGN_PASSWORD}}"
+      notarize:
+        issuer_id: "{{.Env.MACOS_NOTARY_ISSUER_ID}}"
+        key_id: "{{.Env.MACOS_NOTARY_KEY_ID}}"
+        key: "{{.Env.MACOS_NOTARY_KEY}}"
+        wait: true
+
+checksum:
+  name_template: 'checksums.txt'
+
+# Keyless cosign signatures from the release workflow's identity. Signing
+# checksums.txt covers every archive; go-release.yml signs the image by digest.
+# See SECURITY.md to verify.
+signs:
+  - cmd: cosign
+    signature: "${artifact}.sigstore.json"
+    args:
+      - sign-blob
+      - "--bundle=${signature}"
+      - "${artifact}"
+      - "--yes"
+    artifacts: checksum
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-next"
+
+# The notes are the tag's CHANGELOG.md section, passed by release.yml
+# (go-release.yml) with --release-notes, which replaces the generated commit
+# list. Do not set `changelog.disable`: it skips the stage that reads
+# --release-notes too.
+
+# A formula, not a cask: it builds from the source archive below
+# (`brew install -s`) and pours bottles made from the release's darwin and
+# linux binaries. homebrew_bottles comes from blairham/goreleaser
+# (goreleaser/goreleaser#7342), which release.yml selects with goreleaser-ref;
+# official GoReleaser rejects this key.
+homebrew_bottles:
+  - name: kind-eks
+    ids:
+      - kind-eks
+    repository:
+      owner: blairham
+      name: homebrew-tap
+      token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
+    homepage: https://github.com/blairham/kind-eks
+    description: A kind cluster shaped like EKS, with local stand-ins for RDS, S3, Pod Identity and load balancers
+    license: Apache-2.0
+    # A prerelease does not move the formula.
+    skip_upload: auto
+    test: |
+      system "#{bin}/kind-eks", "version"
+
+# The tarball the formula's `url` points at, for building from source.
+source:
+  enabled: true
+
+release:
+  draft: false
+  replace_existing_draft: true
+  prerelease: auto
+  mode: replace
+  footer: |
+    **Full Changelog**: https://github.com/blairham/kind-eks/compare/{{ .PreviousTag }}...{{ .Tag }}

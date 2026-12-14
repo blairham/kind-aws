@@ -1,0 +1,6 @@
+kind-eks — a kind cluster shaped like EKS, with local stand-ins for the AWS services
+Copyright 2026 Blair Hamilton
+
+This product is licensed under the Apache License, Version 2.0.
+You may obtain a copy of the License in the LICENSE file, or at
+http://www.apache.org/licenses/LICENSE-2.0

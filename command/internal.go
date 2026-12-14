@@ -1,0 +1,270 @@
+// SPDX-FileCopyrightText: 2026 Blair Hamilton
+// SPDX-License-Identifier: Apache-2.0
+
+package command
+
+import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"syscall"
+	"time"
+
+	"github.com/blairham/kind-eks/internal/kube"
+	"github.com/blairham/kind-eks/internal/lb"
+	"github.com/blairham/kind-eks/internal/podidentity"
+	"github.com/blairham/kind-eks/internal/s3sync"
+)
+
+// signalContext ends on SIGTERM or SIGINT.
+func signalContext() (context.Context, context.CancelFunc) {
+	return signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+}
+
+func healthz(mux *http.ServeMux) {
+	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
+		if _, err := w.Write([]byte("ok\n")); err != nil {
+			return // the prober went away
+		}
+	})
+}
+
+// serve runs srv until ctx ends.
+func serve(ctx context.Context, srv *http.Server, ln net.Listener, certFile, keyFile string) error {
+	errc := make(chan error, 1)
+	go func() {
+		if certFile != "" {
+			errc <- srv.ServeTLS(ln, certFile, keyFile)
+		} else {
+			errc <- srv.Serve(ln)
+		}
+	}()
+	select {
+	case err := <-errc:
+		return err
+	case <-ctx.Done():
+		// ctx is done; shutting down still deserves a few seconds
+		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		return srv.Shutdown(sctx)
+	}
+}
+
+// WebhookOptions are the webhook's options.
+type WebhookOptions struct {
+	Config string `long:"config"  required:"true"`
+	TLSDir string `long:"tls-dir" required:"true"`
+	Listen string `long:"listen"                  default:":8443"`
+}
+
+// WebhookCommand runs the pod identity webhook (in the cluster).
+type WebhookCommand struct {
+	Meta
+	opts WebhookOptions
+}
+
+// Synopsis implements cli.Command.
+func (c *WebhookCommand) Synopsis() string {
+	return "Run the pod identity webhook (kind-eks's own pods)"
+}
+
+// Help implements cli.Command.
+func (c *WebhookCommand) Help() string {
+	return "Usage: kind-eks webhook -config=<path> -tls-dir=<dir> [-listen=:8443]"
+}
+
+// Run implements cli.Command.
+func (c *WebhookCommand) Run(args []string) int {
+	if _, ok := c.Parse(cmdWebhook, false, &c.opts, args); !ok {
+		return 1
+	}
+	logger := log.New(c.Err, "webhook: ", log.LstdFlags)
+	ctx, cancel := signalContext()
+	defer cancel()
+	go ensureBuckets(ctx, logger, c.opts.Config)
+	mux := http.NewServeMux()
+	healthz(mux)
+	mux.Handle("/mutate", &podidentity.Webhook{Log: logger, ConfigPath: c.opts.Config})
+	var lc net.ListenConfig
+	ln, err := lc.Listen(ctx, "tcp", c.opts.Listen)
+	if err != nil {
+		return c.result(err)
+	}
+	srv := &http.Server{
+		Handler:           mux,
+		ReadHeaderTimeout: 10 * time.Second,
+		TLSConfig:         &tls.Config{MinVersion: tls.VersionTLS12},
+	}
+	logger.Printf("listening on %s", c.opts.Listen)
+	return c.result(serve(ctx, srv, ln, filepath.Join(c.opts.TLSDir, "tls.crt"), filepath.Join(c.opts.TLSDir, "tls.key")))
+}
+
+// ensureBuckets creates the S3 stand-in's buckets once it answers.
+func ensureBuckets(ctx context.Context, logger *log.Logger, path string) {
+	for {
+		cfg, err := podidentity.LoadConfig(path)
+		if err == nil && (cfg.Admin == nil || len(cfg.Buckets) == 0) {
+			return
+		}
+		if err == nil {
+			c := s3sync.New(cfg.S3Endpoint, cfg.Region, cfg.Admin.AccessKeyID, cfg.Admin.SecretAccessKey)
+			if err = s3sync.EnsureBuckets(ctx, c, cfg.Buckets); err == nil {
+				logger.Printf("buckets ready: %v", cfg.Buckets)
+				return
+			}
+		}
+		logger.Printf("buckets: %v (retrying)", err)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(5 * time.Second):
+		}
+	}
+}
+
+// AgentOptions are the agent's options.
+type AgentOptions struct {
+	Config string `long:"config" required:"true"`
+}
+
+// AgentCommand runs the pod identity agent (on every node).
+type AgentCommand struct {
+	Meta
+	opts AgentOptions
+}
+
+// Synopsis implements cli.Command.
+func (c *AgentCommand) Synopsis() string { return "Run the pod identity agent (kind-eks's own pods)" }
+
+// Help implements cli.Command.
+func (c *AgentCommand) Help() string { return "Usage: kind-eks agent -config=<path>" }
+
+// Run implements cli.Command.
+func (c *AgentCommand) Run(args []string) int {
+	if _, ok := c.Parse(cmdAgent, false, &c.opts, args); !ok {
+		return 1
+	}
+	logger := log.New(c.Err, "agent: ", log.LstdFlags)
+	ctx, cancel := signalContext()
+	defer cancel()
+	if err := podidentity.AddAgentAddress(); err != nil {
+		return c.result(err)
+	}
+	cfg, err := kube.Config("")
+	if err != nil {
+		return c.result(err)
+	}
+	kc, err := kube.New(cfg)
+	if err != nil {
+		return c.result(err)
+	}
+	mux := http.NewServeMux()
+	healthz(mux)
+	mux.Handle("/v1/credentials", &podidentity.Agent{Log: logger, CS: kc.CS, ConfigPath: c.opts.Config})
+	addr := net.JoinHostPort(podidentity.AgentAddress, "80")
+	var lc net.ListenConfig
+	ln, err := lc.Listen(ctx, "tcp", addr)
+	if err != nil {
+		return c.result(err)
+	}
+	logger.Printf("listening on %s", addr)
+	return c.result(serve(ctx, &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}, ln, "", ""))
+}
+
+// LBControllerOptions are the load balancer controller's options.
+type LBControllerOptions struct {
+	Cluster string   `long:"cluster" required:"true"`
+	Image   string   `long:"image"   required:"true"`
+	Address string   `long:"address"                 default:"127.0.0.1"`
+	Network string   `long:"network"                 default:"kind"`
+	Socket  string   `long:"socket"                  default:"/var/run/docker.sock"`
+	Classes []string `long:"class"`
+	Default bool     `long:"default"`
+}
+
+// LBControllerCommand runs the load balancer controller (beside the nodes).
+type LBControllerCommand struct {
+	Meta
+	opts LBControllerOptions
+}
+
+// Synopsis implements cli.Command.
+func (c *LBControllerCommand) Synopsis() string { return "Run the load balancer controller" }
+
+// Help implements cli.Command.
+func (c *LBControllerCommand) Help() string {
+	return "Usage: kind-eks lb-controller -cluster=<name> -image=<ref> [-class=<class>]... [-default]\n" +
+		"    [-address=127.0.0.1] [-network=kind] [-socket=/var/run/docker.sock]"
+}
+
+// Run implements cli.Command.
+func (c *LBControllerCommand) Run(args []string) int {
+	if _, ok := c.Parse(cmdLBController, false, &c.opts, args); !ok {
+		return 1
+	}
+	kcData := os.Getenv("KIND_EKS_KUBECONFIG")
+	if kcData == "" {
+		return c.result(errors.New("KIND_EKS_KUBECONFIG is not set"))
+	}
+	cfg, err := kube.ConfigFromBytes([]byte(kcData))
+	if err != nil {
+		return c.result(err)
+	}
+	kc, err := kube.New(cfg)
+	if err != nil {
+		return c.result(err)
+	}
+	ctx, cancel := signalContext()
+	defer cancel()
+	ctl := &lb.Controller{
+		Log: log.New(c.Err, "lb: ", log.LstdFlags), CS: kc.CS, Cluster: c.opts.Cluster, Image: c.opts.Image,
+		Address: c.opts.Address, Network: c.opts.Network, Classes: c.opts.Classes, Default: c.opts.Default,
+	}
+	return c.result(ctl.Run(ctx, c.opts.Socket, 2*time.Second))
+}
+
+// ProxyOptions are a proxy container's options.
+type ProxyOptions struct {
+	Maps []string `long:"map" required:"true"`
+}
+
+// ProxyCommand forwards a Service's published ports (a proxy container).
+type ProxyCommand struct {
+	Meta
+	opts ProxyOptions
+}
+
+// Synopsis implements cli.Command.
+func (c *ProxyCommand) Synopsis() string { return "Forward published ports to node ports" }
+
+// Help implements cli.Command.
+func (c *ProxyCommand) Help() string { return "Usage: kind-eks proxy -map=PORT=HOST:PORT..." }
+
+// Run implements cli.Command.
+func (c *ProxyCommand) Run(args []string) int {
+	if _, ok := c.Parse(cmdProxy, false, &c.opts, args); !ok {
+		return 1
+	}
+	maps := make([]lb.Mapping, 0, len(c.opts.Maps))
+	for _, s := range c.opts.Maps {
+		m, err := lb.ParseMapping(s)
+		if err != nil {
+			return c.usage(cmdProxy, err.Error())
+		}
+		maps = append(maps, m)
+	}
+	ctx, cancel := signalContext()
+	defer cancel()
+	err := lb.Proxy(ctx, log.New(c.Err, "proxy: ", log.LstdFlags), maps)
+	if err != nil {
+		return c.result(fmt.Errorf("proxy: %w", err))
+	}
+	return 0
+}
