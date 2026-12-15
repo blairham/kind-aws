@@ -20,6 +20,7 @@ Errors go to standard error and the exit code is 1.
 | [`s3`](#s3) | Work with the S3 stand-in (sync, env) |
 | [`s3 env`](#s3-env) | Print variables that point AWS tools at the S3 stand-in |
 | [`s3 sync`](#s3-sync) | Upload a local directory into an S3 stand-in bucket |
+| [`status`](#status) | Check that each published port reaches the cluster from this machine |
 | [`version`](#version) | Print the version |
 
 ## create
@@ -295,6 +296,37 @@ Options:
 
   -workers=<n>
     Uploads at once. Default 16.
+```
+
+## status
+
+Check that each published port reaches the cluster from this machine.
+
+```text
+Usage: kind-eks status [options]
+
+  Connect to every port the cluster's LoadBalancer Services publish, from
+  this machine, and check that this cluster's proxy is what answers. When
+  docker runs in a VM (Colima, Docker Desktop, ...) a port another process
+  already holds looks published to docker, while connections to it reach
+  that process: such a port is listed with the processes listening on it.
+
+  A port lost that way stays lost after the other process exits: free it,
+  then restart the Service's proxy container (each problem names it).
+
+  Exits 1 when a port does not reach the cluster. create and install make
+  the same check and warn; run this after adding Services of your own.
+
+General Options:
+
+  -c, -config=<path>
+    The kind-eks.yml describing the cluster. Defaults to ./kind-eks.yml.
+
+  -kubeconfig=<path>
+    Where the cluster's kubeconfig is written and read. Defaults to
+    $XDG_STATE_HOME/kind-eks/<name>/kubeconfig (~/.local/state/...).
+    create and install also add the context to your own kubeconfig (see
+    -no-merge-context); kind-eks never changes your current context.
 ```
 
 ## version

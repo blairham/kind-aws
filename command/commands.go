@@ -31,6 +31,7 @@ const (
 	cmdDelete       = "delete"
 	cmdLoad         = "load"
 	cmdPush         = "push"
+	cmdStatus       = "status"
 	cmdKubeconfig   = "kubeconfig"
 	cmdS3Sync       = "s3 sync"
 	cmdS3Env        = "s3 env"
@@ -50,6 +51,7 @@ func Commands(meta Meta) map[string]cli.CommandFactory {
 		cmdDelete:     func() (cli.Command, error) { return &DeleteCommand{Meta: m()}, nil },
 		cmdLoad:       func() (cli.Command, error) { return &LoadCommand{Meta: m()}, nil },
 		cmdPush:       func() (cli.Command, error) { return &PushCommand{Meta: m()}, nil },
+		cmdStatus:     func() (cli.Command, error) { return &StatusCommand{Meta: m()}, nil },
 		cmdKubeconfig: func() (cli.Command, error) { return &KubeconfigCommand{Meta: m()}, nil },
 		"s3":          func() (cli.Command, error) { return &S3Command{Meta: m()}, nil },
 		cmdS3Sync:     func() (cli.Command, error) { return &S3SyncCommand{Meta: m()}, nil },

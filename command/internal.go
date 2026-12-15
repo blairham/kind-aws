@@ -232,6 +232,7 @@ func (c *LBControllerCommand) Run(args []string) int {
 
 // ProxyOptions are a proxy container's options.
 type ProxyOptions struct {
+	ID   string   `long:"id"`
 	Maps []string `long:"map" required:"true"`
 }
 
@@ -245,7 +246,9 @@ type ProxyCommand struct {
 func (c *ProxyCommand) Synopsis() string { return "Forward published ports to node ports" }
 
 // Help implements cli.Command.
-func (c *ProxyCommand) Help() string { return "Usage: kind-eks proxy -map=PORT=HOST:PORT..." }
+func (c *ProxyCommand) Help() string {
+	return "Usage: kind-eks proxy -id=<cluster>/<service> -map=PORT=HOST:PORT..."
+}
 
 // Run implements cli.Command.
 func (c *ProxyCommand) Run(args []string) int {
@@ -262,7 +265,7 @@ func (c *ProxyCommand) Run(args []string) int {
 	}
 	ctx, cancel := signalContext()
 	defer cancel()
-	err := lb.Proxy(ctx, log.New(c.Err, "proxy: ", log.LstdFlags), maps)
+	err := lb.Proxy(ctx, log.New(c.Err, "proxy: ", log.LstdFlags), c.opts.ID, maps)
 	if err != nil {
 		return c.result(fmt.Errorf("proxy: %w", err))
 	}
