@@ -8,6 +8,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Pre-stable releases (`v0.x.y`)
 make no API-stability promise.
 
+## [0.1.0](https://github.com/blairham/kind-eks/compare/v0.0.1...v0.1.0) (2026-12-15)
+
+
+### Added
+
+* ECR stand-in that nodes pull ECR names from, and kind-eks push ([#7](https://github.com/blairham/kind-eks/issues/7)) ([5af40f2](https://github.com/blairham/kind-eks/commit/5af40f2facd91e6733853054c3e139e8d3594a71)), closes [#6](https://github.com/blairham/kind-eks/issues/6)
+
 ## [0.0.1](https://github.com/blairham/kind-eks/compare/v0.0.0...v0.0.1) (2026-12-14)
 
 
