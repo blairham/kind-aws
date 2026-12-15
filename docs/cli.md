@@ -14,6 +14,7 @@ Errors go to standard error and the exit code is 1.
 | [`create`](#create) | Create the EKS-shaped kind cluster (if missing) and install its add-ons |
 | [`install`](#install) | Install or update the add-ons on the existing cluster |
 | [`delete`](#delete) | Delete the cluster, its load balancer proxies and its data |
+| [`push`](#push) | Push docker images into the ECR stand-in, by their ECR names |
 | [`load`](#load) | Load docker images into the nodes, in place of pulls from a private registry |
 | [`kubeconfig`](#kubeconfig) | Print the path of the cluster's kubeconfig |
 | [`s3`](#s3) | Work with the S3 stand-in (sync, env) |
@@ -78,6 +79,8 @@ Usage: kind-eks install [options]
                      endpoint name with it, so DB_HOST stays the same
     s3               an S3 API (SeaweedFS) with the buckets, published on
                      this machine; 'kind-eks s3 env' prints how to reach it
+    ecr              a registry every node pulls the ECR registries' images
+                     from, and nothing else; 'kind-eks push' fills it
     podIdentity      EKS Pod Identity: a webhook that gives pods running as
                      an associated service account EKS's environment and
                      token, and an agent at 169.254.170.23 that exchanges it
@@ -136,6 +139,38 @@ General Options:
     -no-merge-context); kind-eks never changes your current context.
 ```
 
+## push
+
+Push docker images into the ECR stand-in, by their ECR names.
+
+```text
+Usage: kind-eks push [options] <image>...
+
+  Copy images from docker into the ECR stand-in under the same repository
+  and tag, so pods that name the ECR reference pull them, as on EKS:
+
+    kind-eks push 123456789012.dkr.ecr.us-east-1.amazonaws.com/app:v1
+
+  Each image must name one of the ecr: section's registries and a tag (not
+  a digest). docker's image is not retagged. The nodes pull those
+  registries from the stand-in and from nothing else, so an image that was
+  never pushed fails to pull, as one missing from ECR does.
+
+  docker push <address>:<port>/<repo>:<tag> reaches the same registry; pods
+  may name an image that way too.
+
+General Options:
+
+  -c, -config=<path>
+    The kind-eks.yml describing the cluster. Defaults to ./kind-eks.yml.
+
+  -kubeconfig=<path>
+    Where the cluster's kubeconfig is written and read. Defaults to
+    $XDG_STATE_HOME/kind-eks/<name>/kubeconfig (~/.local/state/...).
+    create and install also add the context to your own kubeconfig (see
+    -no-merge-context); kind-eks never changes your current context.
+```
+
 ## load
 
 Load docker images into the nodes, in place of pulls from a private registry.
@@ -148,6 +183,8 @@ Usage: kind-eks load [options] <image>...
   pull policy is IfNotPresent unless the tag is latest. Pull each image into
   docker first (for ECR: aws ecr get-login-password | docker login ...).
   Images already in a node at the same ID are skipped.
+
+  With an ecr: section, prefer kind-eks push: pods then pull, as on EKS.
 
 General Options:
 

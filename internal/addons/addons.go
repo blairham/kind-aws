@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package addons installs what makes a kind cluster EKS-shaped: storage
-// classes, GPU capacity, the RDS and S3 stand-ins with their DNS names, and
-// EKS Pod Identity.
+// classes, GPU capacity, the RDS and S3 stand-ins with their DNS names, the
+// ECR stand-in, and EKS Pod Identity.
 package addons
 
 import (
@@ -71,6 +71,9 @@ func Install(ctx context.Context, w io.Writer, c *kube.Client, f *config.File, o
 	if err := podIdentity(ctx, w, c, f, shared, o); err != nil {
 		return err
 	}
+	if err := ecr(ctx, w, c, f); err != nil {
+		return err
+	}
 	return wait(ctx, w, c, f)
 }
 
@@ -87,6 +90,11 @@ func wait(ctx context.Context, w io.Writer, c *kube.Client, f *config.File) erro
 	}
 	if f.S3 != nil {
 		if err := c.WaitDeployment(ctx, Namespace, s3Name, timeout); err != nil {
+			return err
+		}
+	}
+	if f.ECR != nil {
+		if err := c.WaitDeployment(ctx, Namespace, ecrName, timeout); err != nil {
 			return err
 		}
 	}
