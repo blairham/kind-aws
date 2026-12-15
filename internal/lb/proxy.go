@@ -4,6 +4,7 @@
 package lb
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -33,8 +34,9 @@ func ParseMapping(s string) (Mapping, error) {
 	return Mapping{Port: port, Target: target}, nil
 }
 
-// Proxy forwards TCP connections for every mapping until ctx ends.
-func Proxy(ctx context.Context, logger *log.Logger, maps []Mapping) error {
+// Proxy forwards TCP connections for every mapping until ctx ends, and
+// answers a Probe with id.
+func Proxy(ctx context.Context, logger *log.Logger, id string, maps []Mapping) error {
 	var lc net.ListenConfig
 	var wg sync.WaitGroup
 	errs := make(chan error, len(maps))
@@ -59,7 +61,7 @@ func Proxy(ctx context.Context, logger *log.Logger, maps []Mapping) error {
 					}
 					return
 				}
-				go forward(ctx, logger, conn, m.Target)
+				go forward(ctx, logger, conn, m.Target, id)
 			}
 		})
 	}
@@ -72,17 +74,36 @@ func Proxy(ctx context.Context, logger *log.Logger, maps []Mapping) error {
 	return errors.Join(all...)
 }
 
-func forward(ctx context.Context, logger *log.Logger, in net.Conn, target string) {
+func forward(ctx context.Context, logger *log.Logger, in net.Conn, target, id string) {
 	defer closeConn(logger, in)
+	// Read the client's first bytes while dialing, never before: a server
+	// that speaks first must not wait for a client that is waiting for it.
+	client := bufio.NewReader(in)
+	probed := make(chan bool, 1)
+	go func() { probed <- isProbe(client) }()
+	answer := func() {
+		if _, err := io.WriteString(in, probeReply+id+"\n"); err != nil {
+			logger.Printf("answering a probe: %v", err)
+		}
+	}
 	d := net.Dialer{Timeout: 10 * time.Second}
 	out, err := d.DialContext(ctx, "tcp", target)
 	if err != nil {
+		// The port is still this proxy's when the Service has no pods yet.
+		select {
+		case p := <-probed:
+			if p {
+				answer()
+				return
+			}
+		case <-time.After(probeWait):
+		}
 		logger.Printf("dialing %s: %v", target, err)
 		return
 	}
 	defer closeConn(logger, out)
 	done := make(chan struct{}, 2)
-	pipe := func(dst, src net.Conn) {
+	pipe := func(dst net.Conn, src io.Reader) {
 		// A copy ends when either side goes away; that is the normal end of
 		// a connection, not something to report.
 		if _, err := io.Copy(dst, src); err != nil && !errors.Is(err, net.ErrClosed) {
@@ -95,8 +116,12 @@ func forward(ctx context.Context, logger *log.Logger, in net.Conn, target string
 		}
 		done <- struct{}{}
 	}
-	go pipe(out, in)
 	go pipe(in, out)
+	if <-probed {
+		answer()
+		return // closes both sides, which ends the other copy
+	}
+	go pipe(out, client)
 	<-done
 	<-done
 }

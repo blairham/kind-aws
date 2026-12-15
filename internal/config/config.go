@@ -111,15 +111,19 @@ type ECR struct {
 // ecrRegistry is an ECR registry host.
 var ecrRegistry = regexp.MustCompile(`^[0-9]{12}\.dkr\.ecr(-fips)?\.[a-z0-9-]+\.amazonaws\.com(\.cn)?$`)
 
+// HostAddress is the address this machine reaches published ports at.
+func (f *File) HostAddress() string {
+	switch f.LoadBalancer.Address {
+	case "0.0.0.0", "::", "[::]":
+		return DefaultAddress // bound everywhere, reached on loopback
+	}
+	return f.LoadBalancer.Address
+}
+
 // RegistryHost is the ECR stand-in's host:port on this machine: where
 // kind-eks push and docker push send images.
 func (f *File) RegistryHost() string {
-	addr := f.LoadBalancer.Address
-	switch addr {
-	case "0.0.0.0", "::", "[::]":
-		addr = DefaultAddress // bound everywhere, reached on loopback
-	}
-	return fmt.Sprintf("%s:%d", addr, f.ECR.Port)
+	return fmt.Sprintf("%s:%d", f.HostAddress(), f.ECR.Port)
 }
 
 // MirroredHosts are the registry hosts every node pulls from the ECR

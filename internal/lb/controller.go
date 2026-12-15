@@ -96,6 +96,7 @@ func (c *Controller) reconcile(ctx context.Context) error {
 		return err
 	}
 	want := map[string]proxySpec{}
+	services := map[string]*corev1.Service{}
 	for i := range svcs.Items {
 		s := &svcs.Items[i]
 		if !c.serves(s) {
@@ -106,9 +107,7 @@ func (c *Controller) reconcile(ctx context.Context) error {
 			continue // node ports not allocated yet
 		}
 		want[spec.key] = spec
-		if serr := c.setStatus(ctx, s); serr != nil {
-			c.Log.Printf("%s: status: %v", spec.key, serr)
-		}
+		services[spec.key] = s
 	}
 	have, err := c.docker.list(ctx, LabelCluster+"="+c.Cluster)
 	if err != nil {
@@ -119,6 +118,7 @@ func (c *Controller) reconcile(ctx context.Context) error {
 		w, ok := want[key]
 		if ok && ct.Labels[labelSpec] == w.hash && ct.State == "running" {
 			delete(want, key)
+			c.setStatus(ctx, services[key], c.Address)
 			continue
 		}
 		c.Log.Printf("%s: removing proxy %s", key, strings.Join(ct.Names, ","))
@@ -128,8 +128,13 @@ func (c *Controller) reconcile(ctx context.Context) error {
 	}
 	for _, w := range want {
 		if err := c.start(ctx, w); err != nil {
+			// docker refuses a port that is taken: the Service is not
+			// published, so its status must not say it is.
 			c.Log.Printf("%s: %v", w.key, err)
+			c.setStatus(ctx, services[w.key], "")
+			continue
 		}
+		c.setStatus(ctx, services[w.key], c.Address)
 	}
 	return nil
 }
@@ -148,13 +153,19 @@ func (c *Controller) spec(s *corev1.Service) (proxySpec, bool) {
 		ports = append(ports, portMap{port: p.Port, nodePort: p.NodePort})
 	}
 	sort.Slice(ports, func(i, j int) bool { return ports[i].port < ports[j].port })
-	sum := sha256.Sum256(fmt.Appendf(nil, "%s|%s|%s|%v", c.Image, c.Address, c.Cluster, ports))
+	sum := sha256.Sum256(fmt.Appendf(nil, "probe/1|%s|%s|%s|%v", c.Image, c.Address, c.Cluster, ports))
 	return proxySpec{
 		name:  containerName(c.Cluster, s.Namespace, s.Name),
 		key:   key,
 		ports: ports,
 		hash:  hex.EncodeToString(sum[:])[:16],
 	}, true
+}
+
+// ProxyName is the container that publishes a Service's ports.
+func ProxyName(cluster, service string) string {
+	ns, name, _ := strings.Cut(service, "/")
+	return containerName(cluster, ns, name)
 }
 
 // containerName is a docker-valid name for a Service's proxy.
@@ -166,7 +177,7 @@ func (c *Controller) start(ctx context.Context, w proxySpec) error {
 	target := c.Cluster + "-control-plane"
 	req := createRequest{
 		Image:        c.Image,
-		Cmd:          []string{"proxy"},
+		Cmd:          []string{"proxy", "-id=" + ProxyID(c.Cluster, w.key)},
 		Labels:       map[string]string{LabelCluster: c.Cluster, labelService: w.key, labelSpec: w.hash},
 		ExposedPorts: map[string]struct{}{},
 		HostConfig: hostConfig{
@@ -203,14 +214,51 @@ func portList(ps []portMap) string {
 	return strings.Join(s, ",")
 }
 
-func (c *Controller) setStatus(ctx context.Context, s *corev1.Service) error {
+// setStatus makes address the Service's only ingress, or leaves it none when
+// address is empty.
+func (c *Controller) setStatus(ctx context.Context, s *corev1.Service, address string) {
 	ing := s.Status.LoadBalancer.Ingress
-	if len(ing) == 1 && ing[0].IP == c.Address {
-		return nil
+	var want []corev1.LoadBalancerIngress
+	if address != "" {
+		want = []corev1.LoadBalancerIngress{{IP: address}}
 	}
-	s.Status.LoadBalancer.Ingress = []corev1.LoadBalancerIngress{{IP: c.Address}}
+	if len(ing) == len(want) && (len(want) == 0 || ing[0].IP == address) {
+		return
+	}
+	s.Status.LoadBalancer.Ingress = want
 	_, err := c.CS.CoreV1().Services(s.Namespace).UpdateStatus(ctx, s, metav1.UpdateOptions{FieldManager: "kind-eks"})
-	return err
+	if err != nil {
+		c.Log.Printf("%s/%s: status: %v", s.Namespace, s.Name, err)
+	}
+}
+
+// Port is one port a Service asks this machine to publish.
+type Port struct {
+	Service string
+	Port    int32
+}
+
+// Ports lists the ports the controller serves, whether or not it managed to
+// publish them.
+func (c *Controller) Ports(ctx context.Context) ([]Port, error) {
+	svcs, err := c.CS.CoreV1().Services("").List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return nil, err
+	}
+	var out []Port
+	for i := range svcs.Items {
+		s := &svcs.Items[i]
+		if !c.serves(s) {
+			continue
+		}
+		for _, p := range s.Spec.Ports {
+			if p.Protocol == "" || p.Protocol == corev1.ProtocolTCP {
+				out = append(out, Port{Service: s.Namespace + "/" + s.Name, Port: p.Port})
+			}
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Port < out[j].Port })
+	return out, nil
 }
 
 // Cleanup removes every proxy container of a cluster (on delete).

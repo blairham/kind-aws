@@ -33,6 +33,7 @@ kind-eks push <account>.dkr.ecr.<region>.amazonaws.com/app:v1                   
 kind-eks load -node-group default <account>.dkr.ecr.<region>.amazonaws.com/app:v1   # or side-load it, with no ecr: section
 kind-eks s3 sync ./data s3://my-bucket/data                                         # seed a bucket
 eval "$(kind-eks s3 env)"; aws s3 ls                                                # the S3 stand-in from this machine
+kind-eks status                                                                     # every published port reaches the cluster
 kind-eks delete
 ```
 
@@ -99,6 +100,11 @@ registry's cluster IP as its server (a cluster created by kind-eks before 0.1.0 
 `ecr:`).
 Beside the nodes, on the `kind` docker network: the load balancer controller container and one proxy container per
 LoadBalancer Service. Generated keys and the webhook's certificate are kept across `install`s.
+
+When docker runs in a VM (Colima, Docker Desktop), a published port that another process on this machine already
+holds is accepted by docker and silently reaches that other process. `create`, `install` and `kind-eks status` probe
+every published port from this machine, and name the process when the answer is not the cluster's proxy. A Service
+whose port docker refuses outright gets no address in its status.
 
 Not emulated: ECR authentication and image digests (`kind-eks push` re-serializes the manifest, so pin tags, not
 digests), IAM policy beyond bucket read/write, security groups, ALB/Ingress, IRSA, and credential expiry
