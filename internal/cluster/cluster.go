@@ -146,6 +146,8 @@ func KindConfig(f *config.File) (*v1alpha4.Cluster, error) {
 	cfg := &v1alpha4.Cluster{
 		TypeMeta: v1alpha4.TypeMeta{Kind: "Cluster", APIVersion: "kind.x-k8s.io/v1alpha4"},
 		Nodes:    []v1alpha4.Node{{Role: v1alpha4.ControlPlaneRole}},
+		// Always, so an ecr: section added later needs no new cluster.
+		ContainerdConfigPatches: []string{containerdRegistryConfig},
 	}
 	for _, g := range f.NodeGroups {
 		labels := map[string]string{NodeGroupLabel: g.Name}

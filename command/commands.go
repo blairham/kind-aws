@@ -30,6 +30,7 @@ const (
 	cmdInstall      = "install"
 	cmdDelete       = "delete"
 	cmdLoad         = "load"
+	cmdPush         = "push"
 	cmdKubeconfig   = "kubeconfig"
 	cmdS3Sync       = "s3 sync"
 	cmdS3Env        = "s3 env"
@@ -48,6 +49,7 @@ func Commands(meta Meta) map[string]cli.CommandFactory {
 		cmdInstall:    func() (cli.Command, error) { return &InstallCommand{Meta: m()}, nil },
 		cmdDelete:     func() (cli.Command, error) { return &DeleteCommand{Meta: m()}, nil },
 		cmdLoad:       func() (cli.Command, error) { return &LoadCommand{Meta: m()}, nil },
+		cmdPush:       func() (cli.Command, error) { return &PushCommand{Meta: m()}, nil },
 		cmdKubeconfig: func() (cli.Command, error) { return &KubeconfigCommand{Meta: m()}, nil },
 		"s3":          func() (cli.Command, error) { return &S3Command{Meta: m()}, nil },
 		cmdS3Sync:     func() (cli.Command, error) { return &S3SyncCommand{Meta: m()}, nil },
@@ -68,7 +70,7 @@ var hiddenCommands = []string{cmdWebhook, cmdAgent, cmdLBController, cmdProxy}
 func hidden(name string) bool { return slices.Contains(hiddenCommands, name) }
 
 // commonCommands lead the top-level help.
-var commonCommands = []string{cmdCreate, cmdInstall, cmdDelete, cmdLoad}
+var commonCommands = []string{cmdCreate, cmdInstall, cmdDelete, cmdPush, cmdLoad}
 
 // Run runs the command line with the process's streams.
 func Run(args []string) int { return RunCustom(args, os.Stdin, os.Stdout, os.Stderr) }
@@ -135,7 +137,7 @@ func helpFunc(commands map[string]cli.CommandFactory) string {
 	var b strings.Builder
 	b.WriteString("Usage: kind-eks [-version] [-help] <command> [args]\n\n")
 	b.WriteString("kind-eks: a kind cluster shaped like EKS, with stand-ins for the AWS services\n")
-	b.WriteString("an EKS workload depends on (RDS, S3, Pod Identity, load balancers, GPU nodes).\n")
+	b.WriteString("an EKS workload depends on (RDS, S3, ECR, Pod Identity, load balancers, GPUs).\n")
 	var other []string
 	for n := range commands {
 		if !slices.Contains(commonCommands, n) && !hidden(n) && !strings.Contains(n, " ") {

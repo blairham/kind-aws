@@ -21,6 +21,7 @@ hostname, bucket name and Pod Identity association.
 | AWS Load Balancer Controller (`service.k8s.aws/nlb`) | A controller beside the nodes that publishes each LoadBalancer Service's ports on this machine and writes the address to its status |
 | RDS (MySQL) | A MySQL per instance with RDS's master user; CoreDNS answers the **real endpoint name** with it, so `DB_HOST` is unchanged |
 | S3 | An S3 API (SeaweedFS) with the same bucket names, published on this machine |
+| ECR | A registry every node pulls the ECR registries' images from, by their ECR names, and nothing else: an image never pushed fails to pull, as one missing from ECR does. `kind-eks push` fills it from docker |
 | EKS Pod Identity | A webhook that gives pods running as an associated service account EKS's environment and token, and an agent at `169.254.170.23` that exchanges the token for the role's credentials, allowed exactly the buckets the association names |
 
 ## Use
@@ -28,7 +29,8 @@ hostname, bucket name and Pod Identity association.
 ```sh
 kind-eks create -c kind-eks.yml  # the cluster and every add-on; run again to update
 kubectl --context kind-<name> get nodes
-kind-eks load -node-group default <account>.dkr.ecr.<region>.amazonaws.com/app:v1   # private images, by their ECR names
+kind-eks push <account>.dkr.ecr.<region>.amazonaws.com/app:v1                      # into the ECR stand-in; pods pull it by that name
+kind-eks load -node-group default <account>.dkr.ecr.<region>.amazonaws.com/app:v1   # or side-load it, with no ecr: section
 kind-eks s3 sync ./data s3://my-bucket/data                                         # seed a bucket
 eval "$(kind-eks s3 env)"; aws s3 ls                                                # the S3 stand-in from this machine
 kind-eks delete
@@ -78,6 +80,9 @@ rds:
       log_bin_trust_function_creators: "1"
 s3:
   buckets: [my-bucket]
+ecr:
+  registries: [123456789012.dkr.ecr.us-east-1.amazonaws.com]  # the nodes pull these from the stand-in
+  port: 5001                    # published on this machine: docker push 127.0.0.1:5001/<repo>:<tag> works too
 podIdentity:
   - namespace: app
     serviceAccount: data-sync
@@ -88,9 +93,13 @@ podIdentity:
 ## How the pieces run
 
 One binary and one image (`ghcr.io/blairham/kind-eks`, distroless). In the cluster's `kind-eks` namespace: the webhook
-Deployment, the agent DaemonSet (host network, on every node), SeaweedFS and one MySQL StatefulSet per RDS instance.
+Deployment, the agent DaemonSet (host network, on every node), SeaweedFS, the registry and one MySQL StatefulSet per RDS
+instance. Each node's containerd reads `/etc/containerd/certs.d`, where every ECR registry's `hosts.toml` names the
+registry's cluster IP as its server (a cluster created by kind-eks before 0.1.0 lacks that, and must be recreated to use
+`ecr:`).
 Beside the nodes, on the `kind` docker network: the load balancer controller container and one proxy container per
 LoadBalancer Service. Generated keys and the webhook's certificate are kept across `install`s.
 
-Not emulated: IAM policy beyond bucket read/write, security groups, ALB/Ingress, IRSA, and credential expiry
+Not emulated: ECR authentication and image digests (`kind-eks push` re-serializes the manifest, so pin tags, not
+digests), IAM policy beyond bucket read/write, security groups, ALB/Ingress, IRSA, and credential expiry
 (issued credentials state a six-hour expiry; the keys behind them are long-lived).

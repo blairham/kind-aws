@@ -25,6 +25,7 @@ const (
 	DefaultAddress   = "127.0.0.1"
 	DefaultS3Port    = 8333
 	DefaultMySQLPort = 3306
+	DefaultECRPort   = 5001
 	// OwnClass is the load balancer class of kind-eks's own Services (the S3
 	// endpoint); the load balancer controller always serves it.
 	OwnClass = "kind-eks.blairham.github.io/lb"
@@ -33,6 +34,7 @@ const (
 // File is kind-eks.yml.
 type File struct {
 	S3           *S3           `json:"s3,omitempty"`
+	ECR          *ECR          `json:"ecr,omitempty"`
 	Name         string        `json:"name"`
 	NodeImage    string        `json:"nodeImage,omitempty"`
 	Region       string        `json:"region,omitempty"`
@@ -96,6 +98,43 @@ type S3 struct {
 	Storage string   `json:"storage,omitempty"`
 	Buckets []string `json:"buckets,omitempty"`
 	Port    int32    `json:"port,omitempty"`
+}
+
+// ECR is the ECR stand-in: a registry every node pulls the named ECR
+// registries' images from, and nothing else.
+type ECR struct {
+	Storage    string   `json:"storage,omitempty"`
+	Registries []string `json:"registries"`
+	Port       int32    `json:"port,omitempty"`
+}
+
+// ecrRegistry is an ECR registry host.
+var ecrRegistry = regexp.MustCompile(`^[0-9]{12}\.dkr\.ecr(-fips)?\.[a-z0-9-]+\.amazonaws\.com(\.cn)?$`)
+
+// RegistryHost is the ECR stand-in's host:port on this machine: where
+// kind-eks push and docker push send images.
+func (f *File) RegistryHost() string {
+	addr := f.LoadBalancer.Address
+	switch addr {
+	case "0.0.0.0", "::", "[::]":
+		addr = DefaultAddress // bound everywhere, reached on loopback
+	}
+	return fmt.Sprintf("%s:%d", addr, f.ECR.Port)
+}
+
+// MirroredHosts are the registry hosts every node pulls from the ECR
+// stand-in: the ECR registries, and its own name on this machine, so an
+// image pushed as <host:port>/<repo> runs under that name too.
+func (f *File) MirroredHosts() []string {
+	if f.ECR == nil {
+		return nil
+	}
+	hosts := append([]string{}, f.ECR.Registries...)
+	hosts = append(hosts, f.RegistryHost())
+	if strings.HasPrefix(f.RegistryHost(), DefaultAddress+":") {
+		hosts = append(hosts, fmt.Sprintf("localhost:%d", f.ECR.Port))
+	}
+	return hosts
 }
 
 // Association is an EKS Pod Identity association: pods running as the
@@ -183,6 +222,14 @@ func (f *File) defaults() {
 			f.S3.Storage = "50Gi"
 		}
 	}
+	if f.ECR != nil {
+		if f.ECR.Port == 0 {
+			f.ECR.Port = DefaultECRPort
+		}
+		if f.ECR.Storage == "" {
+			f.ECR.Storage = "50Gi"
+		}
+	}
 }
 
 var dnsLabel = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`)
@@ -202,6 +249,7 @@ func (f *File) Validate() error {
 			errs = append(errs, fmt.Errorf("rds %q: endpoint, version and masterUsername are required", r.Endpoint))
 		}
 	}
+	errs = append(errs, f.validateECR()...)
 	for _, a := range f.PodIdentity {
 		if a.Namespace == "" || a.ServiceAccount == "" || a.RoleARN == "" {
 			errs = append(errs, fmt.Errorf("podIdentity: namespace, serviceAccount and roleArn are required (%s)", a.Key()))
@@ -211,6 +259,28 @@ func (f *File) Validate() error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+func (f *File) validateECR() []error {
+	if f.ECR == nil {
+		return nil
+	}
+	var errs []error
+	if len(f.ECR.Registries) == 0 {
+		errs = append(errs, errors.New("ecr: registries is required (<account>.dkr.ecr.<region>.amazonaws.com)"))
+	}
+	for _, r := range f.ECR.Registries {
+		if !ecrRegistry.MatchString(r) {
+			errs = append(errs, fmt.Errorf("ecr: %q is not an ECR registry host (<account>.dkr.ecr.<region>.amazonaws.com)", r))
+		}
+	}
+	if f.ECR.Port < 1 || f.ECR.Port > 65535 {
+		errs = append(errs, fmt.Errorf("ecr: port %d is out of range", f.ECR.Port))
+	}
+	if f.S3 != nil && f.S3.Port == f.ECR.Port {
+		errs = append(errs, fmt.Errorf("ecr: port %d is also the S3 stand-in's", f.ECR.Port))
+	}
+	return errs
 }
 
 func (f *File) validateNodeGroups() []error {

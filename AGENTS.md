@@ -1,6 +1,6 @@
 # AGENTS.md — kind-eks
 
-A kind cluster shaped like EKS, with stand-ins for RDS, S3, EKS Pod Identity, the AWS Load Balancer Controller and
+A kind cluster shaped like EKS, with stand-ins for RDS, S3, ECR, EKS Pod Identity, the AWS Load Balancer Controller and
 GPU node groups. README.md describes what each stand-in does. The parent `AGENTS.md` (blairham) applies.
 
 Status: prepared for a **public** repository, `blairham/kind-eks` (not created yet). It is governed by the
@@ -27,6 +27,8 @@ pre-commit, Renovate, CodeQL and Scorecard config, and the hand-written workflow
   `AWS_ENDPOINT_URL_S3`) and the agent (TokenReview → association → keys).
 - `internal/lb` — the load balancer controller (Docker Engine API over the socket; no docker CLI in the image).
 - `internal/s3sync` — admin access to the S3 stand-in (bucket creation, `s3 sync`).
+- `internal/registry` — `kind-eks push`: `docker save` for the engine's platform, then go-containerregistry into the
+  ECR stand-in. `internal/cluster/mirror.go` writes each node's `hosts.toml`.
 
 ## Conventions
 
@@ -34,6 +36,10 @@ pre-commit, Renovate, CodeQL and Scorecard config, and the hand-written workflow
 - **Keys survive re-installs**: `sharedConfig` reads the `pod-identity` Secret first, and is built once per install
   so the S3 identities and the agent agree (two independent builds on a first install was a real bug).
 - kind-eks's own pods do not tolerate node-group taints, except the agent DaemonSet, which must run everywhere.
+- **The ECR stand-in replaces the registry, never fronts it**: each `hosts.toml` sets `server` to the stand-in and has
+  no `[host]` entries, so a missed pull fails instead of reaching AWS (`TestHostsTOMLReplacesTheRegistry`). kind's
+  node image ships `config_path = ''`, so `KindConfig` always patches it; install refuses an older cluster rather
+  than writing mirrors its containerd would ignore.
 - The S3 stand-in is SeaweedFS, pinned: MinIO's images are no longer pullable (Docker Hub removed, quay needs auth).
 
 ## Releases
@@ -48,4 +54,5 @@ Conventional Commits (CONTRIBUTING.md).
 
 Unit tests cover the CLI plumbing; the add-ons are tested against a real cluster. When changing one, prove it both
 ways: an associated service account reads its bucket and a `default` one gets no credentials; a read-only role's
-write is refused; the RDS endpoint name resolves in-cluster and logs in as the master user.
+write is refused; the RDS endpoint name resolves in-cluster and logs in as the master user; a pushed ECR image runs, an
+unpushed one fails with NotFound, and with the mirror removed the pushed one fails against AWS (the control).

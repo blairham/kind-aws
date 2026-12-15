@@ -101,6 +101,8 @@ Usage: kind-eks load [options] <image>...
   docker first (for ECR: aws ecr get-login-password | docker login ...).
   Images already in a node at the same ID are skipped.
 
+  With an ecr: section, prefer kind-eks push: pods then pull, as on EKS.
+
 {{general}}
 
 Options:

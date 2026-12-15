@@ -119,6 +119,8 @@ Usage: kind-eks install [options]
                      endpoint name with it, so DB_HOST stays the same
     s3               an S3 API (SeaweedFS) with the buckets, published on
                      this machine; 'kind-eks s3 env' prints how to reach it
+    ecr              a registry every node pulls the ECR registries' images
+                     from, and nothing else; 'kind-eks push' fills it
     podIdentity      EKS Pod Identity: a webhook that gives pods running as
                      an associated service account EKS's environment and
                      token, and an agent at 169.254.170.23 that exchanges it
@@ -194,6 +196,9 @@ func install(ctx context.Context, w io.Writer, f *config.File, cl *cluster.Clust
 	if err := addons.Install(ctx, w, kc, f, addons.Options{Image: image, ImageID: id}); err != nil {
 		return err
 	}
+	if err := mirrorRegistries(ctx, w, f, cl, kc); err != nil {
+		return err
+	}
 	output.Progress(
 		w,
 		"\ncluster %s is ready\n  kubeconfig: %s (context %s)",
@@ -204,7 +209,24 @@ func install(ctx context.Context, w io.Writer, f *config.File, cl *cluster.Clust
 	if f.S3 != nil {
 		output.Progress(w, "  S3:         %s (eval \"$(kind-eks s3 env)\" for its admin keys)", addons.HostS3Endpoint(f))
 	}
+	if f.ECR != nil {
+		output.Progress(w, "  ECR:        %s (kind-eks push <ecr image>, or docker push %s/<repo>:<tag>)",
+			f.RegistryHost(), f.RegistryHost())
+	}
 	return nil
+}
+
+// mirrorRegistries points every node's containerd at the ECR stand-in for
+// the mirrored hosts, or removes the mirrors when there is no ecr: section.
+func mirrorRegistries(ctx context.Context, w io.Writer, f *config.File, cl *cluster.Cluster, kc *kube.Client) error {
+	if f.ECR == nil {
+		return cl.MirrorRegistries(w, "", nil)
+	}
+	server, err := addons.RegistryEndpoint(ctx, kc, f)
+	if err != nil {
+		return err
+	}
+	return cl.MirrorRegistries(w, server, f.MirroredHosts())
 }
 
 // ReleaseImage is where releases publish kind-eks's image.
