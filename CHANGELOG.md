@@ -8,6 +8,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Pre-stable releases (`v0.x.y`)
 make no API-stability promise.
 
+## [0.2.0](https://github.com/blairham/kind-eks/compare/v0.1.0...v0.2.0) (2026-12-16)
+
+
+### Added
+
+* serve HTTPS listeners with certificates from cert-manager (ACM stand-in) ([#16](https://github.com/blairham/kind-eks/issues/16)) ([4c2d0b7](https://github.com/blairham/kind-eks/commit/4c2d0b73f4ab8f30e841ab946d5376388b5185d5)), closes [#10](https://github.com/blairham/kind-eks/issues/10)
+* serve Ingresses of class alb (ALB stand-in) ([#14](https://github.com/blairham/kind-eks/issues/14)) ([411e3d6](https://github.com/blairham/kind-eks/commit/411e3d6ebf91f20ace5149dcc1c45da845bda8c6)), closes [#9](https://github.com/blairham/kind-eks/issues/9)
+
+
+### Fixed
+
+* say when a published port does not reach the cluster ([#12](https://github.com/blairham/kind-eks/issues/12)) ([e8254a9](https://github.com/blairham/kind-eks/commit/e8254a9caeb06cd647f784d51edcc0598c2f8da0)), closes [#11](https://github.com/blairham/kind-eks/issues/11)
+
 ## [0.1.0](https://github.com/blairham/kind-eks/compare/v0.0.1...v0.1.0) (2026-12-15)
 
 
