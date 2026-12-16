@@ -125,6 +125,9 @@ homebrew_bottles:
     homepage: https://github.com/blairham/kind-eks
     description: A kind cluster shaped like EKS, with local stand-ins for RDS, S3, Pod Identity and load balancers
     license: Apache-2.0
+    # Bottles live on ghcr.io, so Homebrew reads their manifests.
+    bottles:
+      github_packages: blairham/kind-eks
     # A prerelease does not move the formula.
     skip_upload: auto
     test: |
