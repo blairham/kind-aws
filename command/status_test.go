@@ -48,3 +48,22 @@ func TestPortProblem(t *testing.T) {
 		t.Errorf("closed port: %q", got)
 	}
 }
+
+func TestTrustCommands(t *testing.T) {
+	mac := trustCommands("darwin", false, "/s/ca.pem", "AB12", "/home/u", "c")
+	if len(mac) != 1 || strings.Join(mac[0], " ") !=
+		"security add-trusted-cert -r trustRoot -k /home/u/Library/Keychains/login.keychain-db /s/ca.pem" {
+		t.Errorf("macOS add: %v", mac)
+	}
+	rm := trustCommands("darwin", true, "/s/ca.pem", "AB12", "/home/u", "c")
+	if len(rm) != 2 || rm[1][3] != "AB12" {
+		t.Errorf("macOS remove: %v", rm)
+	}
+	linux := trustCommands("linux", false, "/s/ca.pem", "AB12", "/home/u", "c")
+	if strings.Join(linux[0], " ") != "cp /s/ca.pem /usr/local/share/ca-certificates/kind-eks-c.crt" {
+		t.Errorf("linux add: %v", linux)
+	}
+	if _, err := certSHA1([]byte("not a certificate")); err == nil {
+		t.Error("certSHA1 accepted garbage")
+	}
+}

@@ -19,6 +19,8 @@ import (
 	"syscall"
 	"time"
 
+	"k8s.io/client-go/dynamic"
+
 	"github.com/blairham/kind-eks/internal/alb"
 	"github.com/blairham/kind-eks/internal/kube"
 	"github.com/blairham/kind-eks/internal/lb"
@@ -282,6 +284,7 @@ type ALBOptions struct {
 	Class     string   `long:"class"     required:"true"`
 	Address   string   `long:"address"                   default:"127.0.0.1"`
 	Health    string   `long:"health"                    default:":10254"`
+	Issuer    string   `long:"issuer"`
 	HostPorts []string `long:"host-port"`
 }
 
@@ -297,7 +300,7 @@ func (c *ALBCommand) Synopsis() string { return "Serve Ingresses of class alb" }
 // Help implements cli.Command.
 func (c *ALBCommand) Help() string {
 	return "Usage: kind-eks alb -namespace=<ns> -service=<name> -class=<class> [-address=127.0.0.1]\n" +
-		"    [-health=:10254] [-host-port=LISTEN=HOST]..."
+		"    [-health=:10254] [-issuer=<cluster issuer>] [-host-port=LISTEN=HOST]..."
 }
 
 // Run implements cli.Command.
@@ -323,6 +326,12 @@ func (c *ALBCommand) Run(args []string) int {
 	if err != nil {
 		return c.result(err)
 	}
+	var dyn dynamic.Interface
+	if c.opts.Issuer != "" {
+		if dyn, err = dynamic.NewForConfig(cfg); err != nil {
+			return c.result(err)
+		}
+	}
 	ctx, cancel := signalContext()
 	defer cancel()
 	logger := log.New(c.Err, "alb: ", log.LstdFlags)
@@ -340,9 +349,19 @@ func (c *ALBCommand) Run(args []string) int {
 		}
 	}()
 	s := &alb.Server{
-		CS: kc.CS, Log: logger, Namespace: c.opts.Namespace, Service: c.opts.Service, Class: c.opts.Class,
-		Selector: map[string]string{"kind-eks/app": c.opts.Service}, Address: c.opts.Address, HostPorts: hostPorts,
-		Labels: map[string]string{"app.kubernetes.io/managed-by": "kind-eks", "app.kubernetes.io/component": "alb"},
+		CS:        kc.CS,
+		Log:       logger,
+		Namespace: c.opts.Namespace,
+		Service:   c.opts.Service,
+		Class:     c.opts.Class,
+		Selector: map[string]string{
+			"kind-eks/app": c.opts.Service,
+		},
+		Address:   c.opts.Address,
+		HostPorts: hostPorts,
+		Dyn:       dyn,
+		Issuer:    c.opts.Issuer,
+		Labels:    map[string]string{"app.kubernetes.io/managed-by": "kind-eks", "app.kubernetes.io/component": "alb"},
 	}
 	return c.result(s.Run(ctx, 2*time.Second))
 }

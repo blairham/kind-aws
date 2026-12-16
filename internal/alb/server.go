@@ -5,6 +5,7 @@ package alb
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"log"
@@ -13,6 +14,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -21,6 +23,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
+	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 )
 
@@ -48,6 +51,12 @@ type Server struct {
 	// HostPorts maps a listener port to the port it is published on, where
 	// they differ.
 	HostPorts map[int32]int32
+	// Dyn and Issuer are for HTTPS: cert-manager's Certificates, from the
+	// ClusterIssuer that stands in for ACM.
+	Dyn    dynamic.Interface
+	Issuer string
+
+	certCache map[string]cachedCert
 
 	listeners map[int32]*listener
 	problems  []string
@@ -56,6 +65,7 @@ type Server struct {
 type listener struct {
 	srv     *http.Server
 	handler atomic.Pointer[Listener]
+	secure  bool
 }
 
 func (l *listener) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -65,6 +75,7 @@ func (l *listener) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // Run reconciles every interval until ctx ends, then closes the listeners.
 func (s *Server) Run(ctx context.Context, every time.Duration) error {
 	s.listeners = map[int32]*listener{}
+	s.certCache = map[string]cachedCert{}
 	defer s.closeAll(context.WithoutCancel(ctx))
 	for {
 		if err := s.reconcile(ctx); err != nil && ctx.Err() == nil {
@@ -111,7 +122,15 @@ func (s *Server) reconcile(ctx context.Context) error {
 		}
 		s.problems = t.Problems
 	}
-	s.listen(ctx, t)
+	certs := map[string]*tls.Certificate{}
+	if len(t.Certs) > 0 || s.Dyn != nil {
+		if s.Dyn == nil {
+			s.Log.Print("HTTPS listeners need cert-manager, and this router has no client for it")
+		} else if certs, err = s.syncCerts(ctx, t); err != nil {
+			s.Log.Printf("certificates: %v", err)
+		}
+	}
+	s.listen(ctx, t, certs)
 	if err := s.syncService(ctx); err != nil {
 		return fmt.Errorf("service: %w", err)
 	}
@@ -127,35 +146,60 @@ func (s *Server) reconcile(ctx context.Context) error {
 
 // listen opens the ports t has and the router does not, swaps the rules of
 // those it has, and closes the rest.
-func (s *Server) listen(ctx context.Context, t Table) {
+func (s *Server) listen(ctx context.Context, t Table, certs map[string]*tls.Certificate) {
 	for port, rules := range t.Ports {
 		h := &Listener{Port: port, Rules: rules, Log: s.Log}
-		if l, ok := s.listeners[port]; ok {
-			l.handler.Store(h)
-			continue
-		}
-		var lc net.ListenConfig
-		ln, err := lc.Listen(ctx, "tcp", ":"+strconv.Itoa(int(port)))
-		if err != nil {
-			s.Log.Printf("listening on %d: %v", port, err)
-			continue
-		}
-		l := &listener{}
-		l.handler.Store(h)
-		l.srv = &http.Server{Handler: l, ReadHeaderTimeout: 30 * time.Second}
-		go func() {
-			if err := l.srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
-				s.Log.Printf("port %d: %v", port, err)
+		for _, ingressKey := range t.PortCerts[port] {
+			if c, ok := certs[ingressKey]; ok {
+				h.Certs = append(h.Certs, c)
 			}
-		}()
-		s.listeners[port] = l
-		s.Log.Printf("listening on %d", port)
+		}
+		if l, ok := s.listeners[port]; ok {
+			if l.secure == t.Secure[port] {
+				l.handler.Store(h)
+				continue
+			}
+			s.close(ctx, port, l) // the protocol changed: reopen
+		}
+		s.open(ctx, port, t.Secure[port], h)
 	}
 	for port, l := range s.listeners {
 		if _, ok := t.Ports[port]; !ok {
 			s.close(ctx, port, l)
 		}
 	}
+}
+
+// open starts a listener on port serving h, over TLS when secure.
+func (s *Server) open(ctx context.Context, port int32, secure bool, h *Listener) {
+	var lc net.ListenConfig
+	ln, err := lc.Listen(ctx, "tcp", ":"+strconv.Itoa(int(port)))
+	if err != nil {
+		s.Log.Printf("listening on %d: %v", port, err)
+		return
+	}
+	l := &listener{secure: secure}
+	l.handler.Store(h)
+	l.srv = &http.Server{Handler: l, ReadHeaderTimeout: 30 * time.Second}
+	if secure {
+		l.srv.TLSConfig = &tls.Config{
+			MinVersion: tls.VersionTLS12,
+			GetCertificate: func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+				if c := pickCert(l.handler.Load().Certs, hello.ServerName); c != nil {
+					return c, nil
+				}
+				return nil, fmt.Errorf("port %d has no certificate issued yet", port)
+			},
+		}
+		ln = tls.NewListener(ln, l.srv.TLSConfig)
+	}
+	go func() {
+		if err := l.srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			s.Log.Printf("port %d: %v", port, err)
+		}
+	}()
+	s.listeners[port] = l
+	s.Log.Printf("listening on %d (%s)", port, scheme(secure))
 }
 
 func (s *Server) close(ctx context.Context, port int32, l *listener) {
@@ -183,8 +227,14 @@ func (s *Server) ports() []corev1.ServicePort {
 			host = p
 		}
 		out = append(out, corev1.ServicePort{
-			Name: "http-" + strconv.Itoa(int(port)), Protocol: corev1.ProtocolTCP,
-			Port: host, TargetPort: intstr.FromInt32(port),
+			Name: strings.ToLower(
+				scheme(s.listeners[port].secure),
+			) + "-" + strconv.Itoa(
+				int(port),
+			),
+			Protocol:   corev1.ProtocolTCP,
+			Port:       host,
+			TargetPort: intstr.FromInt32(port),
 		})
 	}
 	return out

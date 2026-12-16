@@ -21,6 +21,7 @@ Errors go to standard error and the exit code is 1.
 | [`s3 env`](#s3-env) | Print variables that point AWS tools at the S3 stand-in |
 | [`s3 sync`](#s3-sync) | Upload a local directory into an S3 stand-in bucket |
 | [`status`](#status) | Check that each published port reaches the cluster from this machine |
+| [`trust`](#trust) | Trust the cluster's CA on this machine (the ACM stand-in's certificates) |
 | [`version`](#version) | Print the version |
 
 ## create
@@ -316,6 +317,42 @@ Usage: kind-eks status [options]
 
   Exits 1 when a port does not reach the cluster. create and install make
   the same check and warn; run this after adding Services of your own.
+
+General Options:
+
+  -c, -config=<path>
+    The kind-eks.yml describing the cluster. Defaults to ./kind-eks.yml.
+
+  -kubeconfig=<path>
+    Where the cluster's kubeconfig is written and read. Defaults to
+    $XDG_STATE_HOME/kind-eks/<name>/kubeconfig (~/.local/state/...).
+    create and install also add the context to your own kubeconfig (see
+    -no-merge-context); kind-eks never changes your current context.
+```
+
+## trust
+
+Trust the cluster's CA on this machine (the ACM stand-in's certificates).
+
+```text
+Usage: kind-eks trust [options]
+
+  The ACM stand-in issues the certificates of the ALB stand-in's HTTPS
+  listeners from a CA of the cluster's own. Until this machine trusts that
+  CA, clients reject them: curl -k, or curl --cacert <(kind-eks trust -print).
+
+  trust adds the CA to this machine's trust store. On macOS that is the login
+  keychain, and macOS asks for your password; elsewhere trust prints the
+  commands to run, since they need root. create and install never do this:
+  it changes what this machine trusts. The CA lives as long as the cluster.
+
+Options:
+
+  -print
+    Print the CA certificate (PEM) and change nothing.
+
+  -remove
+    Remove the CA from this machine's trust store.
 
 General Options:
 

@@ -101,6 +101,13 @@ func albObjects(f *config.File, o Options) []runtimeObject {
 			}, {
 				APIGroups: []string{""}, Resources: []string{resServices}, ResourceNames: []string{ALBName},
 				Verbs: []string{"update", "delete"},
+			}, {
+				// The ACM stand-in: the certificates its HTTPS listeners serve,
+				// in this namespace only.
+				APIGroups: []string{"cert-manager.io"}, Resources: []string{"certificates"},
+				Verbs: []string{"get", "list", "create", "update", "delete"},
+			}, {
+				APIGroups: []string{""}, Resources: []string{"secrets"}, Verbs: []string{"get", "delete"},
 			}},
 		},
 		&rbacv1.RoleBinding{
@@ -117,10 +124,10 @@ func albDeployment(f *config.File, o Options, lbl map[string]string) *appsv1.Dep
 	for k, v := range sel {
 		lbl[k] = v
 	}
-	args := make([]string, 0, 6+len(f.HostPorts()))
+	args := make([]string, 0, 7+len(f.HostPorts()))
 	args = append(args,
 		"alb", "-namespace="+Namespace, "-service="+ALBName, "-class="+config.OwnClass,
-		"-address="+f.LoadBalancer.Address, fmt.Sprintf("-health=:%d", albHealthPort),
+		"-address="+f.LoadBalancer.Address, fmt.Sprintf("-health=:%d", albHealthPort), "-issuer="+CAIssuer,
 	)
 	hp := f.HostPorts()
 	ports := make([]int32, 0, len(hp))

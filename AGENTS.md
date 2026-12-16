@@ -27,7 +27,11 @@ pre-commit, Renovate, CodeQL and Scorecard config, and the hand-written workflow
   `AWS_ENDPOINT_URL_S3`) and the agent (TokenReview → association → keys).
 - `internal/alb` — the ALB stand-in's router: Ingresses of class alb → listener rules in the AWS Load Balancer
   Controller's order (`Build`), served per port; it owns its LoadBalancer Service (`kind-eks/alb`, kind-eks's own
-  class), whose ports follow the listeners, and writes the address into each served Ingress's status.
+  class), whose ports follow the listeners, and writes the address into each served Ingress's status. HTTPS
+  listeners (the ACM stand-in) serve cert-manager Certificates it makes in `kind-eks` for each Ingress's hosts, from
+  the `kind-eks-ca` ClusterIssuer (`internal/addons/certmanager.go`, cert-manager's manifest embedded gzipped: the
+  synced hook caps files at 500 KB). **Trusting the CA is only ever `kind-eks trust`**, never create/install: it
+  changes the user's keychain. Tests reach it through `trustCommands` and never run it.
 - `internal/lb` — the load balancer controller (Docker Engine API over the socket; no docker CLI in the image).
 - `internal/s3sync` — admin access to the S3 stand-in (bucket creation, `s3 sync`).
 - `internal/registry` — `kind-eks push`: `docker save` for the engine's platform, then go-containerregistry into the
