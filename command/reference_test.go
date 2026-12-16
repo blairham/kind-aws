@@ -29,6 +29,7 @@ var optionsOf = map[string]any{
 	cmdAgent:        AgentOptions{},
 	cmdLBController: LBControllerOptions{},
 	cmdProxy:        ProxyOptions{},
+	cmdALB:          ALBOptions{},
 }
 
 func command(t *testing.T, name string) cli.Command {

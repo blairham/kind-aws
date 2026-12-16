@@ -20,11 +20,14 @@ pre-commit, Renovate, CodeQL and Scorecard config, and the hand-written workflow
 ## Layout
 
 - `command/` — the CLI (hashicorp/cli + go-flags, Nomad style, as kind-compose). Hidden commands `webhook`, `agent`,
-  `lb-controller` and `proxy` are the processes the image runs.
+  `lb-controller`, `proxy` and `alb` are the processes the image runs.
 - `internal/cluster` — kind cluster creation (node groups → workers with labels and kubeadm taints) and image loading.
 - `internal/addons` — every add-on's objects, applied with server-side apply (field manager `kind-eks`).
 - `internal/podidentity` — the webhook (EKS's env, projected token with audience `pods.eks.amazonaws.com`, plus
   `AWS_ENDPOINT_URL_S3`) and the agent (TokenReview → association → keys).
+- `internal/alb` — the ALB stand-in's router: Ingresses of class alb → listener rules in the AWS Load Balancer
+  Controller's order (`Build`), served per port; it owns its LoadBalancer Service (`kind-eks/alb`, kind-eks's own
+  class), whose ports follow the listeners, and writes the address into each served Ingress's status.
 - `internal/lb` — the load balancer controller (Docker Engine API over the socket; no docker CLI in the image).
 - `internal/s3sync` — admin access to the S3 stand-in (bucket creation, `s3 sync`).
 - `internal/registry` — `kind-eks push`: `docker save` for the engine's platform, then go-containerregistry into the

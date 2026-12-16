@@ -213,6 +213,9 @@ func install(ctx context.Context, w io.Writer, f *config.File, cl *cluster.Clust
 		output.Progress(w, "  ECR:        %s (kind-eks push <ecr image>, or docker push %s/<repo>:<tag>)",
 			f.RegistryHost(), f.RegistryHost())
 	}
+	if f.LoadBalancer.ALB != nil {
+		output.Progress(w, "  ALB:        Ingresses of class alb, on %s at their listen-ports", f.HostAddress())
+	}
 	return warnPorts(ctx, w, f, kc)
 }
 

@@ -19,6 +19,7 @@ hostname, bucket name and Pod Identity association.
 | metrics-server add-on | metrics-server, always (pinned release manifest, `--kubelet-insecure-tls` for kind's kubelets) |
 | EBS CSI storage classes (`gp3`, ...) | Classes of those names on kind's local-path provisioner |
 | AWS Load Balancer Controller (`service.k8s.aws/nlb`) | A controller beside the nodes that publishes each LoadBalancer Service's ports on this machine and writes the address to its status |
+| AWS Load Balancer Controller, ALB (`ingressClassName: alb`) | With `loadBalancer.alb`, a router in the cluster serves every alb Ingress's HTTP listeners (`listen-ports`) on this machine, in the controller's rule order, and writes the address to its status |
 | RDS (MySQL) | A MySQL per instance with RDS's master user; CoreDNS answers the **real endpoint name** with it, so `DB_HOST` is unchanged |
 | S3 | An S3 API (SeaweedFS) with the same bucket names, published on this machine |
 | ECR | A registry every node pulls the ECR registries' images from, by their ECR names, and nothing else: an image never pushed fails to pull, as one missing from ECR does. `kind-eks push` fills it from docker |
@@ -72,6 +73,9 @@ storageClasses: [gp3]
 loadBalancer:
   classes: [service.k8s.aws/nlb]
   address: 127.0.0.1           # where published ports bind, and the Service status address
+  alb:                         # serve Ingresses of class alb (omit to leave them alone)
+    ports: { "80": 8080 }      # optional: publish listener port 80 on 8080 here
+    default: false             # true: alb is the default IngressClass
 rds:
   - endpoint: app-db.abc123.us-east-1.rds.amazonaws.com
     version: "8.4"
@@ -98,6 +102,7 @@ Deployment, the agent DaemonSet (host network, on every node), SeaweedFS, the re
 instance. Each node's containerd reads `/etc/containerd/certs.d`, where every ECR registry's `hosts.toml` names the
 registry's cluster IP as its server (a cluster created by kind-eks before 0.1.0 lacks that, and must be recreated to use
 `ecr:`).
+With `loadBalancer.alb`, the ALB router (`kind-eks alb`, a Deployment in `kind-eks`) and the `alb` IngressClass.
 Beside the nodes, on the `kind` docker network: the load balancer controller container and one proxy container per
 LoadBalancer Service. Generated keys and the webhook's certificate are kept across `install`s.
 
@@ -106,6 +111,22 @@ holds is accepted by docker and silently reaches that other process. `create`, `
 every published port from this machine, and name the process when the answer is not the cluster's proxy. A Service
 whose port docker refuses outright gets no address in its status.
 
+### The ALB stand-in
+
+An Ingress written for EKS runs unchanged: the router serves every Ingress of class `alb` (also by the
+`kubernetes.io/ingress.class` annotation, or with no class when `alb.default` is set) on the load balancer address, one
+listener per HTTP port in `alb.ingress.kubernetes.io/listen-ports` (80 when it is unset), and publishes those ports
+through the load balancer stand-in, so `kind-eks status` checks them too. Rules are evaluated as the AWS Load Balancer
+Controller orders them: by `group.order`, then by namespace and name, then rules and paths as written; `Prefix` `/p`
+matches `/p` and `/p/...`, `Exact` only itself, and `ImplementationSpecific` is an ALB path pattern (`*`, `?`).
+Host rules take ALB host patterns. `actions.<name>` annotations (`use-annotation` backends) do forward (weighted, to
+Services), redirect and fixed-response. A request no rule matches gets a 404; a backend that cannot be reached, a 502.
+
+Every alb Ingress shares one address, where on EKS each Ingress or group gets its own load balancer: two that use the
+same port and overlapping rules meet in one rule list, ordered as above. AWS-only annotations (scheme, target type,
+subnets, health checks, load balancer name and attributes) are ignored; `conditions.<name>` and HTTPS listeners are
+reported in the router's log and skipped. The listener ports must be free on this machine: `alb.ports` moves one.
+
 Not emulated: ECR authentication and image digests (`kind-eks push` re-serializes the manifest, so pin tags, not
-digests), IAM policy beyond bucket read/write, security groups, ALB/Ingress, IRSA, and credential expiry
+digests), IAM policy beyond bucket read/write, security groups, HTTPS listeners (they wait for an ACM stand-in), IRSA, and credential expiry
 (issued credentials state a six-hour expiry; the keys behind them are long-lived).

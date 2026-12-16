@@ -14,9 +14,12 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
+	"github.com/blairham/kind-eks/internal/alb"
 	"github.com/blairham/kind-eks/internal/kube"
 	"github.com/blairham/kind-eks/internal/lb"
 	"github.com/blairham/kind-eks/internal/podidentity"
@@ -270,4 +273,76 @@ func (c *ProxyCommand) Run(args []string) int {
 		return c.result(fmt.Errorf("proxy: %w", err))
 	}
 	return 0
+}
+
+// ALBOptions are the ALB router's options.
+type ALBOptions struct {
+	Namespace string   `long:"namespace" required:"true"`
+	Service   string   `long:"service"   required:"true"`
+	Class     string   `long:"class"     required:"true"`
+	Address   string   `long:"address"                   default:"127.0.0.1"`
+	Health    string   `long:"health"                    default:":10254"`
+	HostPorts []string `long:"host-port"`
+}
+
+// ALBCommand runs the ALB stand-in's router (in the cluster).
+type ALBCommand struct {
+	Meta
+	opts ALBOptions
+}
+
+// Synopsis implements cli.Command.
+func (c *ALBCommand) Synopsis() string { return "Serve Ingresses of class alb" }
+
+// Help implements cli.Command.
+func (c *ALBCommand) Help() string {
+	return "Usage: kind-eks alb -namespace=<ns> -service=<name> -class=<class> [-address=127.0.0.1]\n" +
+		"    [-health=:10254] [-host-port=LISTEN=HOST]..."
+}
+
+// Run implements cli.Command.
+func (c *ALBCommand) Run(args []string) int {
+	if _, ok := c.Parse(cmdALB, false, &c.opts, args); !ok {
+		return 1
+	}
+	hostPorts := map[int32]int32{}
+	for _, hp := range c.opts.HostPorts {
+		l, h, ok := strings.Cut(hp, "=")
+		ln, lerr := strconv.ParseInt(l, 10, 32)
+		hn, herr := strconv.ParseInt(h, 10, 32)
+		if !ok || lerr != nil || herr != nil {
+			return c.usage(cmdALB, fmt.Sprintf("-host-port=%s: want LISTEN=HOST", hp))
+		}
+		hostPorts[int32(ln)] = int32(hn)
+	}
+	cfg, err := kube.Config("")
+	if err != nil {
+		return c.result(err)
+	}
+	kc, err := kube.New(cfg)
+	if err != nil {
+		return c.result(err)
+	}
+	ctx, cancel := signalContext()
+	defer cancel()
+	logger := log.New(c.Err, "alb: ", log.LstdFlags)
+	mux := http.NewServeMux()
+	healthz(mux)
+	var lc net.ListenConfig
+	ln, err := lc.Listen(ctx, "tcp", c.opts.Health)
+	if err != nil {
+		return c.result(err)
+	}
+	go func() {
+		srv := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+		if err := serve(ctx, srv, ln, "", ""); err != nil {
+			logger.Printf("health: %v", err)
+		}
+	}()
+	s := &alb.Server{
+		CS: kc.CS, Log: logger, Namespace: c.opts.Namespace, Service: c.opts.Service, Class: c.opts.Class,
+		Selector: map[string]string{"kind-eks/app": c.opts.Service}, Address: c.opts.Address, HostPorts: hostPorts,
+		Labels: map[string]string{"app.kubernetes.io/managed-by": "kind-eks", "app.kubernetes.io/component": "alb"},
+	}
+	return c.result(s.Run(ctx, 2*time.Second))
 }

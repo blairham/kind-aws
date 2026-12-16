@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"sigs.k8s.io/yaml"
@@ -75,6 +76,35 @@ type LoadBalancer struct {
 	Classes []string `json:"classes,omitempty"`
 	// Default also serves LoadBalancer Services with no class.
 	Default bool `json:"default,omitempty"`
+	// ALB, when present, also serves Ingresses of class alb.
+	ALB *ALB `json:"alb,omitempty"`
+}
+
+// ALB is the Application Load Balancer stand-in: Ingresses of class alb,
+// served on the load balancer address.
+type ALB struct {
+	// Ports publishes a listener port on another port of this machine
+	// ("80": 8080), for a port this machine cannot or should not give it.
+	Ports map[string]int32 `json:"ports,omitempty"`
+	// Default makes alb the cluster's default IngressClass, so Ingresses
+	// with no class are served too.
+	Default bool `json:"default,omitempty"`
+}
+
+// HostPorts is ALB.Ports by number. It is empty without an alb: section and
+// assumes Validate passed.
+func (f *File) HostPorts() map[int32]int32 {
+	out := map[int32]int32{}
+	if f.LoadBalancer.ALB == nil {
+		return out
+	}
+	for k, v := range f.LoadBalancer.ALB.Ports {
+		n, err := strconv.ParseInt(k, 10, 32)
+		if err == nil {
+			out[int32(n)] = v
+		}
+	}
+	return out
 }
 
 // RDS is one database instance, reached by its real endpoint name.
@@ -254,6 +284,16 @@ func (f *File) Validate() error {
 		}
 	}
 	errs = append(errs, f.validateECR()...)
+	if alb := f.LoadBalancer.ALB; alb != nil {
+		for k, v := range alb.Ports {
+			if n, err := strconv.ParseInt(k, 10, 32); err != nil || n < 1 || n > 65535 {
+				errs = append(errs, fmt.Errorf("loadBalancer.alb.ports: %q is not a port", k))
+			}
+			if v < 1 || v > 65535 {
+				errs = append(errs, fmt.Errorf("loadBalancer.alb.ports %s: %d is not a port", k, v))
+			}
+		}
+	}
 	for _, a := range f.PodIdentity {
 		if a.Namespace == "" || a.ServiceAccount == "" || a.RoleARN == "" {
 			errs = append(errs, fmt.Errorf("podIdentity: namespace, serviceAccount and roleArn are required (%s)", a.Key()))
