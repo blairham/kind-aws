@@ -4,6 +4,7 @@
 package alb
 
 import (
+	"crypto/tls"
 	"log"
 	"math/rand/v2"
 	"net"
@@ -18,6 +19,8 @@ import (
 type Listener struct {
 	Log   *log.Logger
 	Rules []Rule
+	// Certs are an HTTPS listener's certificates, chosen by SNI.
+	Certs []*tls.Certificate
 	Port  int32
 }
 
@@ -139,8 +142,12 @@ func (rd *Redirect) location(r *http.Request, port int32) string {
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
 	}
+	reqProto := "http"
+	if r.TLS != nil {
+		reqProto = "https"
+	}
 	vars := strings.NewReplacer(
-		"#{protocol}", "http", "#{host}", host, "#{port}", itoa(port),
+		"#{protocol}", reqProto, "#{host}", host, "#{port}", itoa(port),
 		"#{path}", strings.TrimPrefix(r.URL.Path, "/"), "#{query}", r.URL.RawQuery,
 	)
 	or := func(v, def string) string {
@@ -149,7 +156,7 @@ func (rd *Redirect) location(r *http.Request, port int32) string {
 		}
 		return vars.Replace(v)
 	}
-	proto := strings.ToLower(or(rd.Protocol, "http"))
+	proto := strings.ToLower(or(rd.Protocol, reqProto))
 	p := or(rd.Port, itoa(port))
 	hostport := or(rd.Host, host)
 	if (proto != "http" || p != "80") && (proto != "https" || p != "443") {

@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -31,6 +32,7 @@ const (
 	annGroupName   = annPrefix + "group.name"
 	annGroupOrder  = annPrefix + "group.order"
 	annCertificate = annPrefix + "certificate-arn"
+	annSSLRedirect = annPrefix + "ssl-redirect"
 	annActions     = annPrefix + "actions."
 	annConditions  = annPrefix + "conditions."
 	legacyClass    = "kubernetes.io/ingress.class"
@@ -49,6 +51,13 @@ type Table struct {
 	Served []string
 	// Problems are what was ignored, per Ingress, for the log.
 	Problems []string
+	// Secure are the HTTPS listeners.
+	Secure map[int32]bool
+	// Certs are the hosts each Ingress with an HTTPS listener needs a
+	// certificate for, and PortCerts the Ingresses whose certificates an
+	// HTTPS port offers, in rule order.
+	Certs     map[string][]string
+	PortCerts map[int32][]string
 }
 
 // Rule is one listener rule: conditions and an action.
@@ -106,7 +115,10 @@ func Serves(ing *networkingv1.Ingress, albIsDefault bool) bool {
 // Balancer Controller's order: by group.order, then by namespace and name,
 // then rules and paths as written.
 func Build(ings []*networkingv1.Ingress, svc Lookup) Table {
-	t := Table{Ports: map[int32][]Rule{}}
+	t := Table{
+		Ports: map[int32][]Rule{}, Secure: map[int32]bool{},
+		Certs: map[string][]string{}, PortCerts: map[int32][]string{},
+	}
 	ings = slices.Clone(ings)
 	slices.SortStableFunc(ings, func(a, b *networkingv1.Ingress) int {
 		if d := order(a) - order(b); d != 0 {
@@ -117,18 +129,19 @@ func Build(ings []*networkingv1.Ingress, svc Lookup) Table {
 		}
 		return strings.Compare(key(a), key(b))
 	})
+	var redirects []Rule
+	redirectPorts := map[int32]bool{}
 	for _, ing := range ings {
 		src := key(ing)
 		problem := func(format string, a ...any) {
 			t.Problems = append(t.Problems, src+": "+fmt.Sprintf(format, a...))
 		}
-		ports, err := listenPorts(ing)
+		ports, err := t.claimPorts(ing, problem)
 		if err != nil {
 			problem("%v", err)
 			continue
 		}
 		if len(ports) == 0 {
-			problem("no HTTP listener: HTTPS needs the ACM stand-in, which kind-eks does not have yet")
 			continue
 		}
 		for k := range ing.Annotations {
@@ -140,10 +153,102 @@ func Build(ings []*networkingv1.Ingress, svc Lookup) Table {
 		for _, p := range ports {
 			t.Ports[p] = append(t.Ports[p], rules...)
 		}
+		if r, ok := sslRedirect(ing, problem); ok {
+			for _, p := range ports {
+				if !t.Secure[p] {
+					redirects = append(redirects, r)
+					redirectPorts[p] = true
+				}
+			}
+		}
 		t.Served = append(t.Served, src)
+	}
+	// ssl-redirect is the load balancer's highest-priority rule on its HTTP
+	// listeners.
+	for p := range redirectPorts {
+		t.Ports[p] = append([]Rule{redirects[0]}, t.Ports[p]...)
 	}
 	defaultBackends(&t, ings, svc)
 	return t
+}
+
+// claimPorts are the listeners ing gets: its HTTP ports, and its HTTPS ports
+// when it has a certificate (an ARN, or hosts ACM's discovery would find one
+// by). A port another Ingress already holds with the other protocol is
+// refused: one listener has one protocol.
+func (t *Table) claimPorts(ing *networkingv1.Ingress, problem func(string, ...any)) ([]int32, error) {
+	httpPorts, httpsPorts, err := listenPorts(ing)
+	if err != nil {
+		return nil, err
+	}
+	hosts := ingressHosts(ing)
+	if len(httpsPorts) > 0 && ing.Annotations[annCertificate] == "" && len(hosts) == 0 {
+		problem("HTTPS listeners %v with no certificate-arn and no host to discover a certificate by: skipped", httpsPorts)
+		httpsPorts = nil
+	}
+	var out []int32
+	claim := func(p int32, secure bool) {
+		if _, used := t.Ports[p]; used && t.Secure[p] != secure {
+			problem("port %d is already an %s listener: skipped", p, scheme(t.Secure[p]))
+			return
+		}
+		t.Secure[p] = secure
+		out = append(out, p)
+	}
+	for _, p := range httpPorts {
+		claim(p, false)
+	}
+	for _, p := range httpsPorts {
+		claim(p, true)
+		if t.Secure[p] && slices.Contains(out, p) {
+			t.PortCerts[p] = append(t.PortCerts[p], key(ing))
+			t.Certs[key(ing)] = hosts
+		}
+	}
+	return out, nil
+}
+
+func scheme(secure bool) string {
+	if secure {
+		return "HTTPS"
+	}
+	return "HTTP"
+}
+
+// ingressHosts are the hosts an Ingress names, in its TLS section and its
+// rules, each once.
+func ingressHosts(ing *networkingv1.Ingress) []string {
+	var out []string
+	add := func(h string) {
+		if h != "" && !slices.Contains(out, h) {
+			out = append(out, h)
+		}
+	}
+	for _, tls := range ing.Spec.TLS {
+		for _, h := range tls.Hosts {
+			add(h)
+		}
+	}
+	for _, r := range ing.Spec.Rules {
+		add(r.Host)
+	}
+	return out
+}
+
+// sslRedirect is the rule alb.ingress.kubernetes.io/ssl-redirect asks for:
+// every HTTP request to HTTPS on that port, with a 301.
+func sslRedirect(ing *networkingv1.Ingress, problem func(string, ...any)) (Rule, bool) {
+	v, ok := ing.Annotations[annSSLRedirect]
+	if !ok {
+		return Rule{}, false
+	}
+	if n, err := strconv.ParseInt(v, 10, 32); err != nil || n < 1 || n > 65535 {
+		problem("%s: %q is not a port", annSSLRedirect, v)
+		return Rule{}, false
+	}
+	return Rule{Source: key(ing), Action: Action{Redirect: &Redirect{
+		Protocol: "HTTPS", Port: v, Status: http.StatusMovedPermanently,
+	}}}, true
 }
 
 // defaultBackends makes each port's default action the first served
@@ -153,7 +258,8 @@ func defaultBackends(t *Table, ings []*networkingv1.Ingress, svc Lookup) {
 		if ing.Spec.DefaultBackend == nil || !slices.Contains(t.Served, key(ing)) {
 			continue
 		}
-		ports, _ := listenPorts(ing) //nolint:errcheck // checked above, for a served Ingress
+		httpPorts, httpsPorts, _ := listenPorts(ing) //nolint:errcheck // checked above, for a served Ingress
+		ports := slices.Concat(httpPorts, httpsPorts)
 		a, err := action(ing, *ing.Spec.DefaultBackend, svc)
 		if err != nil {
 			t.Problems = append(t.Problems, key(ing)+": default backend: "+err.Error())
@@ -181,30 +287,34 @@ func order(ing *networkingv1.Ingress) int64 {
 	return n
 }
 
-// listenPorts are the Ingress's HTTP listener ports. Without the annotation
-// the controller listens on 80, or on 443 when a certificate is set.
-func listenPorts(ing *networkingv1.Ingress) ([]int32, error) {
+// listenPorts are the Ingress's HTTP and HTTPS listener ports. Without the
+// annotation the controller listens on 80, or on 443 when a certificate is
+// set.
+func listenPorts(ing *networkingv1.Ingress) (httpPorts, httpsPorts []int32, err error) {
 	raw, ok := ing.Annotations[annListenPorts]
 	if !ok {
 		if ing.Annotations[annCertificate] != "" {
-			return nil, nil
+			return nil, []int32{443}, nil
 		}
-		return []int32{80}, nil
+		return []int32{80}, nil, nil
 	}
 	var entries []map[string]int32
 	if err := json.Unmarshal([]byte(raw), &entries); err != nil {
-		return nil, fmt.Errorf("%s: %w", annListenPorts, err)
+		return nil, nil, fmt.Errorf("%s: %w", annListenPorts, err)
 	}
-	var out []int32
 	for _, e := range entries {
 		for proto, port := range e {
-			if strings.EqualFold(proto, "HTTP") && !slices.Contains(out, port) {
-				out = append(out, port)
+			switch {
+			case strings.EqualFold(proto, "HTTP") && !slices.Contains(httpPorts, port):
+				httpPorts = append(httpPorts, port)
+			case strings.EqualFold(proto, "HTTPS") && !slices.Contains(httpsPorts, port):
+				httpsPorts = append(httpsPorts, port)
 			}
 		}
 	}
-	slices.Sort(out)
-	return out, nil
+	slices.Sort(httpPorts)
+	slices.Sort(httpsPorts)
+	return httpPorts, httpsPorts, nil
 }
 
 func ingressRules(ing *networkingv1.Ingress, svc Lookup, problem func(string, ...any)) []Rule {

@@ -20,6 +20,7 @@ hostname, bucket name and Pod Identity association.
 | EBS CSI storage classes (`gp3`, ...) | Classes of those names on kind's local-path provisioner |
 | AWS Load Balancer Controller (`service.k8s.aws/nlb`) | A controller beside the nodes that publishes each LoadBalancer Service's ports on this machine and writes the address to its status |
 | AWS Load Balancer Controller, ALB (`ingressClassName: alb`) | With `loadBalancer.alb`, a router in the cluster serves every alb Ingress's HTTP listeners (`listen-ports`) on this machine, in the controller's rule order, and writes the address to its status |
+| ACM (certificates on an ALB's HTTPS listeners) | With `loadBalancer.alb`, cert-manager and a CA of the cluster's own: an Ingress's `certificate-arn` (or its hosts, as ACM's discovery) gets a certificate for its hosts, served on its HTTPS listeners. `kind-eks trust` makes this machine trust the CA |
 | RDS (MySQL) | A MySQL per instance with RDS's master user; CoreDNS answers the **real endpoint name** with it, so `DB_HOST` is unchanged |
 | S3 | An S3 API (SeaweedFS) with the same bucket names, published on this machine |
 | ECR | A registry every node pulls the ECR registries' images from, by their ECR names, and nothing else: an image never pushed fails to pull, as one missing from ECR does. `kind-eks push` fills it from docker |
@@ -33,6 +34,7 @@ kubectl --context kind-<name> get nodes
 kind-eks push <account>.dkr.ecr.<region>.amazonaws.com/app:v1                      # into the ECR stand-in; pods pull it by that name
 kind-eks load -node-group default <account>.dkr.ecr.<region>.amazonaws.com/app:v1   # or side-load it, with no ecr: section
 kind-eks s3 sync ./data s3://my-bucket/data                                         # seed a bucket
+kind-eks trust                                                                      # trust the ACM stand-in's CA (asks for your password)
 eval "$(kind-eks s3 env)"; aws s3 ls                                                # the S3 stand-in from this machine
 kind-eks status                                                                     # every published port reaches the cluster
 kind-eks delete
@@ -124,9 +126,23 @@ Services), redirect and fixed-response. A request no rule matches gets a 404; a 
 
 Every alb Ingress shares one address, where on EKS each Ingress or group gets its own load balancer: two that use the
 same port and overlapping rules meet in one rule list, ordered as above. AWS-only annotations (scheme, target type,
-subnets, health checks, load balancer name and attributes) are ignored; `conditions.<name>` and HTTPS listeners are
-reported in the router's log and skipped. The listener ports must be free on this machine: `alb.ports` moves one.
+subnets, health checks, load balancer name and attributes) are ignored; `conditions.<name>` is reported in the
+router's log and skipped. The listener ports must be free on this machine: `alb.ports` moves one.
+
+### The ACM stand-in
+
+HTTPS listeners (`{"HTTPS": 443}` in `listen-ports`, or 443 alone when `certificate-arn` is set and `listen-ports` is
+not) serve a certificate issued by cert-manager (installed with `loadBalancer.alb`, pinned) from the cluster's own CA,
+`kind-eks <name> CA`. The ARN's value is not read: the certificate is for the Ingress's hosts (`spec.tls` and its
+rules), or for `localhost` and the address when it names none. An HTTPS listener with neither an ARN nor a host is
+skipped, as ACM's discovery would find nothing. A listener offers every certificate of the Ingresses on it and
+picks by SNI. `ssl-redirect` sends every request on the HTTP listeners to HTTPS with a 301.
+
+Clients reject the certificates until this machine trusts the CA: `curl -k`, `curl --cacert <(kind-eks trust -print)`,
+or `kind-eks trust` once, which adds it to the login keychain on macOS (and prints the root commands elsewhere).
+`create` and `install` never change what this machine trusts. The CA is kept across `install`s; `kind-eks trust
+-remove` takes it out again.
 
 Not emulated: ECR authentication and image digests (`kind-eks push` re-serializes the manifest, so pin tags, not
-digests), IAM policy beyond bucket read/write, security groups, HTTPS listeners (they wait for an ACM stand-in), IRSA, and credential expiry
+digests), IAM policy beyond bucket read/write, security groups, IRSA, and credential expiry
 (issued credentials state a six-hour expiry; the keys behind them are long-lived).

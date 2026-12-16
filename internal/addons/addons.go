@@ -74,6 +74,9 @@ func Install(ctx context.Context, w io.Writer, c *kube.Client, f *config.File, o
 	if err := ecr(ctx, w, c, f); err != nil {
 		return err
 	}
+	if err := certManager(ctx, w, c, f); err != nil {
+		return err
+	}
 	if err := albAddon(ctx, w, c, f, o); err != nil {
 		return err
 	}

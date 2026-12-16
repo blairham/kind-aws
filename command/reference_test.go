@@ -30,6 +30,7 @@ var optionsOf = map[string]any{
 	cmdLBController: LBControllerOptions{},
 	cmdProxy:        ProxyOptions{},
 	cmdALB:          ALBOptions{},
+	cmdTrust:        TrustOptions{},
 }
 
 func command(t *testing.T, name string) cli.Command {
