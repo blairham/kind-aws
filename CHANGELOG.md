@@ -8,6 +8,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Pre-stable releases (`v0.x.y`)
 make no API-stability promise.
 
+## [0.3.1](https://github.com/blairham/kind-eks/compare/v0.3.0...v0.3.1) (2026-12-16)
+
+
+### Fixed
+
+* **release:** pin goreleaser with the bottle push fix ([#20](https://github.com/blairham/kind-eks/issues/20)) ([aa5525b](https://github.com/blairham/kind-eks/commit/aa5525ba984af0cb5a63fadf9358ebb07a27ca31))
+
 ## [0.3.0](https://github.com/blairham/kind-eks/compare/v0.2.0...v0.3.0) (2026-12-16)
 
 
