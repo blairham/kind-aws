@@ -8,6 +8,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Pre-stable releases (`v0.x.y`)
 make no API-stability promise.
 
+## [0.3.0](https://github.com/blairham/kind-eks/compare/v0.2.0...v0.3.0) (2026-12-16)
+
+
+### Added
+
+* **release:** host the homebrew bottles on GitHub Packages ([#18](https://github.com/blairham/kind-eks/issues/18)) ([f5bede4](https://github.com/blairham/kind-eks/commit/f5bede42154fd7900ace76ee6d239cc6a6bd04df))
+
 ## [0.2.0](https://github.com/blairham/kind-eks/compare/v0.1.0...v0.2.0) (2026-12-16)
 
 
