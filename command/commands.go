@@ -40,6 +40,7 @@ const (
 	cmdAgent        = "agent"
 	cmdLBController = "lb-controller"
 	cmdProxy        = "proxy"
+	cmdALB          = "alb"
 )
 
 // Commands returns every command by name.
@@ -62,12 +63,13 @@ func Commands(meta Meta) map[string]cli.CommandFactory {
 		cmdAgent:        func() (cli.Command, error) { return &AgentCommand{Meta: m()}, nil },
 		cmdLBController: func() (cli.Command, error) { return &LBControllerCommand{Meta: m()}, nil },
 		cmdProxy:        func() (cli.Command, error) { return &ProxyCommand{Meta: m()}, nil },
+		cmdALB:          func() (cli.Command, error) { return &ALBCommand{Meta: m()}, nil },
 	}
 }
 
 // hiddenCommands are kind-eks's own in-cluster and beside-cluster
 // processes, run from its image, never by people.
-var hiddenCommands = []string{cmdWebhook, cmdAgent, cmdLBController, cmdProxy}
+var hiddenCommands = []string{cmdWebhook, cmdAgent, cmdLBController, cmdProxy, cmdALB}
 
 func hidden(name string) bool { return slices.Contains(hiddenCommands, name) }
 

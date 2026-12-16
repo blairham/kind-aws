@@ -74,6 +74,9 @@ func Install(ctx context.Context, w io.Writer, c *kube.Client, f *config.File, o
 	if err := ecr(ctx, w, c, f); err != nil {
 		return err
 	}
+	if err := albAddon(ctx, w, c, f, o); err != nil {
+		return err
+	}
 	return wait(ctx, w, c, f)
 }
 
@@ -95,6 +98,11 @@ func wait(ctx context.Context, w io.Writer, c *kube.Client, f *config.File) erro
 	}
 	if f.ECR != nil {
 		if err := c.WaitDeployment(ctx, Namespace, ecrName, timeout); err != nil {
+			return err
+		}
+	}
+	if f.LoadBalancer.ALB != nil {
+		if err := c.WaitDeployment(ctx, Namespace, ALBName, timeout); err != nil {
 			return err
 		}
 	}
