@@ -5,8 +5,6 @@ package podidentity
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/base64"
 	"encoding/json"
 	"log"
 	"net/http"
@@ -18,15 +16,23 @@ import (
 	"k8s.io/client-go/kubernetes"
 )
 
-// credentialLifetime is how long issued credentials say they last; the SDKs
-// refresh before Expiration, as they do against EKS.
-const credentialLifetime = 6 * time.Hour
+// DefaultCredentialLifetime is how long a pod's credentials last, as EKS
+// Pod Identity's do; the SDKs refresh them through the agent before their
+// Expiration, as they do against EKS.
+const DefaultCredentialLifetime = 6 * time.Hour
+
+// podNameExtra is the TokenReview extra a bound service account token
+// carries its pod's name in.
+const podNameExtra = "authentication.kubernetes.io/pod-name"
 
 // Agent answers the EKS Pod Identity credentials API.
 type Agent struct {
 	Log        *log.Logger
 	CS         kubernetes.Interface
 	ConfigPath string
+	// Lifetime is how long issued credentials last: DefaultCredentialLifetime
+	// when zero.
+	Lifetime time.Duration
 }
 
 // Credentials is the response body the SDKs parse.
@@ -50,7 +56,7 @@ func (a *Agent) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "InvalidTokenException", "no Authorization header")
 		return
 	}
-	ns, sa, err := a.review(r.Context(), token)
+	ns, sa, pod, err := a.review(r.Context(), token)
 	if err != nil {
 		a.Log.Printf("token refused: %v", err)
 		writeError(w, http.StatusForbidden, "AccessDeniedException", err.Error())
@@ -67,34 +73,43 @@ func (a *Agent) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"no pod identity association for "+ns+"/"+sa)
 		return
 	}
-	a.Log.Printf("credentials for %s/%s: %s", ns, sa, as.RoleARN)
+	lifetime := a.Lifetime
+	if lifetime <= 0 {
+		lifetime = DefaultCredentialLifetime
+	}
+	creds, err := cfg.Session(as, pod, time.Now(), lifetime)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "InternalServerException", err.Error())
+		return
+	}
+	a.Log.Printf("credentials for %s/%s pod %s: %s (%s, until %s)", ns, sa, pod, as.RoleARN, creds.AccessKeyID,
+		creds.Expiration)
 	w.Header().Set("Content-Type", "application/json")
-	writeJSON(a.Log, w, Credentials{
-		AccessKeyID:     as.AccessKeyID,
-		SecretAccessKey: as.SecretAccessKey,
-		Token:           sessionToken(),
-		AccountID:       accountID(as.RoleARN),
-		Expiration:      time.Now().Add(credentialLifetime).UTC().Format(time.RFC3339),
-	})
+	writeJSON(a.Log, w, creds)
 }
 
 // review validates the token for EKS Pod Identity's audience and returns
-// the service account it was issued to.
-func (a *Agent) review(ctx context.Context, token string) (string, string, error) {
+// the service account it was issued to, and its pod: the service account's
+// name when the token is not bound to a pod.
+func (a *Agent) review(ctx context.Context, token string) (ns, sa, pod string, err error) {
 	tr, err := a.CS.AuthenticationV1().TokenReviews().Create(ctx, &authnv1.TokenReview{
 		Spec: authnv1.TokenReviewSpec{Token: token, Audiences: []string{Audience}},
 	}, metav1.CreateOptions{})
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	if !tr.Status.Authenticated {
-		return "", "", tokenError("token not authenticated: " + tr.Status.Error)
+		return "", "", "", tokenError("token not authenticated: " + tr.Status.Error)
 	}
 	parts := strings.Split(tr.Status.User.Username, ":")
 	if len(parts) != 4 || parts[0] != "system" || parts[1] != "serviceaccount" {
-		return "", "", tokenError("not a service account: " + tr.Status.User.Username)
+		return "", "", "", tokenError("not a service account: " + tr.Status.User.Username)
 	}
-	return parts[2], parts[3], nil
+	pod = parts[3]
+	if names := tr.Status.User.Extra[podNameExtra]; len(names) == 1 && names[0] != "" {
+		pod = names[0]
+	}
+	return parts[2], parts[3], pod, nil
 }
 
 // tokenError is a token the agent refuses.
@@ -113,16 +128,6 @@ func writeJSON(logger *log.Logger, w http.ResponseWriter, v any) {
 	if err := json.NewEncoder(w).Encode(v); err != nil && logger != nil {
 		logger.Printf("writing the response: %v", err)
 	}
-}
-
-// sessionToken is a fresh opaque session token: the S3 stand-in accepts any,
-// and clients that send it exercise the same path as with STS credentials.
-func sessionToken() string {
-	b := make([]byte, 48)
-	if _, err := rand.Read(b); err != nil {
-		panic(err)
-	}
-	return base64.StdEncoding.EncodeToString(b)
 }
 
 // accountID is the account in a role ARN (arn:aws:iam::<account>:role/x).

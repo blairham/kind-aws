@@ -31,7 +31,14 @@ const (
 // Config is what the webhook and the agent share: the associations with
 // their credentials, and the S3 endpoint. It is mounted from a Secret.
 type Config struct {
-	Region     string `json:"region"`
+	Region string `json:"region"`
+	// ClusterName is the cluster's name, which every pod's role session
+	// carries (eks-<cluster>-<pod>-<uuid>).
+	ClusterName string `json:"clusterName,omitempty"`
+	// SessionKey signs the per-pod session tokens the agent issues, and is
+	// what every verifier checks them with (session.go). Base64; kept across
+	// installs like the keys.
+	SessionKey string `json:"sessionKey,omitempty"`
 	S3Endpoint string `json:"s3Endpoint,omitempty"`
 	// STSEndpoint is the STS stand-in's URL, which the webhook gives pods as
 	// AWS_ENDPOINT_URL_STS.

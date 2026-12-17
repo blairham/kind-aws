@@ -49,7 +49,7 @@ func iamTestKeys() iamKeys {
 // user in by password.
 func TestIAMInstanceIsFrontedByLocalIAM(t *testing.T) {
 	f, r := iamTestFile()
-	objs, err := withLocalIAM(DefaultInstance(), f, r, iamTestKeys(), rdsObjects(DefaultInstance(), r))
+	objs, err := withLocalIAM(DefaultInstance(), f, r, iamTestKeys(), "", rdsObjects(DefaultInstance(), r))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -110,7 +110,7 @@ func applyServices(ctx context.Context, w io.Writer, c *kube.Client, in Instance
 	if err != nil {
 		return err
 	}
-	if err := rds(ctx, w, c, in, f, keys); err != nil {
+	if err := rds(ctx, w, c, in, f, keys, ""); err != nil {
 		return err
 	}
 	// The static keys answer STS as the IAM users they stand for; with none
@@ -119,7 +119,7 @@ func applyServices(ctx context.Context, w io.Writer, c *kube.Client, in Instance
 		if err := deleteSTS(ctx, w, c, in.Namespace); err != nil {
 			return err
 		}
-	} else if err := applySTS(ctx, w, c, in, instanceSTSPrincipals(f, keys)); err != nil {
+	} else if err := applySTS(ctx, w, c, in, instanceSTSPrincipals(f, keys), ""); err != nil {
 		return err
 	}
 	if err := elasticache(ctx, w, c, in, f); err != nil {

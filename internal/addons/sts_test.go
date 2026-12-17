@@ -93,7 +93,7 @@ func stsDeployment(t *testing.T, objs []runtimeObject) (*appsv1.Deployment, *cor
 // rolls when they change, which is how a runtime association reaches it.
 func TestSTSObjectsServeThePrincipals(t *testing.T) {
 	f, cfg := stsTestConfig()
-	objs, err := stsObjects(DefaultInstance(), stsPrincipals(f, cfg))
+	objs, err := stsObjects(DefaultInstance(), stsPrincipals(f, cfg), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestSTSObjectsServeThePrincipals(t *testing.T) {
 	}
 
 	cfg.Associations[0].AccessKeyID = "ASIAKINDAWSNEW"
-	objs2, err := stsObjects(DefaultInstance(), stsPrincipals(f, cfg))
+	objs2, err := stsObjects(DefaultInstance(), stsPrincipals(f, cfg), "")
 	if err != nil {
 		t.Fatal(err)
 	}
