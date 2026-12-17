@@ -85,15 +85,22 @@ func TestIAMInstanceIsFrontedByLocalIAM(t *testing.T) {
 	}
 	for _, want := range []string{
 		"-mysql-host=" + r.Endpoint, "-mysql-port=3306", "-mysql-backend=127.0.0.1:3307",
-		"-mysql-backend-user=admin", "-mysql-backend-user-password-login",
+		"-mysql-backend-socket=/var/run/mysqld/mysqld.sock", "-mysql-backend-os-user=mysql",
+		"-mysql-backend-ca=/etc/mysqld-tls/ca.pem",
 		"-mysql-tls-cert=/etc/localiam-tls/tls.crt", "-mysql-tls-key=/etc/localiam-tls/tls.key",
 	} {
 		if !slices.Contains(proxy.Args, want) {
 			t.Errorf("proxy args %v lack %s", proxy.Args, want)
 		}
 	}
-	if len(proxy.VolumeMounts) != 1 || proxy.VolumeMounts[0].MountPath != rdsTLSDir {
+	if len(proxy.VolumeMounts) == 0 || proxy.VolumeMounts[0].MountPath != rdsTLSDir {
 		t.Errorf("proxy mounts %v, want the certificate at %s", proxy.VolumeMounts, rdsTLSDir)
+	}
+	// The proxy holds no password: it logs in as each client's own user.
+	if len(proxy.Env) != 0 || slices.ContainsFunc(proxy.Args, func(a string) bool {
+		return strings.HasPrefix(a, "-mysql-backend-user")
+	}) {
+		t.Errorf("proxy env %v args %v: a backend credential", proxy.Env, proxy.Args)
 	}
 	if proxy.Image != LocalIAMImage || cs["localiam-server"].Image != LocalIAMImage {
 		t.Errorf("images %s %s", proxy.Image, cs["localiam-server"].Image)
@@ -108,7 +115,7 @@ func TestIAMInstanceIsFrontedByLocalIAM(t *testing.T) {
 	if len(ps) != 2 || ps[0].AccessKeyID != "ASIAKINDAWSAPI" || ps[0].Service != "app.api" {
 		t.Errorf("principals %+v", ps)
 	}
-	if got := string(specs.Data["app.api.yaml"]); !strings.Contains(got, `"dbUser":"app_user"`) {
+	if got := string(specs.Data["app.api.yaml"]); !strings.Contains(got, `"dbUsers":["app_user"]`) {
 		t.Errorf("api spec %s does not grant app_user", got)
 	}
 	// Present but empty: localiam reads an absent permissions block as its
@@ -183,6 +190,59 @@ func TestIAMInstanceServesACertificateForItsEndpoint(t *testing.T) {
 		}
 		if !mounted {
 			t.Errorf("%s: the pod does not mount %v", in.Namespace, cert[specSecretName])
+		}
+	}
+}
+
+// TestIAMUsersAreTheProxysToLogInAs: an IAM user is an auth_socket account,
+// which mysqld lets in over its Unix socket for its own OS user only. So the
+// socket's directory is shared, the proxy runs as that user, mysqld loads the
+// plugin, and mysqld serves TLS on the socket from a certificate the proxy
+// verifies.
+func TestIAMUsersAreTheProxysToLogInAs(t *testing.T) {
+	f, r := iamTestFile()
+	objs, err := withLocalIAM(DefaultInstance(), f, r, iamTestKeys(), "", rdsObjects(DefaultInstance(), r))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pod corev1.PodSpec
+	for _, o := range objs {
+		if s, ok := o.(*appsv1.StatefulSet); ok {
+			pod = s.Spec.Template.Spec
+		}
+	}
+	cs := map[string]corev1.Container{}
+	for _, c := range append(pod.InitContainers, pod.Containers...) {
+		cs[c.Name] = c
+	}
+	my, proxy, certs := cs["mysql"], cs["localiam-proxy"], cs["mysqld-certs"]
+	for _, want := range []string{
+		"--plugin-load-add=auth_socket.so", "--loose-mysqlx=OFF", "--ssl-cert=/etc/mysqld-tls/server.pem",
+	} {
+		if !slices.Contains(my.Args, want) {
+			t.Errorf("mysqld args %v lack %s", my.Args, want)
+		}
+	}
+	mounts := func(c corev1.Container, path string) string {
+		for _, m := range c.VolumeMounts {
+			if m.MountPath == path {
+				return m.Name
+			}
+		}
+		return ""
+	}
+	for _, path := range []string{"/var/run/mysqld", "/etc/mysqld-tls"} {
+		if v := mounts(my, path); v == "" || mounts(proxy, path) != v {
+			t.Errorf("%s: mysqld mounts %q, the proxy %q", path, v, mounts(proxy, path))
+		}
+	}
+	if mounts(certs, "/etc/mysqld-tls") != mounts(my, "/etc/mysqld-tls") ||
+		!slices.Contains(certs.Args, "-hosts=localhost") {
+		t.Errorf("mysqld's certificate: %v %v", certs.Args, certs.VolumeMounts)
+	}
+	for _, c := range []corev1.Container{proxy, certs} {
+		if c.SecurityContext == nil || c.SecurityContext.RunAsUser == nil || *c.SecurityContext.RunAsUser != 999 {
+			t.Errorf("%s does not run as the mysql user (999): %+v", c.Name, c.SecurityContext)
 		}
 	}
 }

@@ -4,6 +4,7 @@
 package config
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -45,10 +46,10 @@ func TestRDSConnectUserFollowsTheResource(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := f.PodIdentity[0]
-	if u, ok := f.RDSConnectUser(a, f.RDS[0]); !ok || u != "app_user" {
-		t.Errorf("instance named by the ARN: %q %v, want app_user", u, ok)
+	if u := f.RDSConnectUsers(a, f.RDS[0]); !slices.Equal(u, []string{"app_user"}) {
+		t.Errorf("instance named by the ARN: %q, want app_user", u)
 	}
-	if u, ok := f.RDSConnectUser(a, f.RDS[1]); ok {
+	if u := f.RDSConnectUsers(a, f.RDS[1]); u != nil {
 		t.Errorf("another instance: granted %q", u)
 	}
 	// A * resource id grants every IAM instance; a * user, every user.
@@ -57,11 +58,20 @@ func TestRDSConnectUserFollowsTheResource(t *testing.T) {
 		t.Fatal(err)
 	}
 	a = f.PodIdentity[0]
-	if u, _ := f.RDSConnectUser(a, f.RDS[0]); u != "*" {
+	if u := f.RDSConnectUsers(a, f.RDS[0]); !slices.Equal(u, []string{"*"}) {
 		t.Errorf("with a * user: %q", u)
 	}
-	if u, _ := f.RDSConnectUser(a, f.RDS[1]); u != "app_user" {
+	if u := f.RDSConnectUsers(a, f.RDS[1]); !slices.Equal(u, []string{"app_user"}) {
 		t.Errorf("through a * resource id: %q", u)
+	}
+	// One role, several users on one instance, as one policy may name them
+	// (kind-aws#53).
+	f, err = load(t, iamFile(true, arn(iamRes, "orders_app"), arn(iamRes, "orders_migrator"), arn(iamRes, "orders_app")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u := f.RDSConnectUsers(f.PodIdentity[0], f.RDS[0]); !slices.Equal(u, []string{"orders_app", "orders_migrator"}) {
+		t.Errorf("two users: %q", u)
 	}
 	// Another region's resource grants nothing here.
 	f, err = load(t, iamFile(true, "arn:aws:rds-db:eu-west-1:111122223333:dbuser:"+iamRes+"/app_user"))
@@ -69,7 +79,7 @@ func TestRDSConnectUserFollowsTheResource(t *testing.T) {
 		t.Fatal(err)
 	}
 	a = f.PodIdentity[0]
-	if u, ok := f.RDSConnectUser(a, f.RDS[0]); ok {
+	if u := f.RDSConnectUsers(a, f.RDS[0]); u != nil {
 		t.Errorf("another region granted %q", u)
 	}
 }
@@ -80,7 +90,6 @@ func TestRDSAccessIsValidated(t *testing.T) {
 		{"partial wildcard", iamFile(true, arn(iamRes, "app_*")), "wildcard"},
 		{"unknown resource id", iamFile(true, arn("db-NOSUCHINSTANCE", "u")), "no rds instance has resourceId"},
 		{"instance without IAM", iamFile(false, arn(iamRes, "u")), "does not have iamDatabaseAuthenticationEnabled"},
-		{"two users on one instance", iamFile(true, arn(iamRes, "a"), arn(iamRes, "b")), "one db user"},
 		{"no IAM instance at all", strings.ReplaceAll(iamFile(false, arn("*", "u")),
 			"    iamDatabaseAuthenticationEnabled: true\n", ""), "no rds instance has iamDatabaseAuthenticationEnabled"},
 		{"bad resource id", strings.Replace(iamFile(true), iamRes, "cluster-x", 1), "is not a resource id"},

@@ -75,22 +75,17 @@ func (f *File) NeedsIAMKeys() bool {
 	return len(f.PodIdentity) > 0 && (len(f.IAMInstances()) > 0 || f.S3 != nil)
 }
 
-// RDSConnectUser is the database user association a may connect to instance
-// r as: a name, * for any, or false for none. Validate has refused anything
-// it cannot answer with one.
-func (f *File) RDSConnectUser(a Association, r RDS) (string, bool) {
+// RDSConnectUsers are the database users association a may connect to
+// instance r as, sorted: names, or just * for any. None means none.
+func (f *File) RDSConnectUsers(a Association, r RDS) []string {
 	if a.RDS == nil || !r.IAMDatabaseAuthenticationEnabled {
-		return "", false
+		return nil
 	}
 	users := f.connectUsers(a, r)
-	switch {
-	case len(users) == 0:
-		return "", false
-	case slices.Contains(users, "*"):
-		return "*", true
-	default:
-		return users[0], true
+	if slices.Contains(users, "*") {
+		return []string{"*"}
 	}
+	return users
 }
 
 // connectUsers are the distinct db users a's resources grant on r.
@@ -148,14 +143,6 @@ func (f *File) validateRDSAccess() []error {
 			}
 			if err := f.checkResourceID(arn); err != nil {
 				errs = append(errs, fmt.Errorf("podIdentity %s: %q: %w", a.Key(), s, err))
-			}
-		}
-		for _, r := range iam {
-			// localiam's policy holds one db user per role and instance (or
-			// all of them), so two named users would lose one.
-			if users := f.connectUsers(a, r); len(users) > 1 && !slices.Contains(users, "*") {
-				errs = append(errs, fmt.Errorf("podIdentity %s: grants %s users %s; the stand-in grants one db user "+
-					"per role and instance, or *", a.Key(), r.Endpoint, strings.Join(users, ", ")))
 			}
 		}
 	}
