@@ -300,16 +300,7 @@ func (f *File) Validate() error {
 		errs = append(errs, fmt.Errorf("name %q: must be a DNS label (the kind cluster is kind-<name>)", f.Name))
 	}
 	errs = append(errs, f.validateNodeGroups()...)
-	for _, r := range f.RDS {
-		if r.Engine != "mysql" {
-			errs = append(errs, fmt.Errorf("rds %s: engine %q is not supported (mysql only)", r.Endpoint, r.Engine))
-		}
-		if r.Endpoint == "" || r.Version == "" || r.MasterUsername == "" {
-			errs = append(errs, fmt.Errorf("rds %q: endpoint, version and masterUsername are required", r.Endpoint))
-		}
-	}
-	errs = append(errs, f.validateElastiCache()...)
-	errs = append(errs, f.validateMSK()...)
+	errs = append(errs, f.validateServices()...)
 	errs = append(errs, f.validateECR()...)
 	if alb := f.LoadBalancer.ALB; alb != nil {
 		for k, v := range alb.Ports {
@@ -331,6 +322,55 @@ func (f *File) Validate() error {
 	}
 	return errors.Join(errs...)
 }
+
+// validateServices checks the services sections: RDS, ElastiCache and MSK.
+func (f *File) validateServices() []error {
+	var errs []error
+	for _, r := range f.RDS {
+		if r.Engine != "mysql" {
+			errs = append(errs, fmt.Errorf("rds %s: engine %q is not supported (mysql only)", r.Endpoint, r.Engine))
+		}
+		if r.Endpoint == "" || r.Version == "" || r.MasterUsername == "" {
+			errs = append(errs, fmt.Errorf("rds %q: endpoint, version and masterUsername are required", r.Endpoint))
+		}
+	}
+	errs = append(errs, f.validateElastiCache()...)
+	return append(errs, f.validateMSK()...)
+}
+
+// LoadServices reads the services sections of kind-aws.yml (rds,
+// elasticache, msk) for an install into any cluster: the rest of the file
+// must parse but is neither checked nor used, so the file a kind-aws cluster
+// is made from serves as it is.
+func LoadServices(path string) (*File, error) {
+	if path == "" {
+		path = DefaultPath(".")
+	}
+	b, err := os.ReadFile(filepath.Clean(path))
+	if err != nil {
+		return nil, err
+	}
+	var f File
+	if err = yaml.UnmarshalStrict(b, &f); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	f.Path, f.Dir = abs, filepath.Dir(abs)
+	f.defaults()
+	if err := errors.Join(f.validateServices()...); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	if !f.HasServices() {
+		return nil, fmt.Errorf("%s: no rds, elasticache or msk section", path)
+	}
+	return &f, nil
+}
+
+// HasServices reports whether f asks for any data service.
+func (f *File) HasServices() bool { return len(f.RDS)+len(f.ElastiCache)+len(f.MSK) > 0 }
 
 func (f *File) validateECR() []error {
 	if f.ECR == nil {

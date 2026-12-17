@@ -57,9 +57,9 @@ const (
 
 // msk runs each MSK cluster's brokers; coredns.go makes their names resolve
 // to them in the cluster.
-func msk(ctx context.Context, w io.Writer, c *kube.Client, f *config.File) error {
+func msk(ctx context.Context, w io.Writer, c *kube.Client, in Instance, f *config.File) error {
 	for _, m := range f.MSK {
-		sts, err := c.CS.AppsV1().StatefulSets(Namespace).Get(ctx, m.Name(), metav1.GetOptions{})
+		sts, err := c.CS.AppsV1().StatefulSets(in.Namespace).Get(ctx, m.Name(), metav1.GetOptions{})
 		switch {
 		case apierrors.IsNotFound(err):
 		case err != nil:
@@ -68,9 +68,9 @@ func msk(ctx context.Context, w io.Writer, c *kube.Client, f *config.File) error
 			// The KRaft quorum is fixed when the brokers format their storage.
 			return fmt.Errorf("msk %s: the installed cluster has %d brokers and kind-aws.yml names %d; the stand-in "+
 				"cannot resize one: kubectl -n %s delete statefulset,pvc,service -l %s=%s, then install again",
-				m.ClusterName, *sts.Spec.Replicas, len(m.Brokers), Namespace, mskCluster, m.Name())
+				m.ClusterName, *sts.Spec.Replicas, len(m.Brokers), in.Namespace, mskCluster, m.Name())
 		}
-		if err := applyMSK(ctx, w, c, m); err != nil {
+		if err := applyMSK(ctx, w, c, in, m); err != nil {
 			return err
 		}
 	}
@@ -80,24 +80,24 @@ func msk(ctx context.Context, w io.Writer, c *kube.Client, f *config.File) error
 // applyMSK applies the users Secret first: its resourceVersion, which
 // changes only when its content does, rolls the brokers (hashing the
 // passwords into an annotation would publish a fast hash of them).
-func applyMSK(ctx context.Context, w io.Writer, c *kube.Client, m config.MSK) error {
-	secret := mskSecret(m)
+func applyMSK(ctx context.Context, w io.Writer, c *kube.Client, in Instance, m config.MSK) error {
+	secret := mskSecret(in, m)
 	if err := c.Apply(ctx, w, secret); err != nil {
 		return err
 	}
-	got, err := c.CS.CoreV1().Secrets(Namespace).Get(ctx, secret.Name, metav1.GetOptions{})
+	got, err := c.CS.CoreV1().Secrets(in.Namespace).Get(ctx, secret.Name, metav1.GetOptions{})
 	if err != nil {
 		return err
 	}
-	return c.Apply(ctx, w, mskObjects(m, got.ResourceVersion)...)
+	return c.Apply(ctx, w, mskObjects(in, m, got.ResourceVersion)...)
 }
 
 // mskSecret is a cluster's SCRAM users file.
-func mskSecret(m config.MSK) *corev1.Secret {
-	lbl := labels("msk")
+func mskSecret(in Instance, m config.MSK) *corev1.Secret {
+	lbl := labels(componentMSK)
 	lbl[mskCluster] = m.Name()
 	return &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: m.Name(), Namespace: Namespace, Labels: lbl},
+		ObjectMeta: metav1.ObjectMeta{Name: m.Name(), Namespace: in.Namespace, Labels: lbl},
 		StringData: map[string]string{mskVolUsers: mskUsers(m)},
 	}
 }
@@ -107,25 +107,25 @@ func mskSecret(m config.MSK) *corev1.Secret {
 // for the brokers to find each other, and one per broker for its AWS name)
 // and StatefulSet (a pod per broker). usersVersion is the users Secret's
 // resourceVersion.
-func mskObjects(m config.MSK, usersVersion string) []runtimeObject {
+func mskObjects(in Instance, m config.MSK, usersVersion string) []runtimeObject {
 	n := m.Name()
-	lbl := labels("msk")
+	lbl := labels(componentMSK)
 	lbl[mskCluster] = n
 	var objs []runtimeObject
 	if m.UsesTLS() {
-		objs = append(objs, mskCertificate(m))
+		objs = append(objs, mskCertificate(in, m))
 	}
 	objs = append(objs,
 		&corev1.ConfigMap{
-			ObjectMeta: metav1.ObjectMeta{Name: n, Namespace: Namespace, Labels: lbl},
+			ObjectMeta: metav1.ObjectMeta{Name: n, Namespace: in.Namespace, Labels: lbl},
 			Data: map[string]string{
-				"voter.properties":  mskProperties(m, true),
-				"broker.properties": mskProperties(m, false),
+				"voter.properties":  mskProperties(in, m, true),
+				"broker.properties": mskProperties(in, m, false),
 				"start.sh":          mskStart,
 			},
 		},
 		&corev1.Service{
-			ObjectMeta: metav1.ObjectMeta{Name: n, Namespace: Namespace, Labels: lbl},
+			ObjectMeta: metav1.ObjectMeta{Name: n, Namespace: in.Namespace, Labels: lbl},
 			Spec: corev1.ServiceSpec{
 				ClusterIP: corev1.ClusterIPNone,
 				// The controllers must find each other before any is ready.
@@ -139,9 +139,9 @@ func mskObjects(m config.MSK, usersVersion string) []runtimeObject {
 		},
 	)
 	for i := range m.Brokers {
-		objs = append(objs, mskBrokerService(m, i, lbl))
+		objs = append(objs, mskBrokerService(in, m, i, lbl))
 	}
-	return append(objs, mskStatefulSet(m, lbl, usersVersion))
+	return append(objs, mskStatefulSet(in, m, lbl, usersVersion))
 }
 
 // mskListener is a client listener: its Kafka name and security protocol,
@@ -166,7 +166,7 @@ func mskClientPorts(m config.MSK) []mskListener {
 	return ls
 }
 
-func mskBrokerService(m config.MSK, i int, lbl map[string]string) *corev1.Service {
+func mskBrokerService(in Instance, m config.MSK, i int, lbl map[string]string) *corev1.Service {
 	ls := mskClientPorts(m)
 	ports := make([]corev1.ServicePort, 0, len(ls))
 	for _, l := range ls {
@@ -175,7 +175,7 @@ func mskBrokerService(m config.MSK, i int, lbl map[string]string) *corev1.Servic
 		})
 	}
 	return &corev1.Service{
-		ObjectMeta: metav1.ObjectMeta{Name: m.BrokerServiceName(i), Namespace: Namespace, Labels: lbl},
+		ObjectMeta: metav1.ObjectMeta{Name: m.BrokerServiceName(i), Namespace: in.Namespace, Labels: lbl},
 		Spec: corev1.ServiceSpec{
 			Selector: map[string]string{"statefulset.kubernetes.io/pod-name": fmt.Sprintf("%s-%d", m.Name(), i)},
 			Ports:    ports,
@@ -187,9 +187,9 @@ func mskBrokerService(m config.MSK, i int, lbl map[string]string) *corev1.Servic
 // @POD@ for the entrypoint to fill in: the stand-in's listeners and KRaft
 // quorum, then MSK's default configuration, then configurationInfo's, which
 // wins (the last of a repeated key does).
-func mskProperties(m config.MSK, voter bool) string {
+func mskProperties(in Instance, m config.MSK, voter bool) string {
 	n := m.Name()
-	internal := func(pod string) string { return pod + "." + n + "." + Namespace + ".svc.cluster.local" }
+	internal := func(pod string) string { return pod + "." + in.host(n) }
 	voters := make([]string, m.Voters())
 	for i := range voters {
 		voters[i] = fmt.Sprintf("%d@%s:%d", i+1, internal(fmt.Sprintf("%s-%d", n, i)), mskPortController)
@@ -281,17 +281,17 @@ func mskUsers(m config.MSK) string {
 	return b.String()
 }
 
-func mskStatefulSet(m config.MSK, lbl map[string]string, usersVersion string) *appsv1.StatefulSet {
+func mskStatefulSet(in Instance, m config.MSK, lbl map[string]string, usersVersion string) *appsv1.StatefulSet {
 	n := m.Name()
 	sel := map[string]string{mskCluster: n}
 	replicas := int32(len(m.Brokers))
 	// The users and properties reach the brokers through files read once, at
 	// start, so a change rolls the pods only through these annotations.
-	sum := sha256.Sum256([]byte(mskProperties(m, true) + mskProperties(m, false) + mskStart))
+	sum := sha256.Sum256([]byte(mskProperties(in, m, true) + mskProperties(in, m, false) + mskStart))
 	mode := int32(0o555)
 	c := corev1.Container{
 		Name:    "kafka",
-		Image:   m.Image(),
+		Image:   in.image(m.Image()),
 		Command: []string{"bash", mskConfDir + "/start.sh"},
 		Env: []corev1.EnvVar{
 			{Name: "MSK_BROKERS", Value: strings.Join(m.Brokers, ",")},
@@ -336,8 +336,8 @@ func mskStatefulSet(m config.MSK, lbl map[string]string, usersVersion string) *a
 	for k, v := range lbl {
 		podLbl[k] = v
 	}
-	return &appsv1.StatefulSet{
-		ObjectMeta: metav1.ObjectMeta{Name: n, Namespace: Namespace, Labels: lbl},
+	sts := &appsv1.StatefulSet{
+		ObjectMeta: metav1.ObjectMeta{Name: n, Namespace: in.Namespace, Labels: lbl},
 		Spec: appsv1.StatefulSetSpec{
 			Replicas:    &replicas,
 			ServiceName: n,
@@ -355,17 +355,11 @@ func mskStatefulSet(m config.MSK, lbl map[string]string, usersVersion string) *a
 				},
 				Spec: corev1.PodSpec{Containers: []corev1.Container{c}, Volumes: vols},
 			},
-			VolumeClaimTemplates: []corev1.PersistentVolumeClaim{{
-				ObjectMeta: metav1.ObjectMeta{Name: volData, Labels: lbl},
-				Spec: corev1.PersistentVolumeClaimSpec{
-					AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce},
-					Resources: corev1.VolumeResourceRequirements{Requests: corev1.ResourceList{
-						corev1.ResourceStorage: resource.MustParse("1Gi"),
-					}},
-				},
-			}},
+			VolumeClaimTemplates: []corev1.PersistentVolumeClaim{in.dataClaim("1Gi", lbl)},
 		},
 	}
+	in.pods(&sts.Spec.Template.Spec)
+	return sts
 }
 
 func mskContainerPorts(m config.MSK) []corev1.ContainerPort {
@@ -386,14 +380,14 @@ func mskTLSSecret(m config.MSK) string { return m.Name() + "-tls" }
 // mskCertificate is the certificate the brokers' TLS listeners serve, from
 // the kind-aws CA, for the brokers' domain (as AWS's wildcard certificate
 // is) and each broker name, as a PKCS#12 keystore Kafka reads at start.
-func mskCertificate(m config.MSK) *unstructured.Unstructured {
+func mskCertificate(in Instance, m config.MSK) *unstructured.Unstructured {
 	_, domain, _ := strings.Cut(m.Brokers[0], ".")
 	names := make([]any, 0, 1+len(m.Brokers))
 	names = append(names, "*."+domain)
 	for _, b := range m.Brokers {
 		names = append(names, b)
 	}
-	return caCertificate(m.Name(), mskTLSSecret(m), names, map[string]any{
+	return caCertificate(in, componentMSK, m.Name(), mskTLSSecret(m), names, map[string]any{
 		"keystores": map[string]any{"pkcs12": map[string]any{
 			keystoreCreate: true, "password": mskKeystorePassword, "profile": "Modern2023",
 		}},

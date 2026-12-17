@@ -226,9 +226,13 @@ func (f *File) validateElastiCacheSecrets() error {
 // replication group with transit encryption, or an MSK cluster with a TLS
 // listener.
 func (f *File) NeedsCA() bool {
-	if f.LoadBalancer.ALB != nil {
-		return true
-	}
+	return f.LoadBalancer.ALB != nil || f.ServicesNeedCA()
+}
+
+// ServicesNeedCA reports whether a data service serves TLS: an ElastiCache
+// replication group with transit encryption, or an MSK cluster with a TLS
+// listener.
+func (f *File) ServicesNeedCA() bool {
 	for _, e := range f.ElastiCache {
 		if e.TransitEncryptionEnabled {
 			return true

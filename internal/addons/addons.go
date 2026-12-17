@@ -56,7 +56,10 @@ func Install(ctx context.Context, w io.Writer, c *kube.Client, f *config.File, o
 	if err := gpus(ctx, w, c, f); err != nil {
 		return err
 	}
-	if err := rds(ctx, w, c, f); err != nil {
+	// The data services are the default instance: kind-aws's namespace and
+	// the cluster's CA.
+	in := DefaultInstance()
+	if err := rds(ctx, w, c, in, f); err != nil {
 		return err
 	}
 	// Built once: the S3 identities and the pod identity config must carry
@@ -78,13 +81,13 @@ func Install(ctx context.Context, w io.Writer, c *kube.Client, f *config.File, o
 		return err
 	}
 	// After cert-manager: transit encryption's certificates come from its CA.
-	if err := elasticache(ctx, w, c, f); err != nil {
+	if err := elasticache(ctx, w, c, in, f); err != nil {
 		return err
 	}
-	if err := msk(ctx, w, c, f); err != nil {
+	if err := msk(ctx, w, c, in, f); err != nil {
 		return err
 	}
-	if err := corednsRewrite(ctx, w, c, dataEndpoints(f)); err != nil {
+	if err := corednsRewrite(ctx, w, c, in, dataEndpoints(f)); err != nil {
 		return err
 	}
 	if err := albAddon(ctx, w, c, f, o); err != nil {
@@ -99,25 +102,8 @@ func wait(ctx context.Context, w io.Writer, c *kube.Client, f *config.File) erro
 	if err := waitMetricsServer(ctx, c, timeout); err != nil {
 		return err
 	}
-	for _, r := range f.RDS {
-		if err := c.WaitStatefulSet(ctx, Namespace, r.ServiceName(), timeout); err != nil {
-			return err
-		}
-	}
-	for _, e := range f.ElastiCache {
-		if err := c.WaitDeployment(ctx, Namespace, e.ServiceName(), timeout); err != nil {
-			return err
-		}
-		if e.Replicas() > 0 {
-			if err := c.WaitDeployment(ctx, Namespace, e.ReaderServiceName(), timeout); err != nil {
-				return err
-			}
-		}
-	}
-	for _, m := range f.MSK {
-		if err := c.WaitStatefulSet(ctx, Namespace, m.Name(), timeout); err != nil {
-			return err
-		}
+	if err := waitServices(ctx, c, DefaultInstance(), f, timeout); err != nil {
+		return err
 	}
 	if f.S3 != nil {
 		if err := c.WaitDeployment(ctx, Namespace, s3Name, timeout); err != nil {
@@ -190,10 +176,17 @@ func gpus(ctx context.Context, w io.Writer, c *kube.Client, f *config.File) erro
 // GPUResource is the NVIDIA device plugin's resource name.
 const GPUResource = "nvidia.com/gpu"
 
+// The labels every object kind-aws makes carries: what made it, and the
+// add-on or data service it is part of.
+const (
+	managedByLabel = "app.kubernetes.io/managed-by"
+	componentLabel = "app.kubernetes.io/component"
+)
+
 func labels(component string) map[string]string {
 	return map[string]string{
-		"app.kubernetes.io/managed-by": "kind-aws",
-		"app.kubernetes.io/component":  component,
+		managedByLabel: "kind-aws",
+		componentLabel: component,
 	}
 }
 

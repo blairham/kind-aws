@@ -1,0 +1,330 @@
+// SPDX-FileCopyrightText: 2026 Blair Hamilton
+// SPDX-License-Identifier: Apache-2.0
+
+package command
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/hashicorp/cli"
+
+	"github.com/blairham/kind-aws/internal/addons"
+	"github.com/blairham/kind-aws/internal/config"
+	"github.com/blairham/kind-aws/internal/kube"
+)
+
+// ServicesCommand is the parent of the services commands.
+type ServicesCommand struct{ Meta }
+
+// Synopsis implements cli.Command.
+func (c *ServicesCommand) Synopsis() string {
+	return "Install the data services (RDS, ElastiCache, MSK) into any cluster"
+}
+
+// Help implements cli.Command.
+func (c *ServicesCommand) Help() string {
+	return `Usage: kind-aws services <subcommand> [options]
+
+  The services layer: the RDS, ElastiCache and MSK stand-ins alone, at the
+  endpoint names kind-aws.yml declares, installed into any cluster (a plain
+  kind cluster, k3s, a namespace of a shared dev EKS cluster) as an instance
+  in a namespace. Its stand-ins, Secrets, Services and state live there,
+  and it owns its own section of the CoreDNS block, so instances in other
+  namespaces of the same cluster never clobber each other. Nodes, registry
+  mirrors, load balancers and Pod Identity are never touched.
+
+  The kube context is always named: the services commands never fall back
+  to your current context, and never change it. A kind-aws cluster's own
+  services are kind-aws install's, in its kind-aws namespace.`
+}
+
+// Run implements cli.Command.
+func (c *ServicesCommand) Run([]string) int { return cli.RunResultHelp }
+
+// ServicesOptions are the options every services command takes.
+type ServicesOptions struct {
+	Config     string `long:"config"     short:"c"`
+	File       string `                  short:"f"`
+	Kubeconfig string `long:"kubeconfig"`
+	Context    string `long:"context"`
+	Namespace  string `long:"namespace"  short:"n"`
+}
+
+func servicesOptionsUsage(file bool) string {
+	s := `
+  -context=<name>
+    The kube context of the cluster. Required.
+
+  -namespace=<name>, -n <name>
+    The instance's namespace. Required. install creates it when missing.
+
+  -kubeconfig=<path>
+    The kubeconfig holding the context. Defaults to KUBECONFIG's files, else
+    ~/.kube/config, as kubectl reads them. It is only read.`
+	if file {
+		s = `
+  -f <path>, -c, -config=<path>
+    The kind-aws.yml whose rds, elasticache and msk sections to install.
+    Defaults to ./kind-aws.yml. Its other sections must parse but are
+    ignored.
+` + s
+	}
+	return s
+}
+
+// client is a kube client for the named context.
+func (o *ServicesOptions) client() (*kube.Client, error) {
+	if o.Context == "" {
+		return nil, errors.New("-context is required: the services commands never use your current context")
+	}
+	if o.Namespace == "" {
+		return nil, errors.New("-namespace is required")
+	}
+	cfg, err := kube.ConfigForContext(o.Kubeconfig, o.Context)
+	if err != nil {
+		return nil, err
+	}
+	return kube.New(cfg)
+}
+
+func (o *ServicesOptions) path() string {
+	if o.File != "" {
+		return o.File
+	}
+	return o.Config
+}
+
+// ServicesInstallOptions are services install's options.
+type ServicesInstallOptions struct {
+	ServicesOptions
+	ImageRegistry string   `long:"image-registry"`
+	StorageClass  string   `long:"storage-class"`
+	NodeSelector  []string `long:"node-selector"`
+	Tolerations   []string `long:"toleration"`
+}
+
+// instance is the Instance the options describe.
+func (o *ServicesInstallOptions) instance() (addons.Instance, error) {
+	in := addons.Instance{
+		Namespace:     o.Namespace,
+		ImageRegistry: o.ImageRegistry,
+		StorageClass:  o.StorageClass,
+	}
+	for _, s := range o.NodeSelector {
+		k, v, ok := strings.Cut(s, "=")
+		if !ok || k == "" {
+			return in, fmt.Errorf("-node-selector %q: want key=value", s)
+		}
+		if in.NodeSelector == nil {
+			in.NodeSelector = map[string]string{}
+		}
+		in.NodeSelector[k] = v
+	}
+	for _, s := range o.Tolerations {
+		t, err := addons.ParseToleration(s)
+		if err != nil {
+			return in, err
+		}
+		in.Tolerations = append(in.Tolerations, t)
+	}
+	return in, nil
+}
+
+// ServicesInstallCommand installs or updates an instance.
+type ServicesInstallCommand struct {
+	Meta
+	opts ServicesInstallOptions
+}
+
+// Synopsis implements cli.Command.
+func (c *ServicesInstallCommand) Synopsis() string {
+	return "Install or update the data services as an instance in a namespace"
+}
+
+// Help implements cli.Command.
+func (c *ServicesInstallCommand) Help() string {
+	return strings.TrimSpace(`
+Usage: kind-aws services install -context <ctx> -namespace <ns> [options]
+
+  Install kind-aws.yml's rds, elasticache and msk sections into the
+  namespace as one instance, and wait for them to be ready: each stand-in
+  runs there, and CoreDNS answers each endpoint name the file declares with
+  it, in the instance's own section of the managed block. Only those names
+  are rewritten. A name another instance already rewrites is refused.
+
+  TLS (ElastiCache transit encryption, MSK's TLS listeners) comes from a CA
+  of the instance's own, a namespaced cert-manager Issuer. The cluster's
+  cert-manager is used when it has one; otherwise kind-aws installs its
+  own, which needs cluster-wide rights. docs/rbac.yaml is the role an
+  install needs otherwise.
+
+  Run it again at any time to update the instance. From this machine, reach
+  a stand-in through the API server: services status prints the
+  port-forwards.
+
+  When CoreDNS is EKS's managed add-on, install warns: an add-on update can
+  overwrite the Corefile.
+
+Options:
+` + servicesOptionsUsage(true) + `
+
+  -image-registry=<host[/path]>
+    Pull the stand-ins' Docker Hub images through this registry instead:
+    mysql:8.4 becomes <host[/path]>/library/mysql:8.4. For nodes that pull
+    only through a mirror, such as an ECR pull-through cache.
+
+  -storage-class=<name>
+    The stand-ins' volumes' StorageClass. Defaults to the cluster's
+    default class.
+
+  -node-selector=<key=value>
+    Run the stand-ins only on nodes with this label. Repeatable.
+
+  -toleration=<key[=value]:Effect>
+    Let the stand-ins run on nodes with this taint (key:Effect for any
+    value, key alone for any effect, * for every taint). Repeatable.`)
+}
+
+// Run implements cli.Command.
+func (c *ServicesInstallCommand) Run(args []string) int {
+	if _, ok := c.Parse(cmdSvcInstall, false, &c.opts, args); !ok {
+		return 1
+	}
+	in, err := c.opts.instance()
+	if err != nil {
+		return c.result(err)
+	}
+	f, err := config.LoadServices(c.opts.path())
+	if err != nil {
+		return c.result(err)
+	}
+	kc, err := c.opts.client()
+	if err != nil {
+		return c.result(err)
+	}
+	if err := addons.InstallServices(ctx(), c.Out, kc, f, in); err != nil {
+		return c.result(err)
+	}
+	c.UI.Output(fmt.Sprintf("\nservices instance %s is ready (context %s)", in.Namespace, c.opts.Context))
+	return 0
+}
+
+// ServicesUninstallCommand removes an instance.
+type ServicesUninstallCommand struct {
+	Meta
+	opts ServicesOptions
+}
+
+// Synopsis implements cli.Command.
+func (c *ServicesUninstallCommand) Synopsis() string {
+	return "Remove a services instance, its data and its CoreDNS section"
+}
+
+// Help implements cli.Command.
+func (c *ServicesUninstallCommand) Help() string {
+	return strings.TrimSpace(`
+Usage: kind-aws services uninstall -context <ctx> -namespace <ns> [options]
+
+  Remove the instance in the namespace: its CoreDNS section first, so its
+  names stop resolving, then its stand-ins, their Secrets, Services,
+  certificates and volumes (their data goes with them), its CA and its
+  state. The namespace goes too when install created it. Other instances,
+  their sections, and anything else in the namespace are left alone.
+
+Options:
+` + servicesOptionsUsage(false))
+}
+
+// Run implements cli.Command.
+func (c *ServicesUninstallCommand) Run(args []string) int {
+	if _, ok := c.Parse(cmdSvcUninstall, false, &c.opts, args); !ok {
+		return 1
+	}
+	kc, err := c.opts.client()
+	if err != nil {
+		return c.result(err)
+	}
+	if err := addons.UninstallServices(ctx(), c.Out, kc, c.opts.Namespace); err != nil {
+		return c.result(err)
+	}
+	c.UI.Output("uninstalled services instance " + c.opts.Namespace)
+	return 0
+}
+
+// ServicesStatusCommand reports an instance.
+type ServicesStatusCommand struct {
+	Meta
+	opts ServicesOptions
+}
+
+// Synopsis implements cli.Command.
+func (c *ServicesStatusCommand) Synopsis() string {
+	return "Show a services instance's stand-ins and the names CoreDNS rewrites for it"
+}
+
+// Help implements cli.Command.
+func (c *ServicesStatusCommand) Help() string {
+	return strings.TrimSpace(`
+Usage: kind-aws services status -context <ctx> -namespace <ns> [options]
+
+  Show the instance in the namespace: each stand-in and its readiness, the
+  endpoint names its CoreDNS section rewrites, and the port-forwards that
+  reach each stand-in from this machine through the API server. Works on a
+  kind-aws cluster's own instance too (-namespace kind-aws).
+
+  Exits 1 when a stand-in is not ready, or when a name the instance
+  installed is missing from its CoreDNS section (as after an EKS add-on
+  update overwrote the Corefile).
+
+Options:
+` + servicesOptionsUsage(false))
+}
+
+// Run implements cli.Command.
+func (c *ServicesStatusCommand) Run(args []string) int {
+	if _, ok := c.Parse(cmdSvcStatus, false, &c.opts, args); !ok {
+		return 1
+	}
+	kc, err := c.opts.client()
+	if err != nil {
+		return c.result(err)
+	}
+	s, err := addons.ServicesStatus(ctx(), kc, c.opts.Namespace)
+	if err != nil {
+		return c.result(err)
+	}
+	code := 0
+	c.UI.Output(fmt.Sprintf("services instance %s (context %s)", c.opts.Namespace, c.opts.Context))
+	c.UI.Output("\nstand-ins:")
+	for _, wl := range s.Workloads {
+		mark := "ready"
+		if wl.Ready < wl.Want {
+			mark, code = "NOT READY", 1
+		}
+		c.UI.Output(fmt.Sprintf("  %-12s %-40s %d/%d %s", wl.Component, wl.Kind+"/"+wl.Name, wl.Ready, wl.Want, mark))
+	}
+	c.UI.Output("\ncoredns rewrites:")
+	have := map[string]bool{}
+	for _, n := range s.Section {
+		have[n] = true
+		c.UI.Output("  " + n)
+	}
+	for _, n := range s.Recorded {
+		if !have[n] {
+			c.UI.Output("  " + n + " MISSING (run services install again)")
+			code = 1
+		}
+	}
+	if len(s.Forwards) > 0 {
+		c.UI.Output("\nfrom this machine:")
+		for _, f := range s.Forwards {
+			c.UI.Output("  kubectl --context " + c.opts.Context + " " + f)
+		}
+	}
+	if s.EKSWarning != "" {
+		c.UI.Warn("\n" + s.EKSWarning)
+	}
+	return code
+}

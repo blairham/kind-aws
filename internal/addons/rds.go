@@ -26,6 +26,7 @@ type runtimeObject = runtime.Object
 // Names shared by the add-ons' objects.
 const (
 	appLabel         = "kind-aws/app"
+	rdsInstance      = "kind-aws/rds"
 	volConfig        = "config"
 	volData          = "data"
 	rootPasswordKey  = "MYSQL_ROOT_PASSWORD"
@@ -35,22 +36,22 @@ const (
 
 // rds runs one MySQL per instance, with the master user RDS creates, and
 // coredns.go makes the instance's real endpoint resolve to it in the cluster.
-func rds(ctx context.Context, w io.Writer, c *kube.Client, f *config.File) error {
+func rds(ctx context.Context, w io.Writer, c *kube.Client, in Instance, f *config.File) error {
 	for _, r := range f.RDS {
-		if err := c.Apply(ctx, w, rdsObjects(r)...); err != nil {
+		if err := c.Apply(ctx, w, rdsObjects(in, r)...); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func rdsObjects(r config.RDS) []runtimeObject {
+func rdsObjects(in Instance, r config.RDS) []runtimeObject {
 	n := r.ServiceName()
-	lbl := labels("rds")
-	lbl["kind-aws/rds"] = r.Identifier()
-	sel := map[string]string{"kind-aws/rds": r.Identifier()}
+	lbl := labels(componentRDS)
+	lbl[rdsInstance] = r.Identifier()
+	sel := map[string]string{rdsInstance: r.Identifier()}
 	secret := &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: n, Namespace: Namespace, Labels: lbl},
+		ObjectMeta: metav1.ObjectMeta{Name: n, Namespace: in.Namespace, Labels: lbl},
 		StringData: map[string]string{
 			rootPasswordKey: r.MasterPassword,
 			// Runs once, on an empty data directory: RDS's master user has
@@ -59,7 +60,7 @@ func rdsObjects(r config.RDS) []runtimeObject {
 		},
 	}
 	svc := &corev1.Service{
-		ObjectMeta: metav1.ObjectMeta{Name: n, Namespace: Namespace, Labels: lbl},
+		ObjectMeta: metav1.ObjectMeta{Name: n, Namespace: in.Namespace, Labels: lbl},
 		Spec: corev1.ServiceSpec{
 			Selector: sel,
 			Ports: []corev1.ServicePort{{
@@ -69,7 +70,7 @@ func rdsObjects(r config.RDS) []runtimeObject {
 	}
 	one := int32(1)
 	sts := &appsv1.StatefulSet{
-		ObjectMeta: metav1.ObjectMeta{Name: n, Namespace: Namespace, Labels: lbl},
+		ObjectMeta: metav1.ObjectMeta{Name: n, Namespace: in.Namespace, Labels: lbl},
 		Spec: appsv1.StatefulSetSpec{
 			Replicas:    &one,
 			ServiceName: n,
@@ -79,7 +80,7 @@ func rdsObjects(r config.RDS) []runtimeObject {
 				Spec: corev1.PodSpec{
 					Containers: []corev1.Container{{
 						Name:  "mysql",
-						Image: "mysql:" + r.Version,
+						Image: in.image("mysql:" + r.Version),
 						Args:  mysqldArgs(r),
 						Env: []corev1.EnvVar{{
 							Name: rootPasswordKey,
@@ -111,17 +112,10 @@ func rdsObjects(r config.RDS) []runtimeObject {
 					}},
 				},
 			},
-			VolumeClaimTemplates: []corev1.PersistentVolumeClaim{{
-				ObjectMeta: metav1.ObjectMeta{Name: volData},
-				Spec: corev1.PersistentVolumeClaimSpec{
-					AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce},
-					Resources: corev1.VolumeResourceRequirements{Requests: corev1.ResourceList{
-						corev1.ResourceStorage: resource.MustParse(r.Storage),
-					}},
-				},
-			}},
+			VolumeClaimTemplates: []corev1.PersistentVolumeClaim{in.dataClaim(r.Storage, nil)},
 		},
 	}
+	in.pods(&sts.Spec.Template.Spec)
 	return []runtimeObject{secret, svc, sts}
 }
 
