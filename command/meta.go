@@ -4,6 +4,7 @@
 package command
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"strings"
@@ -35,8 +36,9 @@ func (m *Meta) appName() string {
 
 // GeneralOptions are accepted by every command that works on a cluster.
 type GeneralOptions struct {
-	Config     string `long:"config"     short:"c"`
+	Config     string `long:"config"           short:"c"`
 	Kubeconfig string `long:"kubeconfig"`
+	NoMerge    bool   `long:"no-merge-context"`
 }
 
 func generalOptionsUsage() string {
@@ -47,8 +49,15 @@ func generalOptionsUsage() string {
   -kubeconfig=<path>
     Where the cluster's kubeconfig is written and read. Defaults to
     $XDG_STATE_HOME/kind-aws/<name>/kubeconfig (~/.local/state/...).
-    create and install also add the context to your own kubeconfig (see
-    -no-merge-context); kind-aws never changes your current context.`
+
+  -no-merge-context
+    Leave your kubeconfig alone this time. By default every command that
+    finds the cluster running and reachable (create, install, status,
+    load, push, s3, trust, kubeconfig) makes sure your kubeconfig
+    (KUBECONFIG's, else ~/.kube/config) has its context, kind-<name>: a
+    missing one is added and a stale one (an old API server port) updated,
+    saying so on stderr only then. Nothing else in it changes, and never
+    your current context. delete always removes the context.`
 }
 
 // Parse reads the general options (when general is set) and the command's
@@ -103,6 +112,30 @@ func (m *Meta) load() (*config.File, *cluster.Cluster, error) {
 		kc = cluster.DefaultKubeconfig(f.Name)
 	}
 	return f, cluster.New(f, kc), nil
+}
+
+// contextEnsurer is what ensureContext needs of a cluster.
+type contextEnsurer interface {
+	EnsureContext(ctx context.Context, w io.Writer) error
+}
+
+// ensureContext makes sure the user's kubeconfig holds the cluster's context
+// (cluster.EnsureContext), unless -no-merge-context was given. It reports on
+// stderr, so a command whose stdout is captured ($(kind-aws kubeconfig),
+// eval "$(kind-aws s3 env)") is unaffected.
+func (m *Meta) ensureContext(ctx context.Context, cl contextEnsurer) error {
+	if m.general.NoMerge {
+		return nil
+	}
+	return cl.EnsureContext(ctx, m.Err)
+}
+
+// keepContext is ensureContext for a command that does not depend on it:
+// a failure is a warning.
+func (m *Meta) keepContext(ctx context.Context, cl contextEnsurer) {
+	if err := m.ensureContext(ctx, cl); err != nil {
+		m.UI.Warn("Warning: " + err.Error())
+	}
 }
 
 // result turns an error into an exit code.

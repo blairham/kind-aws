@@ -51,10 +51,11 @@ func (c *PushCommand) Run(args []string) int {
 	if len(rest) == 0 {
 		return c.usage(c.Name(), "name at least one image")
 	}
-	f, _, err := c.load()
+	f, cl, err := c.load()
 	if err != nil {
 		return c.result(err)
 	}
+	c.keepContext(ctx(), cl)
 	if f.ECR == nil {
 		return c.result(errors.New(f.Path + " has no ecr: section, so there is no ECR stand-in to push to"))
 	}

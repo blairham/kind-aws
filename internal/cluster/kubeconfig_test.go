@@ -4,8 +4,10 @@
 package cluster
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"k8s.io/client-go/tools/clientcmd"
@@ -45,7 +47,7 @@ func TestExportKeepsEverythingAndTheCurrentContext(t *testing.T) {
 	if err := os.WriteFile(dest, []byte(userConfig), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	name, err := exportContext([]byte(kindKubeconfig), dest)
+	name, _, err := exportContext([]byte(kindKubeconfig), dest)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,14 +68,14 @@ func TestExportKeepsEverythingAndTheCurrentContext(t *testing.T) {
 	if fi, _ := os.Stat(dest); fi.Mode().Perm() != 0o600 {
 		t.Fatalf("mode = %v, want 0600: it holds credentials", fi.Mode().Perm())
 	}
-	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(dest), ".kind-compose-kubeconfig-*")); len(left) != 0 {
+	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(dest), ".kind-aws-kubeconfig-*")); len(left) != 0 {
 		t.Fatalf("temp files left behind: %v", left)
 	}
 }
 
 func TestExportIntoNoKubeconfig(t *testing.T) {
 	dest := filepath.Join(t.TempDir(), "kube", "config")
-	if _, err := exportContext([]byte(kindKubeconfig), dest); err != nil {
+	if _, _, err := exportContext([]byte(kindKubeconfig), dest); err != nil {
 		t.Fatal(err)
 	}
 	got, err := clientcmd.LoadFromFile(dest)
@@ -124,7 +126,7 @@ func TestRemoveContextUndoesExport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = exportContext(raw, dest); err != nil {
+	if _, _, err = exportContext(raw, dest); err != nil {
 		t.Fatal(err)
 	}
 	removed, err := removeContext(dest, "kind-x")
@@ -146,5 +148,137 @@ func TestRemoveContextUndoesExport(t *testing.T) {
 	}
 	if again, aerr := removeContext(dest, "kind-x"); aerr != nil || again {
 		t.Errorf("second removeContext = %v, %v; want false, nil", again, aerr)
+	}
+}
+
+// userWithKind is userConfig with kind-k8s already merged, at an old port.
+const userWithKind = `apiVersion: v1
+kind: Config
+clusters:
+- cluster: {server: "https://prod.example.invalid"}
+  name: prod
+- cluster: {server: "https://127.0.0.1:1111"}
+  name: kind-k8s
+users:
+- name: prod
+  user: {token: prod-token}
+- name: kind-k8s
+  user: {token: kind-token}
+contexts:
+- context: {cluster: prod, user: prod}
+  name: prod
+- context: {cluster: kind-k8s, user: kind-k8s}
+  name: kind-k8s
+current-context: prod
+`
+
+// ensureInto points KUBECONFIG at a temporary file holding content and
+// returns its path: the tests never touch the real ~/.kube/config.
+func ensureInto(t *testing.T, content string) string {
+	t.Helper()
+	dest := filepath.Join(t.TempDir(), "config")
+	t.Setenv("KUBECONFIG", dest)
+	if err := os.WriteFile(dest, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := userKubeconfig(); got != dest {
+		t.Fatalf("userKubeconfig = %s, want %s", got, dest)
+	}
+	return dest
+}
+
+// ensure runs what EnsureContext runs once the cluster answers.
+func ensure(t *testing.T) string {
+	t.Helper()
+	var w bytes.Buffer
+	if err := mergeContext(&w, []byte(kindKubeconfig), userKubeconfig()); err != nil {
+		t.Fatal(err)
+	}
+	return w.String()
+}
+
+func load(t *testing.T, path string) *clientcmdapi.Config {
+	t.Helper()
+	got, err := clientcmd.LoadFromFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+// assertProdUntouched checks the unrelated entries and the current context.
+func assertProdUntouched(t *testing.T, got *clientcmdapi.Config) {
+	t.Helper()
+	want, err := clientcmd.Load([]byte(userConfig))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sameEntry(got, want, "prod") {
+		t.Error("the prod context, cluster or user changed")
+	}
+	if got.CurrentContext != "prod" {
+		t.Errorf("current context = %q; it must never change", got.CurrentContext)
+	}
+}
+
+func TestEnsureReaddsAMissingContext(t *testing.T) {
+	dest := ensureInto(t, userConfig)
+	msg := ensure(t)
+	got := load(t, dest)
+	if got.Contexts["kind-k8s"] == nil || got.Clusters["kind-k8s"] == nil || got.AuthInfos["kind-k8s"] == nil {
+		t.Fatalf("kind-k8s was not re-added: %v", got.Contexts)
+	}
+	if !strings.Contains(msg, "kind-k8s") {
+		t.Errorf("re-adding said %q; it must say what it changed", msg)
+	}
+	assertProdUntouched(t, got)
+}
+
+func TestEnsureUpdatesAStaleServer(t *testing.T) {
+	dest := ensureInto(t, userWithKind)
+	msg := ensure(t)
+	got := load(t, dest)
+	if s := got.Clusters["kind-k8s"].Server; s != "https://127.0.0.1:41234" {
+		t.Errorf("server = %s; the stale port was not updated", s)
+	}
+	if msg == "" {
+		t.Error("updating the server said nothing")
+	}
+	assertProdUntouched(t, got)
+}
+
+func TestEnsureIsQuietWhenNothingChanged(t *testing.T) {
+	dest := ensureInto(t, userConfig)
+	ensure(t)
+	before, err := os.ReadFile(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Stat(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if msg := ensure(t); msg != "" {
+		t.Errorf("second ensure said %q; it must be quiet when nothing changed", msg)
+	}
+	after, err := os.ReadFile(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fi2, err := os.Stat(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) || !os.SameFile(fi, fi2) {
+		t.Error("the kubeconfig was rewritten although nothing changed")
+	}
+}
+
+func TestEnsureLeavesAnUnsetCurrentContextUnset(t *testing.T) {
+	dest := ensureInto(t, strings.Replace(userConfig, "current-context: prod", "current-context: \"\"", 1))
+	ensure(t)
+	if got := load(t, dest); got.CurrentContext != "" || got.Contexts["kind-k8s"] == nil {
+		t.Errorf("current context = %q, kind-k8s = %v; want unset and added", got.CurrentContext,
+			got.Contexts["kind-k8s"])
 	}
 }

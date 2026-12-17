@@ -22,6 +22,10 @@ func TestHoistGlobals(t *testing.T) {
 		{[]string{"-c=k.yml", "s3", "sync", "d", "s3://b/p"}, []string{"s3", "sync", "-c=k.yml", "d", "s3://b/p"}},
 		{[]string{"load", "-c", "k.yml", "img"}, []string{"load", "-c", "k.yml", "img"}},
 		{[]string{"-version"}, []string{"-version"}},
+		{
+			[]string{"-no-merge-context", "-c", "k.yml", "status"},
+			[]string{"status", "-no-merge-context", "-c", "k.yml"},
+		},
 	}
 	for _, c := range cases {
 		if got := hoistGlobals(c.in, cmds); !slices.Equal(got, c.want) {

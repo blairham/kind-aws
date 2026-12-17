@@ -42,6 +42,7 @@ func (m *Meta) adminKeys(ctx context.Context) (*config.File, *podidentity.Config
 	if err != nil {
 		return nil, nil, err
 	}
+	m.keepContext(ctx, cl)
 	if f.S3 == nil {
 		return nil, nil, errors.New("kind-aws.yml has no s3: section")
 	}
