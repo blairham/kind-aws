@@ -87,13 +87,6 @@ func (o *ServicesOptions) client() (*kube.Client, error) {
 	return kube.New(cfg)
 }
 
-func (o *ServicesInstallOptions) path() string {
-	if o.File != "" {
-		return o.File
-	}
-	return o.Config
-}
-
 // ServicesInstallOptions are services install's options.
 type ServicesInstallOptions struct {
 	Config string `long:"config"         short:"c"`
@@ -103,6 +96,14 @@ type ServicesInstallOptions struct {
 	StorageClass  string   `long:"storage-class"`
 	NodeSelector  []string `long:"node-selector"`
 	Tolerations   []string `long:"toleration"`
+}
+
+// path is the config file named by -f or -config.
+func (o *ServicesInstallOptions) path() string {
+	if o.File != "" {
+		return o.File
+	}
+	return o.Config
 }
 
 // instance is the Instance the options describe.
