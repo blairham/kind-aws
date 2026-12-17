@@ -152,7 +152,9 @@ type AgentCommand struct {
 func (c *AgentCommand) Synopsis() string { return "Run the pod identity agent (kind-aws's own pods)" }
 
 // Help implements cli.Command.
-func (c *AgentCommand) Help() string { return "Usage: kind-aws agent -config=<path>" }
+func (c *AgentCommand) Help() string {
+	return "Usage: kind-aws agent -config=<path> [-credential-lifetime=<duration>]"
+}
 
 // Run implements cli.Command.
 func (c *AgentCommand) Run(args []string) int {
