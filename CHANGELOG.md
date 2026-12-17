@@ -8,6 +8,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Pre-stable releases (`v0.x.y`)
 make no API-stability promise.
 
+## [0.4.0](https://github.com/blairham/kind-aws/compare/v0.3.1...v0.4.0) (2026-12-17)
+
+
+### ⚠ BREAKING CHANGES
+
+* the module path, binary, image and formula are kind-aws, and a cluster created by kind-eks must be deleted and created again.
+
+### Added
+
+* ElastiCache stand-in (Valkey, Redis OSS) at the real endpoint names ([#24](https://github.com/blairham/kind-aws/issues/24)) ([bd4c507](https://github.com/blairham/kind-aws/commit/bd4c50785e9e2be1e22f3df51e01a820552c51e2)), closes [#22](https://github.com/blairham/kind-aws/issues/22)
+* keep kind-aws's own kubeconfig current when the API port moves ([#40](https://github.com/blairham/kind-aws/issues/40)) ([79deeeb](https://github.com/blairham/kind-aws/commit/79deeebfef985e929456060b7c80d08f3e5e18e1))
+* keep services sections on k3s in coredns-custom ([#48](https://github.com/blairham/kind-aws/issues/48)) ([c8d3ec2](https://github.com/blairham/kind-aws/commit/c8d3ec2a93c2fdf4805712b02b0f38eb13f6f8f4))
+* keep the cluster's context in the user's kubeconfig whenever it is reachable ([#34](https://github.com/blairham/kind-aws/issues/34)) ([af6cf14](https://github.com/blairham/kind-aws/commit/af6cf140e018c8e435cea2dfb6c7ad6f272824d1))
+* MSK stand-in (Kafka) at the real broker names and ports ([#39](https://github.com/blairham/kind-aws/issues/39)) ([cdc54ec](https://github.com/blairham/kind-aws/commit/cdc54ec0ab894895994644e504764b95f9c2ed62))
+* RDS IAM database authentication through localiam ([#55](https://github.com/blairham/kind-aws/issues/55)) ([60638e8](https://github.com/blairham/kind-aws/commit/60638e87d5198dac350c077e0655c24dd07d0b37)), closes [#15](https://github.com/blairham/kind-aws/issues/15)
+* services layer installs into any cluster as a namespaced instance ([#47](https://github.com/blairham/kind-aws/issues/47)) ([87bd2cd](https://github.com/blairham/kind-aws/commit/87bd2cded8081aa7981fa89d3850d369aff35ac1))
+
+
+### Fixed
+
+* accept the root CoreDNS server block on any port, as vcluster serves it ([#51](https://github.com/blairham/kind-aws/issues/51)) ([e0ced7a](https://github.com/blairham/kind-aws/commit/e0ced7a57d4db3e19621d8e9b36b8ce679577385)), closes [#49](https://github.com/blairham/kind-aws/issues/49)
+
+
+### Refactoring
+
+* rename kind-eks to kind-aws ([#29](https://github.com/blairham/kind-aws/issues/29)) ([578de93](https://github.com/blairham/kind-aws/commit/578de9359bd0cbf6658b147531a0f34059543141)), closes [#28](https://github.com/blairham/kind-aws/issues/28)
+
 ## [0.3.1](https://github.com/blairham/kind-eks/compare/v0.3.0...v0.3.1) (2026-12-16)
 
 
