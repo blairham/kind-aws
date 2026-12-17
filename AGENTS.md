@@ -104,7 +104,9 @@ is always generated under `kind-aws`.
   keys and ids in its `Associations` beside the declared ones. A change re-applies RDS, S3 and Pod Identity from the
   file install last applied (`kind-aws-config` Secret, written by every install) plus the runtime declarations, so
   every reader treats both kinds identically; install merges them the same way (`withRuntime`). Changes and installs
-  hold the `pod-identity-associations` Lease. Ids (`a-` + 17) are kept while an association stays of the same kind.
+  hold the `pod-identity-associations` Lease (`withLease`: 15s, renewed while it works, released on a signal; run the
+  change under the context it gives, which ends when the lease is lost). Ids (`a-` + 17) are kept while an
+  association stays of the same kind.
   **A change restarts nothing** (#61): no pod template may depend on the associations
   (`TestAnAssociationChangeRestartsNothing`); only Secrets change. It waits for every localiam server to report
   holding its Secrets as written (`waitLocalIAM`: `GET /v1/config` on its loopback API through a port forward,
