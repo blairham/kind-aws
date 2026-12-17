@@ -8,6 +8,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Pre-stable releases (`v0.x.y`)
 make no API-stability promise.
 
+## [0.7.0](https://github.com/blairham/kind-aws/compare/v0.6.0...v0.7.0) (2026-12-17)
+
+
+### ⚠ BREAKING CHANGES
+
+* an IAM user must exist in MySQL, created as on RDS, or its token is refused.
+
+### Added
+
+* RDS IAM sessions run as their own database user ([#82](https://github.com/blairham/kind-aws/issues/82)) ([7014e7e](https://github.com/blairham/kind-aws/commit/7014e7ed38ed265ba71788f0687fbde1ba481569))
+* S3 in a services instance ([#79](https://github.com/blairham/kind-aws/issues/79)) ([dee7024](https://github.com/blairham/kind-aws/commit/dee7024d897159b3a2b1ff3ea9905f9e3e9c9b22))
+* the RDS IAM proxy serves a certificate from the cluster's CA ([#81](https://github.com/blairham/kind-aws/issues/81)) ([9ca9f0a](https://github.com/blairham/kind-aws/commit/9ca9f0a0dfc3082148f82945e9d0cb09662e9897))
+
+
+### Fixed
+
+* the MSK brokers can write a volume that is not world-writable ([#77](https://github.com/blairham/kind-aws/issues/77)) ([6344468](https://github.com/blairham/kind-aws/commit/634446848e434eeb233aa49e3670367105eadc26))
+
 ## [0.6.0](https://github.com/blairham/kind-aws/compare/v0.5.0...v0.6.0) (2026-12-17)
 
 
