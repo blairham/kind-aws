@@ -20,21 +20,21 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 
-	"github.com/blairham/kind-eks/internal/cluster"
-	"github.com/blairham/kind-eks/internal/config"
-	"github.com/blairham/kind-eks/internal/kube"
-	"github.com/blairham/kind-eks/internal/output"
+	"github.com/blairham/kind-aws/internal/cluster"
+	"github.com/blairham/kind-aws/internal/config"
+	"github.com/blairham/kind-aws/internal/kube"
+	"github.com/blairham/kind-aws/internal/output"
 )
 
-// Namespace holds kind-eks's own workloads.
-const Namespace = "kind-eks"
+// Namespace holds kind-aws's own workloads.
+const Namespace = "kind-aws"
 
 // LocalPathProvisioner is kind's default dynamic provisioner.
 const LocalPathProvisioner = "rancher.io/local-path"
 
-// Options are the install's inputs beyond kind-eks.yml.
+// Options are the install's inputs beyond kind-aws.yml.
 type Options struct {
-	// Image is kind-eks's own image, loaded into the nodes.
+	// Image is kind-aws's own image, loaded into the nodes.
 	Image string
 	// ImageID changes when the image is rebuilt under the same tag; it is
 	// stamped on the pod templates so they roll.
@@ -167,7 +167,7 @@ const GPUResource = "nvidia.com/gpu"
 
 func labels(component string) map[string]string {
 	return map[string]string{
-		"app.kubernetes.io/managed-by": "kind-eks",
+		"app.kubernetes.io/managed-by": "kind-aws",
 		"app.kubernetes.io/component":  component,
 	}
 }

@@ -134,7 +134,7 @@ func newCA(t *testing.T) *testCA {
 		t.Fatal(err)
 	}
 	tmpl := &x509.Certificate{
-		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "kind-eks test CA"},
+		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "kind-aws test CA"},
 		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
 		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign,
 	}
@@ -210,7 +210,7 @@ func TestServerHTTPS(t *testing.T) {
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
 		map[schema.GroupVersionResource]string{certificateGVR: "CertificateList"})
 	s := &Server{
-		CS: cs, Dyn: dyn, Issuer: "kind-eks-ca", Log: log.New(io.Discard, "", 0), Namespace: "kind-eks",
+		CS: cs, Dyn: dyn, Issuer: "kind-aws-ca", Log: log.New(io.Discard, "", 0), Namespace: "kind-aws",
 		Service: "alb", Class: "own", Address: "127.0.0.1",
 		listeners: map[int32]*listener{}, certCache: map[string]cachedCert{},
 	}
@@ -219,13 +219,13 @@ func TestServerHTTPS(t *testing.T) {
 		t.Fatal(err)
 	}
 	name := certName("forever/web")
-	c, err := dyn.Resource(certificateGVR).Namespace("kind-eks").Get(t.Context(), name, metav1.GetOptions{})
+	c, err := dyn.Resource(certificateGVR).Namespace("kind-aws").Get(t.Context(), name, metav1.GetOptions{})
 	if err != nil {
 		t.Fatalf("no Certificate: %v", err)
 	}
 	dns, _, _ := unstructured.NestedStringSlice(c.Object, "spec", "dnsNames")        //nolint:errcheck // compared
 	issuer, _, _ := unstructured.NestedString(c.Object, "spec", "issuerRef", "name") //nolint:errcheck // compared
-	if !slices.Equal(dns, []string{"example.com", "www.example.com"}) || issuer != "kind-eks-ca" {
+	if !slices.Equal(dns, []string{"example.com", "www.example.com"}) || issuer != "kind-aws-ca" {
 		t.Fatalf("certificate dnsNames %v, issuer %q", dns, issuer)
 	}
 	// Not issued yet: the port is open, and the handshake fails.
@@ -233,8 +233,8 @@ func TestServerHTTPS(t *testing.T) {
 		t.Error("a handshake succeeded with no certificate issued")
 	}
 	// cert-manager issues it.
-	if _, cerr := cs.CoreV1().Secrets("kind-eks").Create(t.Context(),
-		ca.secret(t, "kind-eks", name, "example.com", "www.example.com"), metav1.CreateOptions{}); cerr != nil {
+	if _, cerr := cs.CoreV1().Secrets("kind-aws").Create(t.Context(),
+		ca.secret(t, "kind-aws", name, "example.com", "www.example.com"), metav1.CreateOptions{}); cerr != nil {
 		t.Fatal(cerr)
 	}
 	if rerr := s.reconcile(t.Context()); rerr != nil {
@@ -247,10 +247,10 @@ func TestServerHTTPS(t *testing.T) {
 		t.Fatalf("HTTPS with the CA trusted: %v", err)
 	}
 	chain := state.PeerCertificates
-	if len(chain) != 2 || chain[1].Subject.CommonName != "kind-eks test CA" {
+	if len(chain) != 2 || chain[1].Subject.CommonName != "kind-aws test CA" {
 		t.Errorf("chain %v; want the leaf, then the CA", chain)
 	}
-	svc, err := cs.CoreV1().Services("kind-eks").Get(t.Context(), "alb", metav1.GetOptions{})
+	svc, err := cs.CoreV1().Services("kind-aws").Get(t.Context(), "alb", metav1.GetOptions{})
 	if err != nil || svc.Spec.Ports[0].Name != "https-"+itoa(port) {
 		t.Errorf("service ports %v, %v", svc, err)
 	}
@@ -262,11 +262,11 @@ func TestServerHTTPS(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := dyn.Resource(certificateGVR).
-		Namespace("kind-eks").
+		Namespace("kind-aws").
 		Get(t.Context(), name, metav1.GetOptions{}); err == nil {
 		t.Error("the Certificate outlived its Ingress")
 	}
-	if _, err := cs.CoreV1().Secrets("kind-eks").Get(t.Context(), name, metav1.GetOptions{}); err == nil {
+	if _, err := cs.CoreV1().Secrets("kind-aws").Get(t.Context(), name, metav1.GetOptions{}); err == nil {
 		t.Error("the Secret outlived its Ingress")
 	}
 }

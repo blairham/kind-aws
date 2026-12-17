@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// FuzzLoad feeds kind-eks.yml shapes to Load: it may refuse them, never panic.
+// FuzzLoad feeds kind-aws.yml shapes to Load: it may refuse them, never panic.
 func FuzzLoad(f *testing.F) {
 	f.Add("name: x\n")
 	f.Add("name: forever\nnodeGroups:\n  - name: gpu\n    gpus: 1\n    taints: [{key: k, effect: NoSchedule}]\n")

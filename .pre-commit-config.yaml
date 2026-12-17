@@ -1,11 +1,11 @@
-# Pre-commit configuration for kind-eks.
+# Pre-commit configuration for kind-aws.
 # Install: pre-commit install
 # Run:     pre-commit run --all-files
 # Update:  pre-commit autoupdate
 #
 # Rendered from blairham/.github baseline/pre-commit-config.yaml.tmpl by
 # `make sync`. Edit the baseline (or, with a reason, the override file
-# overrides/kind-eks.yml), not this file: the weekly drift check
+# overrides/kind-aws.yml), not this file: the weekly drift check
 # reports any difference. No `repo: local` hooks, ever — upstream hooks with
 # an alias and args instead.
 

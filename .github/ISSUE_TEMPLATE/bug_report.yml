@@ -1,23 +1,23 @@
 name: Bug report
-description: Something kind-eks did differently from EKS, or got wrong
+description: Something kind-aws did differently from EKS, or got wrong
 labels: [bug]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for the report. **If kind-eks changed a cluster, kube context
+        Thanks for the report. **If kind-aws changed a cluster, kube context
         or kubeconfig entry it did not create, or a stand-in granted access it
         should have refused, that is a security issue** -- report it privately
         through Security → Report a vulnerability, not here.
 
-        kind-eks.yml can name database hosts and buckets. Paste only what
+        kind-aws.yml can name database hosts and buckets. Paste only what
         reproduces the problem, and redact credentials, account ids, hostnames
         and paths.
   - type: input
     id: version
     attributes:
-      label: kind-eks version or commit
-      description: The output of `kind-eks version`.
+      label: kind-aws version or commit
+      description: The output of `kind-aws version`.
     validations:
       required: true
   - type: dropdown
@@ -32,7 +32,7 @@ body:
         - Pod Identity (webhook or agent)
         - load balancer controller (published ports, Service status)
         - storage classes, GPUs or metrics-server
-        - kind-eks.yml
+        - kind-aws.yml
         - Homebrew formula or the image
     validations:
       required: true
@@ -47,7 +47,7 @@ body:
     id: what
     attributes:
       label: What happened, and what does EKS (or the AWS service) do instead?
-      description: The command you ran, a minimal kind-eks.yml, and the workload or probe that shows it.
+      description: The command you ran, a minimal kind-aws.yml, and the workload or probe that shows it.
     validations:
       required: true
   - type: textarea
@@ -55,6 +55,6 @@ body:
     attributes:
       label: Output
       description: >-
-        The command's output, and the relevant pod logs (`kubectl -n kind-eks logs deploy/pod-identity-webhook`,
-        `docker logs kind-eks-lb-controller-<name>`, ...). Redact anything private.
+        The command's output, and the relevant pod logs (`kubectl -n kind-aws logs deploy/pod-identity-webhook`,
+        `docker logs kind-aws-lb-controller-<name>`, ...). Redact anything private.
       render: shell

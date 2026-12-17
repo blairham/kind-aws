@@ -12,7 +12,7 @@ import (
 
 	"sigs.k8s.io/kind/pkg/cluster/nodes"
 
-	"github.com/blairham/kind-eks/internal/output"
+	"github.com/blairham/kind-aws/internal/output"
 )
 
 // certsDir is where containerd reads each registry's hosts.toml.
@@ -24,9 +24,9 @@ const containerdRegistryConfig = `[plugins."io.containerd.grpc.v1.cri".registry]
   config_path = "` + certsDir + `"
 `
 
-// mirrorMarker opens every hosts.toml kind-eks writes, so a re-install
+// mirrorMarker opens every hosts.toml kind-aws writes, so a re-install
 // removes the ones it no longer wants and leaves anyone else's alone.
-const mirrorMarker = "# kind-eks"
+const mirrorMarker = "# kind-aws"
 
 // HostsTOML is a registry's hosts.toml that sends every pull of host to
 // server and to nothing else: server replaces the registry rather than
@@ -75,7 +75,7 @@ done; true`, certsDir, mirrorMarker); err != nil {
 var configPath = regexp.MustCompile(`(?m)^\s*config_path = ['"]` + regexp.QuoteMeta(certsDir) + `['"]`)
 
 // checkConfigPath refuses a node whose containerd does not read certsDir: a
-// cluster created before kind-eks configured it.
+// cluster created before kind-aws configured it.
 func checkConfigPath(n nodes.Node, name string) error {
 	var out bytes.Buffer
 	cmd := n.Command("containerd", "config", "dump")
@@ -84,8 +84,8 @@ func checkConfigPath(n nodes.Node, name string) error {
 		return fmt.Errorf("reading containerd's config on %s: %w", n, err)
 	}
 	if !configPath.Match(out.Bytes()) {
-		return fmt.Errorf("kind cluster %s was created before kind-eks configured its registry mirrors, "+
-			"so its nodes would ignore them: run kind-eks delete, then kind-eks create", name)
+		return fmt.Errorf("kind cluster %s was created before kind-aws configured its registry mirrors, "+
+			"so its nodes would ignore them: run kind-aws delete, then kind-aws create", name)
 	}
 	return nil
 }

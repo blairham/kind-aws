@@ -17,7 +17,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	utilyaml "k8s.io/apimachinery/pkg/util/yaml"
 
-	"github.com/blairham/kind-eks/internal/kube"
+	"github.com/blairham/kind-aws/internal/kube"
 )
 
 // metricsServerManifest is metrics-server's release manifest
@@ -35,7 +35,7 @@ const (
 	kubeletInsecureTLS = "--kubelet-insecure-tls"
 )
 
-// metricsServer installs metrics-server, always: every EKS cluster kind-eks
+// metricsServer installs metrics-server, always: every EKS cluster kind-aws
 // stands in for has it.
 func metricsServer(ctx context.Context, w io.Writer, c *kube.Client) error {
 	objs, err := MetricsServerObjects()

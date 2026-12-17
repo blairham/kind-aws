@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Blair Hamilton
 // SPDX-License-Identifier: Apache-2.0
 
-// Package command is the kind-eks command line, laid out as Nomad's is: one
+// Package command is the kind-aws command line, laid out as Nomad's is: one
 // type per command, each embedding Meta, gathered by Commands into a
 // hashicorp/cli factory.
 package command
@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -21,8 +23,47 @@ import (
 // Version is stamped via -ldflags at build time.
 var Version = "dev"
 
-// appName is the command's name.
-const appName = "kind-eks"
+// Name is the command's name.
+const Name = "kind-aws"
+
+// aliasName is the pre-rename spelling, installed as a symlink beside Name.
+const aliasName = "kind-eks"
+
+// appNameFor is the name to print for a process started as argv0: whichever
+// of the two names we ship under was typed, so someone who ran kind-eks is
+// never told to run kind-aws, a command they may not know they have. Anything
+// else (go run's temp binary, a test binary, a user's own symlink) is Name.
+func appNameFor(argv0 string) string {
+	base := strings.TrimSuffix(filepath.Base(argv0), ".exe")
+	if base == Name || base == aliasName {
+		return base
+	}
+	return Name
+}
+
+// invocation matches Name written as a command in help text: at the start
+// of a line or after a space, quote or parenthesis, and followed by a space
+// ("Usage: kind-aws create", "$(kind-aws kubeconfig)"). Image references
+// and file names (kind-aws:dev, kind-aws.yml) do not match.
+var invocation = regexp.MustCompile("(?m)(^|[\\s'\"(`])" + regexp.QuoteMeta(Name) + " ")
+
+// renameHelp rewrites the command invocations in help text, written with
+// Name, to app.
+func renameHelp(s, app string) string {
+	if app == Name {
+		return s
+	}
+	return invocation.ReplaceAllString(s, "${1}"+app+" ")
+}
+
+// aliased is a command whose help names app instead of Name.
+type aliased struct {
+	cli.Command
+	app string
+}
+
+// Help implements cli.Command.
+func (a aliased) Help() string { return renameHelp(a.Command.Help(), a.app) }
 
 // Command names.
 const (
@@ -69,7 +110,7 @@ func Commands(meta Meta) map[string]cli.CommandFactory {
 	}
 }
 
-// hiddenCommands are kind-eks's own in-cluster and beside-cluster
+// hiddenCommands are kind-aws's own in-cluster and beside-cluster
 // processes, run from its image, never by people.
 var hiddenCommands = []string{cmdWebhook, cmdAgent, cmdLBController, cmdProxy, cmdALB}
 
@@ -78,19 +119,39 @@ func hidden(name string) bool { return slices.Contains(hiddenCommands, name) }
 // commonCommands lead the top-level help.
 var commonCommands = []string{cmdCreate, cmdInstall, cmdDelete, cmdPush, cmdLoad}
 
-// Run runs the command line with the process's streams.
-func Run(args []string) int { return RunCustom(args, os.Stdin, os.Stdout, os.Stderr) }
+// Run runs the command line with the process's streams, named for argv[0].
+func Run(args []string) int {
+	return RunAs(appNameFor(os.Args[0]), args, os.Stdin, os.Stdout, os.Stderr)
+}
 
 // RunCustom runs the command line with the given streams. Tests use it.
 func RunCustom(args []string, in io.Reader, out, errOut io.Writer) int {
-	meta := Meta{UI: &cli.BasicUi{Reader: in, Writer: out, ErrorWriter: errOut}, Out: out, Err: errOut}
-	args = hoistGlobals(args, Commands(meta))
+	return RunAs(Name, args, in, out, errOut)
+}
+
+// RunAs runs the command line with the given streams, its help and messages
+// naming app.
+func RunAs(app string, args []string, in io.Reader, out, errOut io.Writer) int {
+	meta := Meta{UI: &cli.BasicUi{Reader: in, Writer: out, ErrorWriter: errOut}, Out: out, Err: errOut, app: app}
+	commands := Commands(meta)
+	if app != Name {
+		for n, f := range commands {
+			commands[n] = func() (cli.Command, error) {
+				c, err := f()
+				if err != nil {
+					return nil, err
+				}
+				return aliased{Command: c, app: app}, nil
+			}
+		}
+	}
+	args = hoistGlobals(args, commands)
 	c := &cli.CLI{
-		Name:           appName,
+		Name:           app,
 		Version:        Version,
 		Args:           args,
-		Commands:       Commands(meta),
-		HelpFunc:       helpFunc,
+		Commands:       commands,
+		HelpFunc:       helpFunc(app),
 		HiddenCommands: hiddenCommands,
 		HelpWriter:     out,
 		ErrorWriter:    errOut,
@@ -104,7 +165,7 @@ func RunCustom(args []string, in io.Reader, out, errOut io.Writer) int {
 }
 
 // hoistGlobals moves the general options written before the command
-// (kind-eks -c local/kind-eks.yml load ...), as scripts and Makefiles put
+// (kind-aws -c local/kind-aws.yml load ...), as scripts and Makefiles put
 // them, to after the command's full name, where its parser reads them.
 func hoistGlobals(args []string, commands map[string]cli.CommandFactory) []string {
 	var globals []string
@@ -139,10 +200,15 @@ func hoistGlobals(args []string, commands map[string]cli.CommandFactory) []strin
 	return out
 }
 
-func helpFunc(commands map[string]cli.CommandFactory) string {
+// helpFunc is the top-level help, naming app.
+func helpFunc(app string) cli.HelpFunc {
+	return func(commands map[string]cli.CommandFactory) string { return renameHelp(topHelp(commands), app) }
+}
+
+func topHelp(commands map[string]cli.CommandFactory) string {
 	var b strings.Builder
-	b.WriteString("Usage: kind-eks [-version] [-help] <command> [args]\n\n")
-	b.WriteString("kind-eks: a kind cluster shaped like EKS, with stand-ins for the AWS services\n")
+	b.WriteString("Usage: kind-aws [-version] [-help] <command> [args]\n\n")
+	b.WriteString("kind-aws: a kind cluster shaped like EKS, with stand-ins for the AWS services\n")
 	b.WriteString("an EKS workload depends on (RDS, S3, ECR, Pod Identity, load balancers, GPUs).\n")
 	var other []string
 	for n := range commands {

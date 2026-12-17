@@ -19,8 +19,8 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/google/go-containerregistry/pkg/v1/tarball"
 
-	"github.com/blairham/kind-eks/internal/docker"
-	"github.com/blairham/kind-eks/internal/output"
+	"github.com/blairham/kind-aws/internal/docker"
+	"github.com/blairham/kind-aws/internal/output"
 )
 
 // Target is where image goes in the stand-in at host (host:port): the same
@@ -51,7 +51,7 @@ func Push(ctx context.Context, w io.Writer, image string, target name.Tag) (err 
 	if docker.ImageID(ctx, image) == "" {
 		return fmt.Errorf("docker has no image %s: build or pull it first", image)
 	}
-	f, err := os.CreateTemp("", "kind-eks-push-*.tar")
+	f, err := os.CreateTemp("", "kind-aws-push-*.tar")
 	if err != nil {
 		return err
 	}
@@ -73,7 +73,7 @@ func Push(ctx context.Context, w io.Writer, image string, target name.Tag) (err 
 	}
 	output.Progress(w, "pushing %s to %s", image, target)
 	if werr := remote.Write(target, img, remote.WithContext(ctx)); werr != nil {
-		return fmt.Errorf("pushing %s to %s (is the ECR stand-in installed? kind-eks install, with an ecr: section): %w",
+		return fmt.Errorf("pushing %s to %s (is the ECR stand-in installed? kind-aws install, with an ecr: section): %w",
 			image, target, werr)
 	}
 	d, err := img.Digest()

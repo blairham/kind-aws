@@ -1,11 +1,11 @@
 name: Feature request
-description: Something kind-eks should do
+description: Something kind-aws should do
 labels: [enhancement]
 body:
   - type: textarea
     id: what
     attributes:
-      label: What would you like kind-eks to do?
+      label: What would you like kind-aws to do?
       description: The problem first, then the change you have in mind.
     validations:
       required: true
@@ -17,7 +17,7 @@ body:
         - a new stand-in (another AWS service an EKS workload depends on)
         - an existing stand-in behaving more like AWS
         - the cluster (node groups, add-ons, kubeconfig)
-        - kind-eks.yml
+        - kind-aws.yml
         - something else
     validations:
       required: true
@@ -25,4 +25,4 @@ body:
     id: aws
     attributes:
       label: What does EKS (or the AWS service) do here?
-      description: kind-eks follows what the workload sees on EKS; say if this would differ from it.
+      description: kind-aws follows what the workload sees on EKS; say if this would differ from it.

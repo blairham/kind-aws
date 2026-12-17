@@ -23,15 +23,15 @@ import (
 	"sigs.k8s.io/kind/pkg/cmd"
 	"sigs.k8s.io/yaml"
 
-	"github.com/blairham/kind-eks/internal/config"
-	"github.com/blairham/kind-eks/internal/docker"
-	"github.com/blairham/kind-eks/internal/output"
+	"github.com/blairham/kind-aws/internal/config"
+	"github.com/blairham/kind-aws/internal/docker"
+	"github.com/blairham/kind-aws/internal/output"
 )
 
 // NodeGroupLabel is the label EKS puts on a managed node group's nodes.
 const NodeGroupLabel = "eks.amazonaws.com/nodegroup"
 
-// Cluster is the kind cluster for one kind-eks.yml.
+// Cluster is the kind cluster for one kind-aws.yml.
 type Cluster struct {
 	f          *config.File
 	provider   *cluster.Provider
@@ -55,7 +55,7 @@ func DefaultKubeconfig(name string) string {
 		}
 		dir = filepath.Join(home, ".local", "state")
 	}
-	return filepath.Join(dir, "kind-eks", name, "kubeconfig")
+	return filepath.Join(dir, "kind-aws", name, "kubeconfig")
 }
 
 // Kubeconfig is the path of the cluster's kubeconfig.

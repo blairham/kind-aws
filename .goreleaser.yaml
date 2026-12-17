@@ -1,13 +1,13 @@
 version: 2
 
-# GoReleaser configuration for kind-eks
+# GoReleaser configuration for kind-aws
 # See: https://goreleaser.com
-project_name: kind-eks
+project_name: kind-aws
 
 builds:
-  - id: kind-eks
-    binary: kind-eks
-    main: ./cmd/kind-eks
+  - id: kind-aws
+    binary: kind-aws
+    main: ./cmd/kind-aws
     env:
       - CGO_ENABLED=0
     goos:
@@ -18,12 +18,12 @@ builds:
       - arm64
     ldflags:
       - -s -w
-      - -X github.com/blairham/kind-eks/command.Version={{.Version}}
+      - -X github.com/blairham/kind-aws/command.Version={{.Version}}
 
 archives:
   - id: default
     ids:
-      - kind-eks
+      - kind-aws
     formats:
       - tar.gz
     # this name template makes the OS and Arch compatible with the results of uname.
@@ -31,13 +31,13 @@ archives:
       {{ .ProjectName }}_ {{- title .Os }}_ {{- if eq .Arch "amd64" }}x86_64 {{- else }}{{ .Arch }}{{ end }}
 
 # The image create/install load into the cluster: the release's own linux binaries (Dockerfile target `release`),
-# for both architectures a kind node runs. The CLI defaults to ghcr.io/blairham/kind-eks:<its version>.
+# for both architectures a kind node runs. The CLI defaults to ghcr.io/blairham/kind-aws:<its version>.
 dockers_v2:
   - id: image
     ids:
-      - kind-eks
+      - kind-aws
     images:
-      - ghcr.io/blairham/kind-eks
+      - ghcr.io/blairham/kind-aws
     dockerfile: Dockerfile
     flags:
       - --target=release
@@ -50,10 +50,10 @@ dockers_v2:
       - "{{ .Version }}"
       - "{{ if not .Prerelease }}latest{{ end }}"
     labels:
-      org.opencontainers.image.title: kind-eks
-      org.opencontainers.image.description: The in-cluster parts of kind-eks, a kind cluster shaped like EKS
-      org.opencontainers.image.url: https://github.com/blairham/kind-eks
-      org.opencontainers.image.source: https://github.com/blairham/kind-eks
+      org.opencontainers.image.title: kind-aws
+      org.opencontainers.image.description: The in-cluster parts of kind-aws, a kind cluster shaped like EKS
+      org.opencontainers.image.url: https://github.com/blairham/kind-aws
+      org.opencontainers.image.source: https://github.com/blairham/kind-aws
       org.opencontainers.image.licenses: Apache-2.0
       org.opencontainers.image.version: "{{ .Version }}"
       org.opencontainers.image.revision: "{{ .FullCommit }}"
@@ -65,7 +65,7 @@ notarize:
   macos:
     - enabled: '{{ isEnvSet "MACOS_SIGN_P12" }}'
       ids:
-        - kind-eks
+        - kind-aws
       sign:
         certificate: "{{.Env.MACOS_SIGN_P12}}"
         password: "{{.Env.MACOS_SIGN_PASSWORD}}"
@@ -115,23 +115,23 @@ snapshot:
 # (goreleaser/goreleaser#7342), which release.yml selects with goreleaser-ref;
 # official GoReleaser rejects this key.
 homebrew_bottles:
-  - name: kind-eks
+  - name: kind-aws
     ids:
-      - kind-eks
+      - kind-aws
     repository:
       owner: blairham
       name: homebrew-tap
       token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
-    homepage: https://github.com/blairham/kind-eks
+    homepage: https://github.com/blairham/kind-aws
     description: A kind cluster shaped like EKS, with local stand-ins for RDS, S3, Pod Identity and load balancers
     license: Apache-2.0
     # Bottles live on ghcr.io, so Homebrew reads their manifests.
     bottles:
-      github_packages: blairham/kind-eks
+      github_packages: blairham/kind-aws
     # A prerelease does not move the formula.
     skip_upload: auto
     test: |
-      system "#{bin}/kind-eks", "version"
+      system "#{bin}/kind-aws", "version"
 
 # The tarball the formula's `url` points at, for building from source.
 source:
@@ -143,4 +143,4 @@ release:
   prerelease: auto
   mode: replace
   footer: |
-    **Full Changelog**: https://github.com/blairham/kind-eks/compare/{{ .PreviousTag }}...{{ .Tag }}
+    **Full Changelog**: https://github.com/blairham/kind-aws/compare/{{ .PreviousTag }}...{{ .Tag }}

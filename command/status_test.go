@@ -60,7 +60,7 @@ func TestTrustCommands(t *testing.T) {
 		t.Errorf("macOS remove: %v", rm)
 	}
 	linux := trustCommands("linux", false, "/s/ca.pem", "AB12", "/home/u", "c")
-	if strings.Join(linux[0], " ") != "cp /s/ca.pem /usr/local/share/ca-certificates/kind-eks-c.crt" {
+	if strings.Join(linux[0], " ") != "cp /s/ca.pem /usr/local/share/ca-certificates/kind-aws-c.crt" {
 		t.Errorf("linux add: %v", linux)
 	}
 	if _, err := certSHA1([]byte("not a certificate")); err == nil {

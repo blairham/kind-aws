@@ -1,4 +1,4 @@
-kind-eks — a kind cluster shaped like EKS, with local stand-ins for the AWS services
+kind-aws — a kind cluster shaped like EKS, with local stand-ins for the AWS services
 Copyright 2026 Blair Hamilton
 
 This product is licensed under the Apache License, Version 2.0.

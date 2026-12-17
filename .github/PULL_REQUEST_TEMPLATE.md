@@ -1,6 +1,6 @@
 <!--
 Explain the why. The diff already says what.
-A stand-in answers as the AWS service it replaces does, and kind-eks never
+A stand-in answers as the AWS service it replaces does, and kind-aws never
 touches what it did not create (CONTRIBUTING.md). A changed command needs
 `make docs` committed with it.
 -->
