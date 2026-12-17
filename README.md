@@ -72,7 +72,12 @@ kind-aws services uninstall -context kind-dev -namespace team-a
 - **From this machine**, reach a stand-in through the API server only: `kubectl port-forward` (status prints the
   commands). Nothing is published on node ports.
 - [docs/rbac.yaml](docs/rbac.yaml) is the least a services install needs: a Role in the instance's namespace, plus
-  the `coredns` ConfigMap and Deployment in `kube-system`.
+  the `coredns` ConfigMap and Deployment in `kube-system` (and on k3s the `coredns-custom` ConfigMap).
+- **k3s** applies its CoreDNS manifest again whenever the server starts, which would drop a section from the
+  Corefile. Where CoreDNS mounts the `coredns-custom` ConfigMap and imports its `*.override` keys into the `.:53`
+  block (k3s's supported extension point), each instance's section is instead a key of its own there,
+  `kind-aws-<namespace>.override`, and uninstall removes only that key. A section a k3s Corefile still has from an
+  earlier install moves there on the instance's next install.
 - **EKS's managed CoreDNS add-on** can overwrite the Corefile on an add-on update. Install and status detect it (the
   add-on applies as field manager `eks`) and say how to keep the sections: update the add-on with
   `--resolve-conflicts PRESERVE`, and run `services install` again after an update that rewrote it (`services status`

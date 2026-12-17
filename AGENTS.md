@@ -57,8 +57,11 @@ is always generated under `kind-aws`.
   `elasticache`, `msk`, `ca`), so a new data service's objects carry its component label. The block has one section
   per instance (`# kind-aws: instance <namespace>`); rules before any section header are a pre-section block and
   belong to the default instance (`TestCorefileLegacyBlockMigrates`). A name may belong to one section only
-  (`refuseShared`). Names in the shared code (Instance, endpoints, sections, CA, state) stay cloud-neutral for a
-  later kind-gcp or kind-azure; AWS-specific things are named as AWS.
+  (`refuseShared`). On k3s (detected in `customImportDir`: CoreDNS mounts the whole `coredns-custom` ConfigMap and the
+  `.:53` block imports its `*.override` files), which re-applies its CoreDNS manifest on every server start, each
+  section is a key of its own there, `kind-aws-<namespace>.override` (`internal/addons/corednscustom.go`), and the
+  Corefile is never written. Names in the shared code (Instance, endpoints, sections, CA, state) stay cloud-neutral
+  for a later kind-gcp or kind-azure; AWS-specific things are named as AWS.
 - `internal/config/elasticache.go` — the ElastiCache stand-in's config: `aws_elasticache_replication_group`'s
   arguments in camelCase (README maps each one, for a future `kind-aws import` from `terraform show -json`), AWS's
   rules (cited in the code), and `cacheVersions`, the engine versions ElastiCache offers, each with its pinned image.

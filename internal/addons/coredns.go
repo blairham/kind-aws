@@ -74,25 +74,22 @@ func rewriteBlock(in Instance, eps []endpoint) []string {
 // corednsRewrite makes each of an instance's data service endpoints resolve,
 // inside the cluster, to its stand-in Service, and answer under the
 // endpoint's own name, so clients connect to the hostname they were given.
-// Only the instance's own section of the block changes; an empty eps
-// removes it.
+// Only the instance's own section changes; an empty eps removes it. The
+// section is kept where the cluster's CoreDNS keeps configuration across
+// restarts: the Corefile's managed block, or on k3s a key of its own in
+// coredns-custom (corednscustom.go).
 func corednsRewrite(ctx context.Context, w io.Writer, c *kube.Client, in Instance, eps []endpoint) error {
-	cms := c.CS.CoreV1().ConfigMaps(kubeSystem)
+	lines := rewriteBlock(in, eps)
 	changed := false
 	// Instances share the ConfigMap: another one's edit in between is read
 	// again, never overwritten.
 	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
-		cm, err := cms.Get(ctx, coreDNS, metav1.GetOptions{})
+		cfg, err := readCoreDNS(ctx, c.CS)
 		if err != nil {
-			return fmt.Errorf("reading the coredns ConfigMap: %w", err)
-		}
-		updated, err := SetCorefileSection(cm.Data["Corefile"], in.Namespace, rewriteBlock(in, eps))
-		if err != nil || updated == cm.Data["Corefile"] {
 			return err
 		}
-		changed = true
-		cm.Data["Corefile"] = updated
-		_, err = cms.Update(ctx, cm, metav1.UpdateOptions{FieldManager: kube.FieldManager})
+		ch, err := cfg.write(ctx, c.CS, in.Namespace, lines)
+		changed = changed || ch
 		return err
 	})
 	if err != nil || !changed {
