@@ -9,13 +9,13 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/blairham/kind-eks/internal/cluster"
-	"github.com/blairham/kind-eks/internal/docker"
-	"github.com/blairham/kind-eks/internal/kube"
-	"github.com/blairham/kind-eks/internal/lb"
+	"github.com/blairham/kind-aws/internal/cluster"
+	"github.com/blairham/kind-aws/internal/docker"
+	"github.com/blairham/kind-aws/internal/kube"
+	"github.com/blairham/kind-aws/internal/lb"
 )
 
-// DeleteCommand deletes the cluster and everything kind-eks ran beside it.
+// DeleteCommand deletes the cluster and everything kind-aws ran beside it.
 type DeleteCommand struct{ Meta }
 
 // Name is the command's name.
@@ -29,7 +29,7 @@ func (c *DeleteCommand) Synopsis() string {
 // Help implements cli.Command.
 func (c *DeleteCommand) Help() string {
 	return helpText(`
-Usage: kind-eks delete [options]
+Usage: kind-aws delete [options]
 
   Delete the kind cluster, the load balancer controller and every proxy it
   started. Everything in the cluster goes with it: the RDS and S3 stand-ins'
@@ -51,16 +51,20 @@ func (c *DeleteCommand) Run(args []string) int {
 	if _, err := docker.Output(ctx(), "rm", "-f", lbControllerName(f.ClusterName())); err != nil {
 		c.UI.Warn("load balancer controller: " + err.Error())
 	}
-	if out, err := docker.Output(
-		ctx(),
-		"ps",
-		"-aq",
-		"--filter",
-		"label="+lb.LabelCluster+"="+f.ClusterName(),
-	); err == nil {
+	// The proxies, and anything a cluster made before the rename left under
+	// kind-eks's names: recreating is how such a cluster moves to kind-aws.
+	for _, filter := range []string{
+		"label=" + lb.LabelCluster + "=" + f.ClusterName(),
+		"label=" + lb.LegacyLabelCluster + "=" + f.ClusterName(),
+		"name=^" + legacyLBControllerName(f.ClusterName()) + "$",
+	} {
+		out, err := docker.Output(ctx(), "ps", "-aq", "--filter", filter)
+		if err != nil {
+			continue
+		}
 		for _, id := range splitFields(string(out)) {
 			if _, rerr := docker.Output(ctx(), "rm", "-f", id); rerr != nil {
-				c.UI.Warn("load balancer proxy " + id + ": " + rerr.Error())
+				c.UI.Warn("container " + id + ": " + rerr.Error())
 			}
 		}
 	}
@@ -93,7 +97,7 @@ func (c *LoadCommand) Synopsis() string {
 // Help implements cli.Command.
 func (c *LoadCommand) Help() string {
 	return helpText(`
-Usage: kind-eks load [options] <image>...
+Usage: kind-aws load [options] <image>...
 
   Copy images from docker into every node, under their own names, so pods
   that name them (an ECR reference, for one) start without pulling: their
@@ -101,7 +105,7 @@ Usage: kind-eks load [options] <image>...
   docker first (for ECR: aws ecr get-login-password | docker login ...).
   Images already in a node at the same ID are skipped.
 
-  With an ecr: section, prefer kind-eks push: pods then pull, as on EKS.
+  With an ecr: section, prefer kind-aws push: pods then pull, as on EKS.
 
 {{general}}
 
@@ -147,11 +151,11 @@ func (c *KubeconfigCommand) Synopsis() string { return "Print the path of the cl
 // Help implements cli.Command.
 func (c *KubeconfigCommand) Help() string {
 	return helpText(`
-Usage: kind-eks kubeconfig [options]
+Usage: kind-aws kubeconfig [options]
 
   Print the path of the cluster's kubeconfig. Its context is kind-<name>.
 
-    export KUBECONFIG=$(kind-eks kubeconfig)
+    export KUBECONFIG=$(kind-aws kubeconfig)
 
 {{general}}
 `)
@@ -180,11 +184,11 @@ func (c *VersionCommand) Name() string { return cmdVersion }
 func (c *VersionCommand) Synopsis() string { return "Print the version" }
 
 // Help implements cli.Command.
-func (c *VersionCommand) Help() string { return "Usage: kind-eks version" }
+func (c *VersionCommand) Help() string { return "Usage: kind-aws version" }
 
 // Run implements cli.Command.
 func (c *VersionCommand) Run([]string) int {
-	c.UI.Output(appName + " " + Version)
+	c.UI.Output(c.appName() + " " + Version)
 	return 0
 }
 

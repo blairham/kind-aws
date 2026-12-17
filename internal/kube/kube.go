@@ -26,11 +26,11 @@ import (
 	"k8s.io/client-go/restmapper"
 	"k8s.io/client-go/tools/clientcmd"
 
-	"github.com/blairham/kind-eks/internal/output"
+	"github.com/blairham/kind-aws/internal/output"
 )
 
-// FieldManager owns every field kind-eks applies.
-const FieldManager = "kind-eks"
+// FieldManager owns every field kind-aws applies.
+const FieldManager = "kind-aws"
 
 // Client is a typed and a dynamic client for one cluster.
 type Client struct {
@@ -67,7 +67,7 @@ func New(cfg *rest.Config) (*Client, error) {
 	return &Client{CS: cs, dyn: dyn, mapper: mapper}, nil
 }
 
-// Apply server-side applies typed objects in order, forcing kind-eks's
+// Apply server-side applies typed objects in order, forcing kind-aws's
 // ownership of the fields it sets.
 func (c *Client) Apply(ctx context.Context, w io.Writer, objs ...runtime.Object) error {
 	for _, o := range objs {

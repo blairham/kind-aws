@@ -14,8 +14,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
 
-	"github.com/blairham/kind-eks/internal/config"
-	"github.com/blairham/kind-eks/internal/kube"
+	"github.com/blairham/kind-aws/internal/config"
+	"github.com/blairham/kind-aws/internal/kube"
 )
 
 // RegistryImage is the CNCF Distribution registry (Apache-2.0) that stands in
@@ -29,7 +29,7 @@ const (
 )
 
 // ecr runs the registry the nodes pull ECR images from, published on this
-// machine through kind-eks's own load balancer class, where kind-eks push
+// machine through kind-aws's own load balancer class, where kind-aws push
 // and docker push reach it.
 func ecr(ctx context.Context, w io.Writer, c *kube.Client, f *config.File) error {
 	if f.ECR == nil {

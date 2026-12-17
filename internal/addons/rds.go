@@ -19,16 +19,16 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/intstr"
 
-	"github.com/blairham/kind-eks/internal/config"
-	"github.com/blairham/kind-eks/internal/kube"
-	"github.com/blairham/kind-eks/internal/output"
+	"github.com/blairham/kind-aws/internal/config"
+	"github.com/blairham/kind-aws/internal/kube"
+	"github.com/blairham/kind-aws/internal/output"
 )
 
 type runtimeObject = runtime.Object
 
 // Names shared by the add-ons' objects.
 const (
-	appLabel         = "kind-eks/app"
+	appLabel         = "kind-aws/app"
 	volConfig        = "config"
 	volData          = "data"
 	rootPasswordKey  = "MYSQL_ROOT_PASSWORD"
@@ -53,8 +53,8 @@ func rds(ctx context.Context, w io.Writer, c *kube.Client, f *config.File) error
 func rdsObjects(r config.RDS) []runtimeObject {
 	n := r.ServiceName()
 	lbl := labels("rds")
-	lbl["kind-eks/rds"] = r.Identifier()
-	sel := map[string]string{"kind-eks/rds": r.Identifier()}
+	lbl["kind-aws/rds"] = r.Identifier()
+	sel := map[string]string{"kind-aws/rds": r.Identifier()}
 	secret := &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{Name: n, Namespace: Namespace, Labels: lbl},
 		StringData: map[string]string{
@@ -167,14 +167,14 @@ func sqlString(s string) string {
 	return "'" + r.Replace(s) + "'"
 }
 
-// tolerateAll lets kind-eks's own pods run on tainted node groups too.
+// tolerateAll lets kind-aws's own pods run on tainted node groups too.
 func tolerateAll() []corev1.Toleration {
 	return []corev1.Toleration{{Operator: corev1.TolerationOpExists}}
 }
 
 const (
-	corefileBegin = "    # kind-eks: begin (managed; edits here are replaced)"
-	corefileEnd   = "    # kind-eks: end"
+	corefileBegin = "    # kind-aws: begin (managed; edits here are replaced)"
+	corefileEnd   = "    # kind-aws: end"
 )
 
 // corednsRewrite makes each RDS endpoint resolve, inside the cluster, to its
@@ -215,7 +215,7 @@ func rewriteRule(from, to string) []string {
 	}
 }
 
-// SetCorefileBlock replaces kind-eks's block in the root server block of a
+// SetCorefileBlock replaces kind-aws's block in the root server block of a
 // Corefile (or removes it when lines is empty).
 func SetCorefileBlock(corefile string, lines []string) (string, error) {
 	var out []string
@@ -246,7 +246,7 @@ func SetCorefileBlock(corefile string, lines []string) (string, error) {
 // restartCoreDNS rolls CoreDNS so the new Corefile takes effect now rather
 // than at the reload plugin's next check.
 func restartCoreDNS(ctx context.Context, c *kube.Client) error {
-	patch := fmt.Sprintf(`{"spec":{"template":{"metadata":{"annotations":{"kind-eks/restarted":%q}}}}}`,
+	patch := fmt.Sprintf(`{"spec":{"template":{"metadata":{"annotations":{"kind-aws/restarted":%q}}}}}`,
 		metav1.Now().UTC().Format("2006-01-02T15:04:05Z"))
 	_, err := c.CS.AppsV1().Deployments("kube-system").Patch(ctx, "coredns", types.StrategicMergePatchType,
 		[]byte(patch), metav1.PatchOptions{FieldManager: kube.FieldManager})

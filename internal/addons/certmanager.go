@@ -17,9 +17,9 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	utilyaml "k8s.io/apimachinery/pkg/util/yaml"
 
-	"github.com/blairham/kind-eks/internal/config"
-	"github.com/blairham/kind-eks/internal/kube"
-	"github.com/blairham/kind-eks/internal/output"
+	"github.com/blairham/kind-aws/internal/config"
+	"github.com/blairham/kind-aws/internal/kube"
+	"github.com/blairham/kind-aws/internal/output"
 )
 
 // certManagerManifest is cert-manager's release manifest
@@ -36,15 +36,15 @@ const (
 	CertManagerNamespace = "cert-manager"
 	// CAIssuer is the ClusterIssuer that signs the ACM stand-in's
 	// certificates.
-	CAIssuer = "kind-eks-ca"
+	CAIssuer = "kind-aws-ca"
 	// CASecret is that CA's Secret, in CertManagerNamespace.
-	CASecret = "kind-eks-ca"
+	CASecret = "kind-aws-ca"
 
-	selfSignedIssuer = "kind-eks-selfsigned"
+	selfSignedIssuer = "kind-aws-selfsigned"
 	certManagerAPI   = "cert-manager.io/v1"
 )
 
-// certManager installs cert-manager and the kind-eks CA, for the ACM stand-in:
+// certManager installs cert-manager and the kind-aws CA, for the ACM stand-in:
 // the ALB router asks it for the certificates its HTTPS listeners serve. It
 // comes with the ALB stand-in and only with it, as ACM certificates on EKS
 // only ever reach a load balancer.
@@ -97,12 +97,12 @@ func CertManagerObjects() ([]runtime.Object, error) {
 	return objs, nil
 }
 
-// caObjects make the kind-eks CA: a self-signed issuer signs the CA's own
+// caObjects make the kind-aws CA: a self-signed issuer signs the CA's own
 // certificate, and the CA issuer signs with it. cert-manager keeps the CA's
 // Secret across installs, so a certificate trusted once stays trusted.
 func caObjects(f *config.File) []runtime.Object {
 	obj := func(kind, name, ns string, spec map[string]any) *unstructured.Unstructured {
-		meta := map[string]any{"name": name, "labels": map[string]any{"app.kubernetes.io/managed-by": "kind-eks"}}
+		meta := map[string]any{"name": name, "labels": map[string]any{"app.kubernetes.io/managed-by": "kind-aws"}}
 		if ns != "" {
 			meta["namespace"] = ns
 		}
@@ -124,5 +124,5 @@ func caObjects(f *config.File) []runtime.Object {
 	}
 }
 
-// CAName is the kind-eks CA's common name for this cluster.
-func CAName(f *config.File) string { return "kind-eks " + f.ClusterName() + " CA" }
+// CAName is the kind-aws CA's common name for this cluster.
+func CAName(f *config.File) string { return "kind-aws " + f.ClusterName() + " CA" }

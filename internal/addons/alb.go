@@ -18,10 +18,10 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
 
-	"github.com/blairham/kind-eks/internal/alb"
-	"github.com/blairham/kind-eks/internal/config"
-	"github.com/blairham/kind-eks/internal/kube"
-	"github.com/blairham/kind-eks/internal/output"
+	"github.com/blairham/kind-aws/internal/alb"
+	"github.com/blairham/kind-aws/internal/config"
+	"github.com/blairham/kind-aws/internal/kube"
+	"github.com/blairham/kind-aws/internal/output"
 )
 
 const (
@@ -39,7 +39,7 @@ const (
 
 // albAddon runs the ALB stand-in: the alb IngressClass and the router that
 // serves its Ingresses. The router makes its own Service, with a port per
-// listener, in kind-eks's own load balancer class. Without an alb: section
+// listener, in kind-aws's own load balancer class. Without an alb: section
 // the router and its Service are removed.
 func albAddon(ctx context.Context, w io.Writer, c *kube.Client, f *config.File, o Options) error {
 	if f.LoadBalancer.ALB == nil {
@@ -56,7 +56,7 @@ func removeALB(ctx context.Context, w io.Writer, c *kube.Client) error {
 	case err != nil:
 		return err
 	}
-	output.Progress(w, "  removed the ALB stand-in (no loadBalancer.alb in kind-eks.yml)")
+	output.Progress(w, "  removed the ALB stand-in (no loadBalancer.alb in kind-aws.yml)")
 	err = c.CS.CoreV1().Services(Namespace).Delete(ctx, ALBName, metav1.DeleteOptions{})
 	if err != nil && !apierrors.IsNotFound(err) {
 		return err
@@ -73,7 +73,7 @@ func albObjects(f *config.File, o Options) []runtimeObject {
 	if f.LoadBalancer.ALB.Default {
 		ic.Annotations = map[string]string{"ingressclass.kubernetes.io/is-default-class": "true"}
 	}
-	role := "kind-eks:" + ALBName
+	role := "kind-aws:" + ALBName
 	return []runtimeObject{
 		ic,
 		&corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: ALBName, Namespace: Namespace, Labels: lbl}},
@@ -145,7 +145,7 @@ func albDeployment(f *config.File, o Options, lbl map[string]string) *appsv1.Dep
 			Replicas: &one,
 			Selector: &metav1.LabelSelector{MatchLabels: sel},
 			Template: corev1.PodTemplateSpec{
-				ObjectMeta: metav1.ObjectMeta{Labels: lbl, Annotations: map[string]string{"kind-eks/image-id": o.ImageID}},
+				ObjectMeta: metav1.ObjectMeta{Labels: lbl, Annotations: map[string]string{"kind-aws/image-id": o.ImageID}},
 				Spec: corev1.PodSpec{
 					ServiceAccountName: ALBName,
 					// Listeners on 80 and 443 without root.

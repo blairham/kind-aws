@@ -19,8 +19,8 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/blairham/kind-eks/internal/addons"
-	"github.com/blairham/kind-eks/internal/kube"
+	"github.com/blairham/kind-aws/internal/addons"
+	"github.com/blairham/kind-aws/internal/kube"
 )
 
 // TrustOptions are trust's options.
@@ -46,11 +46,11 @@ func (c *TrustCommand) Synopsis() string {
 // Help implements cli.Command.
 func (c *TrustCommand) Help() string {
 	return helpText(`
-Usage: kind-eks trust [options]
+Usage: kind-aws trust [options]
 
   The ACM stand-in issues the certificates of the ALB stand-in's HTTPS
   listeners from a CA of the cluster's own. Until this machine trusts that
-  CA, clients reject them: curl -k, or curl --cacert <(kind-eks trust -print).
+  CA, clients reject them: curl -k, or curl --cacert <(kind-aws trust -print).
 
   trust adds the CA to this machine's trust store. On macOS that is the login
   keychain, and macOS asks for your password; elsewhere trust prints the
@@ -165,7 +165,7 @@ func trustCommands(goos string, remove bool, file, sha1Hex, home, cluster string
 		}
 		return [][]string{{securityTool, "add-trusted-cert", "-r", "trustRoot", "-k", keychain, file}}
 	default:
-		dest := "/usr/local/share/ca-certificates/kind-eks-" + cluster + ".crt"
+		dest := "/usr/local/share/ca-certificates/kind-aws-" + cluster + ".crt"
 		if remove {
 			return [][]string{{"rm", "-f", dest}, {"update-ca-certificates", "--fresh"}}
 		}

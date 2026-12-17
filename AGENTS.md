@@ -1,19 +1,41 @@
-# AGENTS.md — kind-eks
+# AGENTS.md — kind-aws
 
-A kind cluster shaped like EKS, with stand-ins for RDS, S3, ECR, EKS Pod Identity, the AWS Load Balancer Controller and
-GPU node groups. README.md describes what each stand-in does. The parent `AGENTS.md` (blairham) applies.
+A local AWS. Today: a kind cluster shaped like EKS (node groups, Pod Identity, ECR, ALB, ACM, metrics-server), with
+stand-ins for RDS and S3; an AWS services layer that installs into any cluster is planned. README.md describes what each
+stand-in does. The parent `AGENTS.md` (blairham) applies.
 
-Status: prepared for a **public** repository, `blairham/kind-eks` (not created yet). It is governed by the
-`blairham/.github` baseline like the other public Go tools: `make sync REPO=kind-eks` there renders its lint,
-pre-commit, Renovate, CodeQL and Scorecard config, and the hand-written workflows call that baseline's reusable
-`go-ci.yml` and `go-release.yml`. Never hand-edit a synced file; change the baseline and re-sync.
+The repository is `blairham/kind-aws`, public, renamed from `blairham/kind-eks` (#28; GitHub redirects the old URLs).
+It is governed by the `blairham/.github` baseline like the other public Go tools: `make sync REPO=kind-aws` there
+renders its lint, pre-commit, Renovate, CodeQL and Scorecard config, and the hand-written workflows call that
+baseline's reusable `go-ci.yml` and `go-release.yml`. Never hand-edit a synced file; change the baseline and re-sync.
+
+## The name: `kind-aws`, with `kind-eks` as an alias
+
+The binary is `kind-aws`; `kind-eks` is the pre-rename spelling and keeps working. `make install` (and `make build`)
+lay down a `kind-eks` symlink beside it. The help names whichever was typed: `command.appNameFor` reads argv[0] and
+keeps it when it is one of the two names, falling back to `command.Name` for anything else (`go run`, a test binary,
+a user's own symlink); `RunAs` rewrites the help's command invocations to it (`TestHelpNamesTheAlias`). docs/cli.md
+is always generated under `kind-aws`.
+
+- **Homebrew:** the `kind-aws` formula must never install `bin/kind-eks`: two formulae may not own one path, and with
+  a `kind-eks` keg installed (which every current user has) the link fails. `kind-eks` becomes a hand-written
+  transitional formula in the tap that depends on `kind-aws` and contributes only `bin/kind-eks`, landing in the same
+  step as the first `kind-aws` formula (the follow-up issue for the first release). Release asset names follow
+  `project_name`, so they become `kind-aws_<Os>_<arch>.tar.gz`.
+- **Files and variables take the new name first and keep reading the old:** `kind-aws.yml`, else `kind-eks.yml`
+  (`config.DefaultPath`); `KIND_AWS_<x>`, else `KIND_EKS_<x>` (`command.getenv`).
+- **In-cluster identities moved and are not migrated:** namespace, labels and annotations, field manager, CoreDNS
+  block markers, `hosts.toml` marker, ClusterIssuer `kind-aws-ca`, load balancer classes, the controller and proxy
+  containers and the state directory are all `kind-aws`. A cluster created by kind-eks is recreated, not upgraded:
+  `install` refuses one that has the `kind-eks` namespace (`addons.RefuseLegacy`), and `delete` also removes
+  kind-eks's controller and proxy containers.
 
 ## Quick reference
 
 | make | does |
 | --- | --- |
-| `build` | `build/kind-eks` |
-| `image` | `kind-eks:<version>` and `kind-eks:dev`, the image the webhook, agent, load balancer controller and proxies run from |
+| `build` | `build/kind-aws` |
+| `image` | `kind-aws:<version>` and `kind-aws:dev`, the image the webhook, agent, load balancer controller and proxies run from |
 | `docs` | regenerate `docs/cli.md` from the commands' help (`TestCLIReferenceIsCurrent` fails while it is stale) |
 | `test`, `vet`, `fmt`, `tidy` | as everywhere |
 
@@ -22,19 +44,19 @@ pre-commit, Renovate, CodeQL and Scorecard config, and the hand-written workflow
 - `command/` — the CLI (hashicorp/cli + go-flags, Nomad style, as kind-compose). Hidden commands `webhook`, `agent`,
   `lb-controller`, `proxy` and `alb` are the processes the image runs.
 - `internal/cluster` — kind cluster creation (node groups → workers with labels and kubeadm taints) and image loading.
-- `internal/addons` — every add-on's objects, applied with server-side apply (field manager `kind-eks`).
+- `internal/addons` — every add-on's objects, applied with server-side apply (field manager `kind-aws`).
 - `internal/podidentity` — the webhook (EKS's env, projected token with audience `pods.eks.amazonaws.com`, plus
   `AWS_ENDPOINT_URL_S3`) and the agent (TokenReview → association → keys).
 - `internal/alb` — the ALB stand-in's router: Ingresses of class alb → listener rules in the AWS Load Balancer
-  Controller's order (`Build`), served per port; it owns its LoadBalancer Service (`kind-eks/alb`, kind-eks's own
+  Controller's order (`Build`), served per port; it owns its LoadBalancer Service (`kind-aws/alb`, kind-aws's own
   class), whose ports follow the listeners, and writes the address into each served Ingress's status. HTTPS
-  listeners (the ACM stand-in) serve cert-manager Certificates it makes in `kind-eks` for each Ingress's hosts, from
-  the `kind-eks-ca` ClusterIssuer (`internal/addons/certmanager.go`, cert-manager's manifest embedded gzipped: the
-  synced hook caps files at 500 KB). **Trusting the CA is only ever `kind-eks trust`**, never create/install: it
+  listeners (the ACM stand-in) serve cert-manager Certificates it makes in `kind-aws` for each Ingress's hosts, from
+  the `kind-aws-ca` ClusterIssuer (`internal/addons/certmanager.go`, cert-manager's manifest embedded gzipped: the
+  synced hook caps files at 500 KB). **Trusting the CA is only ever `kind-aws trust`**, never create/install: it
   changes the user's keychain. Tests reach it through `trustCommands` and never run it.
 - `internal/lb` — the load balancer controller (Docker Engine API over the socket; no docker CLI in the image).
 - `internal/s3sync` — admin access to the S3 stand-in (bucket creation, `s3 sync`).
-- `internal/registry` — `kind-eks push`: `docker save` for the engine's platform, then go-containerregistry into the
+- `internal/registry` — `kind-aws push`: `docker save` for the engine's platform, then go-containerregistry into the
   ECR stand-in. `internal/cluster/mirror.go` writes each node's `hosts.toml`.
 
 ## Conventions
@@ -42,7 +64,7 @@ pre-commit, Renovate, CodeQL and Scorecard config, and the hand-written workflow
 - **Never change the user's current context.** create/install merge `kind-<name>` into the user's kubeconfig (KUBECONFIG's, else `~/.kube/config`) with kind-compose's `exportContext` semantics: same-name entries replaced, everything else and the current context untouched. `-no-merge-context` opts out.
 - **Keys survive re-installs**: `sharedConfig` reads the `pod-identity` Secret first, and is built once per install
   so the S3 identities and the agent agree (two independent builds on a first install was a real bug).
-- kind-eks's own pods do not tolerate node-group taints, except the agent DaemonSet, which must run everywhere.
+- kind-aws's own pods do not tolerate node-group taints, except the agent DaemonSet, which must run everywhere.
 - **The ECR stand-in replaces the registry, never fronts it**: each `hosts.toml` sets `server` to the stand-in and has
   no `[host]` entries, so a missed pull fails instead of reaching AWS (`TestHostsTOMLReplacesTheRegistry`). kind's
   node image ships `config_path = ''`, so `KindConfig` always patches it; install refuses an older cluster rather
@@ -53,8 +75,8 @@ pre-commit, Renovate, CodeQL and Scorecard config, and the hand-written workflow
 
 release-please from the first commit (`initial-version` 0.0.0, empty manifest): merging its pull request tags
 `vX.Y.Z` and runs `release.yml`, which publishes the archives, the Homebrew formula with bottles, and the multi-arch
-image `ghcr.io/blairham/kind-eks:X.Y.Z`, all signed and attested (SECURITY.md). A released binary defaults
-`-image` to that image (`DefaultImage`); anything that is not a plain `X.Y.Z` build uses `kind-eks:dev`. PR titles are
+image `ghcr.io/blairham/kind-aws:X.Y.Z`, all signed and attested (SECURITY.md). A released binary defaults
+`-image` to that image (`DefaultImage`); anything that is not a plain `X.Y.Z` build uses `kind-aws:dev`. PR titles are
 Conventional Commits (CONTRIBUTING.md).
 
 ## Testing

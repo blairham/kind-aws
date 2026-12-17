@@ -21,13 +21,13 @@ import (
 // identity instead of forwarding it.
 const (
 	// probeRequest starts with a NUL so that no text protocol begins with it.
-	probeRequest = "\x00kind-eks-probe/1\n"
-	probeReply   = "\x00kind-eks-proxy/1 "
+	probeRequest = "\x00kind-aws-probe/1\n"
+	probeReply   = "\x00kind-aws-proxy/1 "
 	// probeWait bounds each side of a probe.
 	probeWait = 2 * time.Second
 )
 
-// ErrNotProxy is a port that something other than a kind-eks proxy answers.
+// ErrNotProxy is a port that something other than a kind-aws proxy answers.
 var ErrNotProxy = errors.New("another process answers")
 
 // ProxyID identifies a Service's proxy across clusters.
@@ -46,7 +46,7 @@ func isProbe(r *bufio.Reader) bool {
 }
 
 // Probe asks whatever answers at addr for its identity: the ProxyID of a
-// kind-eks proxy, ErrNotProxy for anything else, or the dial's error.
+// kind-aws proxy, ErrNotProxy for anything else, or the dial's error.
 func Probe(ctx context.Context, addr string) (id string, err error) {
 	d := net.Dialer{Timeout: probeWait}
 	conn, err := d.DialContext(ctx, "tcp", addr)

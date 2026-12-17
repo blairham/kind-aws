@@ -1,9 +1,11 @@
-BINARY_NAME := kind-eks
+BINARY_NAME := kind-aws
+# kind-eks is the pre-rename name, laid down as a symlink beside kind-aws so it keeps working.
+ALIAS_NAME := kind-eks
 BUILD_DIR := build
 VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo "dev")
 INSTALL_DIR ?= $(shell go env GOPATH)/bin
-LDFLAGS := -ldflags "-X github.com/blairham/kind-eks/command.Version=$(VERSION)"
-IMAGE ?= kind-eks:$(VERSION)
+LDFLAGS := -ldflags "-X github.com/blairham/kind-aws/command.Version=$(VERSION)"
+IMAGE ?= kind-aws:$(VERSION)
 
 .PHONY: all build install image test fmt vet tidy clean check docs
 
@@ -11,15 +13,17 @@ all: build
 
 build:
 	@mkdir -p $(BUILD_DIR)
-	go build $(LDFLAGS) -o $(BUILD_DIR)/$(BINARY_NAME) ./cmd/kind-eks
+	go build $(LDFLAGS) -o $(BUILD_DIR)/$(BINARY_NAME) ./cmd/kind-aws
+	ln -sf $(BINARY_NAME) $(BUILD_DIR)/$(ALIAS_NAME)
 
 install:
-	GOBIN=$(INSTALL_DIR) go install $(LDFLAGS) ./cmd/kind-eks
+	GOBIN=$(INSTALL_DIR) go install $(LDFLAGS) ./cmd/kind-aws
+	ln -sf $(BINARY_NAME) $(INSTALL_DIR)/$(ALIAS_NAME)
 
 # The image runs the pod identity webhook and agent and the load balancer controller and proxies. Its tag is the
-# version, which is what `kind-eks create` looks for by default.
+# version, which is what `kind-aws create` looks for by default.
 image:
-	docker build --build-arg VERSION=$(VERSION) -t $(IMAGE) -t kind-eks:dev .
+	docker build --build-arg VERSION=$(VERSION) -t $(IMAGE) -t kind-aws:dev .
 
 test:
 	go test -race ./...

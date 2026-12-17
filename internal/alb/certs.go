@@ -28,8 +28,8 @@ var certificateGVR = schema.GroupVersionResource{Group: "cert-manager.io", Versi
 const (
 	// labelIngress marks the Certificates (and so their Secrets) the router
 	// asked for, with the Ingress they serve in an annotation.
-	labelIngress = "kind-eks.alb/certificate"
-	annIngress   = "kind-eks.alb/ingress"
+	labelIngress = "kind-aws.alb/certificate"
+	annIngress   = "kind-aws.alb/ingress"
 )
 
 // certName is the Certificate and Secret for an Ingress's HTTPS listeners.
@@ -65,7 +65,7 @@ func (s *Server) certificate(ingressKey string, hosts []string) *unstructured.Un
 		"apiVersion": "cert-manager.io/v1", "kind": "Certificate",
 		"metadata": map[string]any{
 			"name": name, "namespace": s.Namespace,
-			"labels":      map[string]any{labelIngress: "true", "app.kubernetes.io/managed-by": "kind-eks"},
+			"labels":      map[string]any{labelIngress: "true", "app.kubernetes.io/managed-by": "kind-aws"},
 			"annotations": map[string]any{annIngress: ingressKey},
 		},
 		"spec": spec,

@@ -41,7 +41,7 @@ func Reference() string {
 	var b strings.Builder
 	b.WriteString("# Command reference\n\n")
 	b.WriteString("<!-- Generated from the commands' own help by `make docs`. Do not edit by hand. -->\n\n")
-	b.WriteString("```\nkind-eks [general options] <command> [options] [args]\n```\n\n")
+	b.WriteString("```\nkind-aws [general options] <command> [options] [args]\n```\n\n")
 	b.WriteString("Options take one dash or two (`-config`, `--config`), and may come before the command.\n")
 	b.WriteString("Errors go to standard error and the exit code is 1.\n\n")
 	b.WriteString("| Command | What it does |\n| --- | --- |\n")

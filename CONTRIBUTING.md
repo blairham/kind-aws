@@ -3,12 +3,12 @@
 Thank you for considering a contribution. Please read the two rules below before opening a pull
 request -- both are non-negotiable.
 
-## 1. Behave like EKS, and never touch what kind-eks did not create
+## 1. Behave like EKS, and never touch what kind-aws did not create
 
-kind-eks's promise is that a workload written for EKS runs unchanged on it: the same node labels and taints, storage
+kind-aws's promise is that a workload written for EKS runs unchanged on it: the same node labels and taints, storage
 class names, load balancer class, RDS hostname, bucket names and Pod Identity contract. A stand-in that answers
 differently from the AWS service it replaces needs a design discussion in an issue first; where it cannot match AWS
-(IAM policy, TLS, credential expiry), the README says so rather than the stand-in pretending. And kind-eks must
+(IAM policy, TLS, credential expiry), the README says so rather than the stand-in pretending. And kind-aws must
 never change the current kube context, or touch a cluster, container or kubeconfig entry it did not create. See
 [`SECURITY.md`](SECURITY.md).
 
@@ -52,7 +52,7 @@ sublicensing, and you affirm the work is your own -- including that no employer 
   kubeconfig or clusters: point `KUBECONFIG` and `XDG_STATE_HOME` at `t.TempDir()`.
   **New functionality comes with tests in the same pull request.** A bug fix comes with the test
   that would have caught it. Anything that parses user input has a fuzz target.
-- A change to an add-on is also run against a real cluster on a scratch name (`kind-eks create
+- A change to an add-on is also run against a real cluster on a scratch name (`kind-aws create
   -no-merge-context` with a throwaway `-kubeconfig`), proved both ways as `AGENTS.md` describes (an
   associated service account gets credentials and a `default` one does not, a write a role lacks is
   refused, ...), and the pull request says what was checked.

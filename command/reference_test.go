@@ -106,7 +106,7 @@ func TestEveryCommandDescribesItself(t *testing.T) {
 		if c.Synopsis() == "" {
 			t.Errorf("%s has no synopsis", name)
 		}
-		if !strings.Contains(c.Help(), "Usage: kind-eks "+name) {
+		if !strings.Contains(c.Help(), "Usage: kind-aws "+name) {
 			t.Errorf("%s: help has no usage line", name)
 		}
 		if strings.Contains(c.Help(), "{{general}}") {

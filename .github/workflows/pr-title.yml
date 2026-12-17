@@ -50,7 +50,7 @@ jobs:
             exit 0
           fi
           if ! printf '%s' "$TITLE" | grep -Eq "$CONVENTIONAL"; then
-            echo "::error::the title must be a Conventional Commit: 'feat(scope): …' (minor), 'fix: …' (patch), 'feat!: …' (breaking), or docs/ci/build/refactor/test/chore/style for a change nobody using kind-eks can see. See CONTRIBUTING.md."
+            echo "::error::the title must be a Conventional Commit: 'feat(scope): …' (minor), 'fix: …' (patch), 'feat!: …' (breaking), or docs/ci/build/refactor/test/chore/style for a change nobody using kind-aws can see. See CONTRIBUTING.md."
             exit 1
           fi
 
@@ -70,7 +70,7 @@ jobs:
           git fetch --quiet --tags origin main
           # The range is what this release carries: since the last tag, or —
           # before the first release — everything since release-please was
-          # set up. kind-eks has used release-please from its first commit,
+          # set up. kind-aws has used release-please from its first commit,
           # so before v0.0.0 there is no tag and that commit has no parent: the
           # range is then the whole of main.
           tag="$(git describe --tags --abbrev=0 --match 'v*' origin/main 2>/dev/null || true)"

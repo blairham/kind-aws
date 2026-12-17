@@ -3,7 +3,7 @@
 <!-- Generated from the commands' own help by `make docs`. Do not edit by hand. -->
 
 ```
-kind-eks [general options] <command> [options] [args]
+kind-aws [general options] <command> [options] [args]
 ```
 
 Options take one dash or two (`-config`, `--config`), and may come before the command.
@@ -29,9 +29,9 @@ Errors go to standard error and the exit code is 1.
 Create the EKS-shaped kind cluster (if missing) and install its add-ons.
 
 ```text
-Usage: kind-eks create [options]
+Usage: kind-aws create [options]
 
-  Create the kind cluster kind-eks.yml describes, unless it exists: a control
+  Create the kind cluster kind-aws.yml describes, unless it exists: a control
   plane, plus a worker for each node in each node group, labeled
   eks.amazonaws.com/nodegroup=<group> with the group's labels and taints.
   Then install everything else the file asks for, as install does.
@@ -42,21 +42,21 @@ Usage: kind-eks create [options]
 General Options:
 
   -c, -config=<path>
-    The kind-eks.yml describing the cluster. Defaults to ./kind-eks.yml.
+    The kind-aws.yml describing the cluster. Defaults to ./kind-aws.yml.
 
   -kubeconfig=<path>
     Where the cluster's kubeconfig is written and read. Defaults to
-    $XDG_STATE_HOME/kind-eks/<name>/kubeconfig (~/.local/state/...).
+    $XDG_STATE_HOME/kind-aws/<name>/kubeconfig (~/.local/state/...).
     create and install also add the context to your own kubeconfig (see
-    -no-merge-context); kind-eks never changes your current context.
+    -no-merge-context); kind-aws never changes your current context.
 
 Options:
 
   -image=<ref>
-    kind-eks's own image, which runs the pod identity webhook and agent and
+    kind-aws's own image, which runs the pod identity webhook and agent and
     the load balancer controller. It is pulled into docker if missing, then
-    loaded into the nodes. Defaults to ghcr.io/blairham/kind-eks:<version>
-    for a release, and kind-eks:dev (make image) for a development build.
+    loaded into the nodes. Defaults to ghcr.io/blairham/kind-aws:<version>
+    for a release, and kind-aws:dev (make image) for a development build.
 
   -no-merge-context
     Leave your kubeconfig alone. By default the cluster's context
@@ -69,9 +69,9 @@ Options:
 Install or update the add-ons on the existing cluster.
 
 ```text
-Usage: kind-eks install [options]
+Usage: kind-aws install [options]
 
-  Apply every add-on kind-eks.yml asks for to its existing cluster, and wait
+  Apply every add-on kind-aws.yml asks for to its existing cluster, and wait
   for them to be ready:
 
     metrics-server   always, as on EKS (kubectl top, HPAs)
@@ -80,9 +80,9 @@ Usage: kind-eks install [options]
     rds              a MySQL per instance, and CoreDNS answering the real
                      endpoint name with it, so DB_HOST stays the same
     s3               an S3 API (SeaweedFS) with the buckets, published on
-                     this machine; 'kind-eks s3 env' prints how to reach it
+                     this machine; 'kind-aws s3 env' prints how to reach it
     ecr              a registry every node pulls the ECR registries' images
-                     from, and nothing else; 'kind-eks push' fills it
+                     from, and nothing else; 'kind-aws push' fills it
     podIdentity      EKS Pod Identity: a webhook that gives pods running as
                      an associated service account EKS's environment and
                      token, and an agent at 169.254.170.23 that exchanges it
@@ -96,21 +96,21 @@ Usage: kind-eks install [options]
 General Options:
 
   -c, -config=<path>
-    The kind-eks.yml describing the cluster. Defaults to ./kind-eks.yml.
+    The kind-aws.yml describing the cluster. Defaults to ./kind-aws.yml.
 
   -kubeconfig=<path>
     Where the cluster's kubeconfig is written and read. Defaults to
-    $XDG_STATE_HOME/kind-eks/<name>/kubeconfig (~/.local/state/...).
+    $XDG_STATE_HOME/kind-aws/<name>/kubeconfig (~/.local/state/...).
     create and install also add the context to your own kubeconfig (see
-    -no-merge-context); kind-eks never changes your current context.
+    -no-merge-context); kind-aws never changes your current context.
 
 Options:
 
   -image=<ref>
-    kind-eks's own image, which runs the pod identity webhook and agent and
+    kind-aws's own image, which runs the pod identity webhook and agent and
     the load balancer controller. It is pulled into docker if missing, then
-    loaded into the nodes. Defaults to ghcr.io/blairham/kind-eks:<version>
-    for a release, and kind-eks:dev (make image) for a development build.
+    loaded into the nodes. Defaults to ghcr.io/blairham/kind-aws:<version>
+    for a release, and kind-aws:dev (make image) for a development build.
 
   -no-merge-context
     Leave your kubeconfig alone. By default the cluster's context
@@ -123,7 +123,7 @@ Options:
 Delete the cluster, its load balancer proxies and its data.
 
 ```text
-Usage: kind-eks delete [options]
+Usage: kind-aws delete [options]
 
   Delete the kind cluster, the load balancer controller and every proxy it
   started. Everything in the cluster goes with it: the RDS and S3 stand-ins'
@@ -132,13 +132,13 @@ Usage: kind-eks delete [options]
 General Options:
 
   -c, -config=<path>
-    The kind-eks.yml describing the cluster. Defaults to ./kind-eks.yml.
+    The kind-aws.yml describing the cluster. Defaults to ./kind-aws.yml.
 
   -kubeconfig=<path>
     Where the cluster's kubeconfig is written and read. Defaults to
-    $XDG_STATE_HOME/kind-eks/<name>/kubeconfig (~/.local/state/...).
+    $XDG_STATE_HOME/kind-aws/<name>/kubeconfig (~/.local/state/...).
     create and install also add the context to your own kubeconfig (see
-    -no-merge-context); kind-eks never changes your current context.
+    -no-merge-context); kind-aws never changes your current context.
 ```
 
 ## push
@@ -146,12 +146,12 @@ General Options:
 Push docker images into the ECR stand-in, by their ECR names.
 
 ```text
-Usage: kind-eks push [options] <image>...
+Usage: kind-aws push [options] <image>...
 
   Copy images from docker into the ECR stand-in under the same repository
   and tag, so pods that name the ECR reference pull them, as on EKS:
 
-    kind-eks push 123456789012.dkr.ecr.us-east-1.amazonaws.com/app:v1
+    kind-aws push 123456789012.dkr.ecr.us-east-1.amazonaws.com/app:v1
 
   Each image must name one of the ecr: section's registries and a tag (not
   a digest). docker's image is not retagged. The nodes pull those
@@ -164,13 +164,13 @@ Usage: kind-eks push [options] <image>...
 General Options:
 
   -c, -config=<path>
-    The kind-eks.yml describing the cluster. Defaults to ./kind-eks.yml.
+    The kind-aws.yml describing the cluster. Defaults to ./kind-aws.yml.
 
   -kubeconfig=<path>
     Where the cluster's kubeconfig is written and read. Defaults to
-    $XDG_STATE_HOME/kind-eks/<name>/kubeconfig (~/.local/state/...).
+    $XDG_STATE_HOME/kind-aws/<name>/kubeconfig (~/.local/state/...).
     create and install also add the context to your own kubeconfig (see
-    -no-merge-context); kind-eks never changes your current context.
+    -no-merge-context); kind-aws never changes your current context.
 ```
 
 ## load
@@ -178,7 +178,7 @@ General Options:
 Load docker images into the nodes, in place of pulls from a private registry.
 
 ```text
-Usage: kind-eks load [options] <image>...
+Usage: kind-aws load [options] <image>...
 
   Copy images from docker into every node, under their own names, so pods
   that name them (an ECR reference, for one) start without pulling: their
@@ -186,18 +186,18 @@ Usage: kind-eks load [options] <image>...
   docker first (for ECR: aws ecr get-login-password | docker login ...).
   Images already in a node at the same ID are skipped.
 
-  With an ecr: section, prefer kind-eks push: pods then pull, as on EKS.
+  With an ecr: section, prefer kind-aws push: pods then pull, as on EKS.
 
 General Options:
 
   -c, -config=<path>
-    The kind-eks.yml describing the cluster. Defaults to ./kind-eks.yml.
+    The kind-aws.yml describing the cluster. Defaults to ./kind-aws.yml.
 
   -kubeconfig=<path>
     Where the cluster's kubeconfig is written and read. Defaults to
-    $XDG_STATE_HOME/kind-eks/<name>/kubeconfig (~/.local/state/...).
+    $XDG_STATE_HOME/kind-aws/<name>/kubeconfig (~/.local/state/...).
     create and install also add the context to your own kubeconfig (see
-    -no-merge-context); kind-eks never changes your current context.
+    -no-merge-context); kind-aws never changes your current context.
 
 Options:
 
@@ -211,22 +211,22 @@ Options:
 Print the path of the cluster's kubeconfig.
 
 ```text
-Usage: kind-eks kubeconfig [options]
+Usage: kind-aws kubeconfig [options]
 
   Print the path of the cluster's kubeconfig. Its context is kind-<name>.
 
-    export KUBECONFIG=$(kind-eks kubeconfig)
+    export KUBECONFIG=$(kind-aws kubeconfig)
 
 General Options:
 
   -c, -config=<path>
-    The kind-eks.yml describing the cluster. Defaults to ./kind-eks.yml.
+    The kind-aws.yml describing the cluster. Defaults to ./kind-aws.yml.
 
   -kubeconfig=<path>
     Where the cluster's kubeconfig is written and read. Defaults to
-    $XDG_STATE_HOME/kind-eks/<name>/kubeconfig (~/.local/state/...).
+    $XDG_STATE_HOME/kind-aws/<name>/kubeconfig (~/.local/state/...).
     create and install also add the context to your own kubeconfig (see
-    -no-merge-context); kind-eks never changes your current context.
+    -no-merge-context); kind-aws never changes your current context.
 ```
 
 ## s3
@@ -234,7 +234,7 @@ General Options:
 Work with the S3 stand-in (sync, env).
 
 ```text
-Usage: kind-eks s3 <subcommand> [options] [args]
+Usage: kind-aws s3 <subcommand> [options] [args]
 
   The S3 stand-in, reached on this machine through the load balancer
   controller, with its admin keys.
@@ -245,12 +245,12 @@ Usage: kind-eks s3 <subcommand> [options] [args]
 Print variables that point AWS tools at the S3 stand-in.
 
 ```text
-Usage: kind-eks s3 env [options]
+Usage: kind-aws s3 env [options]
 
   Print export lines for the S3 stand-in's endpoint and admin keys, for the
   AWS CLI and SDKs on this machine:
 
-    eval "$(kind-eks s3 env)"
+    eval "$(kind-aws s3 env)"
     aws s3 ls
 
   They replace your AWS credentials in that shell, so open a new one (or
@@ -259,13 +259,13 @@ Usage: kind-eks s3 env [options]
 General Options:
 
   -c, -config=<path>
-    The kind-eks.yml describing the cluster. Defaults to ./kind-eks.yml.
+    The kind-aws.yml describing the cluster. Defaults to ./kind-aws.yml.
 
   -kubeconfig=<path>
     Where the cluster's kubeconfig is written and read. Defaults to
-    $XDG_STATE_HOME/kind-eks/<name>/kubeconfig (~/.local/state/...).
+    $XDG_STATE_HOME/kind-aws/<name>/kubeconfig (~/.local/state/...).
     create and install also add the context to your own kubeconfig (see
-    -no-merge-context); kind-eks never changes your current context.
+    -no-merge-context); kind-aws never changes your current context.
 ```
 
 ## s3 sync
@@ -273,25 +273,25 @@ General Options:
 Upload a local directory into an S3 stand-in bucket.
 
 ```text
-Usage: kind-eks s3 sync [options] <dir> s3://<bucket>/<prefix>
+Usage: kind-aws s3 sync [options] <dir> s3://<bucket>/<prefix>
 
   Upload every file under dir to the bucket in the S3 stand-in (never to
   AWS), skipping files already there at the same size. Use it to seed a
   bucket with a copy of real data, downloaded first:
 
     aws s3 sync s3://<real-bucket>/data/ ./data/
-    kind-eks s3 sync ./data s3://<bucket>/data
+    kind-aws s3 sync ./data s3://<bucket>/data
 
 General Options:
 
   -c, -config=<path>
-    The kind-eks.yml describing the cluster. Defaults to ./kind-eks.yml.
+    The kind-aws.yml describing the cluster. Defaults to ./kind-aws.yml.
 
   -kubeconfig=<path>
     Where the cluster's kubeconfig is written and read. Defaults to
-    $XDG_STATE_HOME/kind-eks/<name>/kubeconfig (~/.local/state/...).
+    $XDG_STATE_HOME/kind-aws/<name>/kubeconfig (~/.local/state/...).
     create and install also add the context to your own kubeconfig (see
-    -no-merge-context); kind-eks never changes your current context.
+    -no-merge-context); kind-aws never changes your current context.
 
 Options:
 
@@ -304,7 +304,7 @@ Options:
 Check that each published port reaches the cluster from this machine.
 
 ```text
-Usage: kind-eks status [options]
+Usage: kind-aws status [options]
 
   Connect to every port the cluster's LoadBalancer Services publish, from
   this machine, and check that this cluster's proxy is what answers. When
@@ -321,13 +321,13 @@ Usage: kind-eks status [options]
 General Options:
 
   -c, -config=<path>
-    The kind-eks.yml describing the cluster. Defaults to ./kind-eks.yml.
+    The kind-aws.yml describing the cluster. Defaults to ./kind-aws.yml.
 
   -kubeconfig=<path>
     Where the cluster's kubeconfig is written and read. Defaults to
-    $XDG_STATE_HOME/kind-eks/<name>/kubeconfig (~/.local/state/...).
+    $XDG_STATE_HOME/kind-aws/<name>/kubeconfig (~/.local/state/...).
     create and install also add the context to your own kubeconfig (see
-    -no-merge-context); kind-eks never changes your current context.
+    -no-merge-context); kind-aws never changes your current context.
 ```
 
 ## trust
@@ -335,11 +335,11 @@ General Options:
 Trust the cluster's CA on this machine (the ACM stand-in's certificates).
 
 ```text
-Usage: kind-eks trust [options]
+Usage: kind-aws trust [options]
 
   The ACM stand-in issues the certificates of the ALB stand-in's HTTPS
   listeners from a CA of the cluster's own. Until this machine trusts that
-  CA, clients reject them: curl -k, or curl --cacert <(kind-eks trust -print).
+  CA, clients reject them: curl -k, or curl --cacert <(kind-aws trust -print).
 
   trust adds the CA to this machine's trust store. On macOS that is the login
   keychain, and macOS asks for your password; elsewhere trust prints the
@@ -357,13 +357,13 @@ Options:
 General Options:
 
   -c, -config=<path>
-    The kind-eks.yml describing the cluster. Defaults to ./kind-eks.yml.
+    The kind-aws.yml describing the cluster. Defaults to ./kind-aws.yml.
 
   -kubeconfig=<path>
     Where the cluster's kubeconfig is written and read. Defaults to
-    $XDG_STATE_HOME/kind-eks/<name>/kubeconfig (~/.local/state/...).
+    $XDG_STATE_HOME/kind-aws/<name>/kubeconfig (~/.local/state/...).
     create and install also add the context to your own kubeconfig (see
-    -no-merge-context); kind-eks never changes your current context.
+    -no-merge-context); kind-aws never changes your current context.
 ```
 
 ## version
@@ -371,5 +371,5 @@ General Options:
 Print the version.
 
 ```text
-Usage: kind-eks version
+Usage: kind-aws version
 ```

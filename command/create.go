@@ -12,13 +12,13 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/blairham/kind-eks/internal/addons"
-	"github.com/blairham/kind-eks/internal/cluster"
-	"github.com/blairham/kind-eks/internal/config"
-	"github.com/blairham/kind-eks/internal/docker"
-	"github.com/blairham/kind-eks/internal/kube"
-	"github.com/blairham/kind-eks/internal/lb"
-	"github.com/blairham/kind-eks/internal/output"
+	"github.com/blairham/kind-aws/internal/addons"
+	"github.com/blairham/kind-aws/internal/cluster"
+	"github.com/blairham/kind-aws/internal/config"
+	"github.com/blairham/kind-aws/internal/docker"
+	"github.com/blairham/kind-aws/internal/kube"
+	"github.com/blairham/kind-aws/internal/lb"
+	"github.com/blairham/kind-aws/internal/output"
 )
 
 // InstallOptions are create's and install's own options.
@@ -30,10 +30,10 @@ type InstallOptions struct {
 func installOptionsUsage() string {
 	return `
   -image=<ref>
-    kind-eks's own image, which runs the pod identity webhook and agent and
+    kind-aws's own image, which runs the pod identity webhook and agent and
     the load balancer controller. It is pulled into docker if missing, then
-    loaded into the nodes. Defaults to ghcr.io/blairham/kind-eks:<version>
-    for a release, and kind-eks:dev (make image) for a development build.
+    loaded into the nodes. Defaults to ghcr.io/blairham/kind-aws:<version>
+    for a release, and kind-aws:dev (make image) for a development build.
 
   -no-merge-context
     Leave your kubeconfig alone. By default the cluster's context
@@ -58,9 +58,9 @@ func (c *CreateCommand) Synopsis() string {
 // Help implements cli.Command.
 func (c *CreateCommand) Help() string {
 	return helpText(`
-Usage: kind-eks create [options]
+Usage: kind-aws create [options]
 
-  Create the kind cluster kind-eks.yml describes, unless it exists: a control
+  Create the kind cluster kind-aws.yml describes, unless it exists: a control
   plane, plus a worker for each node in each node group, labeled
   eks.amazonaws.com/nodegroup=<group> with the group's labels and taints.
   Then install everything else the file asks for, as install does.
@@ -107,9 +107,9 @@ func (c *InstallCommand) Synopsis() string {
 // Help implements cli.Command.
 func (c *InstallCommand) Help() string {
 	return helpText(`
-Usage: kind-eks install [options]
+Usage: kind-aws install [options]
 
-  Apply every add-on kind-eks.yml asks for to its existing cluster, and wait
+  Apply every add-on kind-aws.yml asks for to its existing cluster, and wait
   for them to be ready:
 
     metrics-server   always, as on EKS (kubectl top, HPAs)
@@ -118,9 +118,9 @@ Usage: kind-eks install [options]
     rds              a MySQL per instance, and CoreDNS answering the real
                      endpoint name with it, so DB_HOST stays the same
     s3               an S3 API (SeaweedFS) with the buckets, published on
-                     this machine; 'kind-eks s3 env' prints how to reach it
+                     this machine; 'kind-aws s3 env' prints how to reach it
     ecr              a registry every node pulls the ECR registries' images
-                     from, and nothing else; 'kind-eks push' fills it
+                     from, and nothing else; 'kind-aws push' fills it
     podIdentity      EKS Pod Identity: a webhook that gives pods running as
                      an associated service account EKS's environment and
                      token, and an agent at 169.254.170.23 that exchanges it
@@ -152,7 +152,7 @@ func (c *InstallCommand) Run(args []string) int {
 		return c.result(err)
 	}
 	if !ok {
-		return c.result(fmt.Errorf("kind cluster %s does not exist: run kind-eks create", f.ClusterName()))
+		return c.result(fmt.Errorf("kind cluster %s does not exist: run %s create", f.ClusterName(), c.appName()))
 	}
 	if err := cl.Create(c.Out); err != nil { // rewrites the kubeconfig
 		return c.result(err)
@@ -160,7 +160,7 @@ func (c *InstallCommand) Run(args []string) int {
 	return c.result(install(ctx(), c.Out, f, cl, c.opts))
 }
 
-// install loads kind-eks's image, starts the load balancer controller and
+// install loads kind-aws's image, starts the load balancer controller and
 // applies the add-ons.
 func install(ctx context.Context, w io.Writer, f *config.File, cl *cluster.Cluster, o InstallOptions) error {
 	if err := f.ValidateSecrets(); err != nil {
@@ -170,6 +170,17 @@ func install(ctx context.Context, w io.Writer, f *config.File, cl *cluster.Clust
 		if err := cl.MergeContext(w); err != nil {
 			return err
 		}
+	}
+	cfg, err := kube.Config(cl.Kubeconfig())
+	if err != nil {
+		return err
+	}
+	kc, err := kube.New(cfg)
+	if err != nil {
+		return err
+	}
+	if legacy := addons.RefuseLegacy(ctx, kc.CS, f.ClusterName()); legacy != nil {
+		return legacy
 	}
 	image := o.Image
 	if image == "" {
@@ -183,14 +194,6 @@ func install(ctx context.Context, w io.Writer, f *config.File, cl *cluster.Clust
 		return err
 	}
 	if err := startLBController(ctx, w, f, cl, image, id); err != nil {
-		return err
-	}
-	cfg, err := kube.Config(cl.Kubeconfig())
-	if err != nil {
-		return err
-	}
-	kc, err := kube.New(cfg)
-	if err != nil {
 		return err
 	}
 	if err := addons.Install(ctx, w, kc, f, addons.Options{Image: image, ImageID: id}); err != nil {
@@ -207,10 +210,10 @@ func install(ctx context.Context, w io.Writer, f *config.File, cl *cluster.Clust
 		f.Context(),
 	)
 	if f.S3 != nil {
-		output.Progress(w, "  S3:         %s (eval \"$(kind-eks s3 env)\" for its admin keys)", addons.HostS3Endpoint(f))
+		output.Progress(w, "  S3:         %s (eval \"$(kind-aws s3 env)\" for its admin keys)", addons.HostS3Endpoint(f))
 	}
 	if f.ECR != nil {
-		output.Progress(w, "  ECR:        %s (kind-eks push <ecr image>, or docker push %s/<repo>:<tag>)",
+		output.Progress(w, "  ECR:        %s (kind-aws push <ecr image>, or docker push %s/<repo>:<tag>)",
 			f.RegistryHost(), f.RegistryHost())
 	}
 	if f.LoadBalancer.ALB != nil {
@@ -232,11 +235,11 @@ func mirrorRegistries(ctx context.Context, w io.Writer, f *config.File, cl *clus
 	return cl.MirrorRegistries(w, server, f.MirroredHosts())
 }
 
-// ReleaseImage is where releases publish kind-eks's image.
-const ReleaseImage = "ghcr.io/blairham/kind-eks"
+// ReleaseImage is where releases publish kind-aws's image.
+const ReleaseImage = "ghcr.io/blairham/kind-aws"
 
 // DefaultImage is the image a build of version uses: the release's own for a
-// release, the locally built kind-eks:dev for anything else (make image).
+// release, the locally built kind-aws:dev for anything else (make image).
 func DefaultImage(version string) string {
 	v := strings.TrimPrefix(version, "v")
 	if !releaseVersion.MatchString(v) {
@@ -246,13 +249,13 @@ func DefaultImage(version string) string {
 }
 
 // DevImage is what make image builds and a development build uses.
-const DevImage = "kind-eks:dev"
+const DevImage = "kind-aws:dev"
 
 // releaseVersion is a release's version: X.Y.Z, no prerelease or build part.
 var releaseVersion = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
 
 // ensureImage returns the image's docker ID, pulling a published image that
-// docker does not have. A local-only image (kind-eks:dev) is never pulled.
+// docker does not have. A local-only image (kind-aws:dev) is never pulled.
 func ensureImage(ctx context.Context, w io.Writer, image string) (string, error) {
 	if id := docker.ImageID(ctx, image); id != "" {
 		return id, nil
@@ -271,7 +274,11 @@ func ensureImage(ctx context.Context, w io.Writer, image string) (string, error)
 }
 
 // lbControllerName is the controller's container.
-func lbControllerName(name string) string { return "kind-eks-lb-controller-" + name }
+func lbControllerName(name string) string { return "kind-aws-lb-controller-" + name }
+
+// legacyLBControllerName is lbControllerName before the rename, which delete
+// still removes.
+func legacyLBControllerName(name string) string { return "kind-eks-lb-controller-" + name }
 
 // startLBController (re)starts the load balancer controller's container
 // when its configuration or image changed.
@@ -296,7 +303,7 @@ func startLBController(ctx context.Context, w io.Writer, f *config.File, cl *clu
 		ctx,
 		"inspect",
 		"--format",
-		`{{index .Config.Labels "kind-eks.spec"}} {{.State.Running}}`,
+		`{{index .Config.Labels "kind-aws.spec"}} {{.State.Running}}`,
 		name,
 	); ierr == nil {
 		if strings.TrimSpace(string(out)) == hash+" true" {
@@ -309,9 +316,9 @@ func startLBController(ctx context.Context, w io.Writer, f *config.File, cl *clu
 	output.Progress(w, "starting the load balancer controller (%s)", strings.Join(f.Classes(), ", "))
 	run := []string{
 		"run", "-d", "--name", name, "--network", "kind", "--restart", "unless-stopped", "--user", "0:0",
-		"--label", lb.LabelCluster + "-controller=" + f.ClusterName(), "--label", "kind-eks.spec=" + hash,
+		"--label", lb.LabelCluster + "-controller=" + f.ClusterName(), "--label", "kind-aws.spec=" + hash,
 		"-v", "/var/run/docker.sock:/var/run/docker.sock",
-		"-e", "KIND_EKS_KUBECONFIG=" + kc,
+		"-e", "KIND_AWS_KUBECONFIG=" + kc,
 		image,
 	}
 	_, err = docker.Output(ctx, append(run, args...)...)

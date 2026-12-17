@@ -21,11 +21,11 @@ import (
 
 	"k8s.io/client-go/dynamic"
 
-	"github.com/blairham/kind-eks/internal/alb"
-	"github.com/blairham/kind-eks/internal/kube"
-	"github.com/blairham/kind-eks/internal/lb"
-	"github.com/blairham/kind-eks/internal/podidentity"
-	"github.com/blairham/kind-eks/internal/s3sync"
+	"github.com/blairham/kind-aws/internal/alb"
+	"github.com/blairham/kind-aws/internal/kube"
+	"github.com/blairham/kind-aws/internal/lb"
+	"github.com/blairham/kind-aws/internal/podidentity"
+	"github.com/blairham/kind-aws/internal/s3sync"
 )
 
 // signalContext ends on SIGTERM or SIGINT.
@@ -77,12 +77,12 @@ type WebhookCommand struct {
 
 // Synopsis implements cli.Command.
 func (c *WebhookCommand) Synopsis() string {
-	return "Run the pod identity webhook (kind-eks's own pods)"
+	return "Run the pod identity webhook (kind-aws's own pods)"
 }
 
 // Help implements cli.Command.
 func (c *WebhookCommand) Help() string {
-	return "Usage: kind-eks webhook -config=<path> -tls-dir=<dir> [-listen=:8443]"
+	return "Usage: kind-aws webhook -config=<path> -tls-dir=<dir> [-listen=:8443]"
 }
 
 // Run implements cli.Command.
@@ -146,10 +146,10 @@ type AgentCommand struct {
 }
 
 // Synopsis implements cli.Command.
-func (c *AgentCommand) Synopsis() string { return "Run the pod identity agent (kind-eks's own pods)" }
+func (c *AgentCommand) Synopsis() string { return "Run the pod identity agent (kind-aws's own pods)" }
 
 // Help implements cli.Command.
-func (c *AgentCommand) Help() string { return "Usage: kind-eks agent -config=<path>" }
+func (c *AgentCommand) Help() string { return "Usage: kind-aws agent -config=<path>" }
 
 // Run implements cli.Command.
 func (c *AgentCommand) Run(args []string) int {
@@ -205,7 +205,7 @@ func (c *LBControllerCommand) Synopsis() string { return "Run the load balancer 
 
 // Help implements cli.Command.
 func (c *LBControllerCommand) Help() string {
-	return "Usage: kind-eks lb-controller -cluster=<name> -image=<ref> [-class=<class>]... [-default]\n" +
+	return "Usage: kind-aws lb-controller -cluster=<name> -image=<ref> [-class=<class>]... [-default]\n" +
 		"    [-address=127.0.0.1] [-network=kind] [-socket=/var/run/docker.sock]"
 }
 
@@ -214,9 +214,9 @@ func (c *LBControllerCommand) Run(args []string) int {
 	if _, ok := c.Parse(cmdLBController, false, &c.opts, args); !ok {
 		return 1
 	}
-	kcData := os.Getenv("KIND_EKS_KUBECONFIG")
+	kcData := getenv("KUBECONFIG")
 	if kcData == "" {
-		return c.result(errors.New("KIND_EKS_KUBECONFIG is not set"))
+		return c.result(errors.New("KIND_AWS_KUBECONFIG is not set"))
 	}
 	cfg, err := kube.ConfigFromBytes([]byte(kcData))
 	if err != nil {
@@ -252,7 +252,7 @@ func (c *ProxyCommand) Synopsis() string { return "Forward published ports to no
 
 // Help implements cli.Command.
 func (c *ProxyCommand) Help() string {
-	return "Usage: kind-eks proxy -id=<cluster>/<service> -map=PORT=HOST:PORT..."
+	return "Usage: kind-aws proxy -id=<cluster>/<service> -map=PORT=HOST:PORT..."
 }
 
 // Run implements cli.Command.
@@ -299,7 +299,7 @@ func (c *ALBCommand) Synopsis() string { return "Serve Ingresses of class alb" }
 
 // Help implements cli.Command.
 func (c *ALBCommand) Help() string {
-	return "Usage: kind-eks alb -namespace=<ns> -service=<name> -class=<class> [-address=127.0.0.1]\n" +
+	return "Usage: kind-aws alb -namespace=<ns> -service=<name> -class=<class> [-address=127.0.0.1]\n" +
 		"    [-health=:10254] [-issuer=<cluster issuer>] [-host-port=LISTEN=HOST]..."
 }
 
@@ -355,13 +355,22 @@ func (c *ALBCommand) Run(args []string) int {
 		Service:   c.opts.Service,
 		Class:     c.opts.Class,
 		Selector: map[string]string{
-			"kind-eks/app": c.opts.Service,
+			"kind-aws/app": c.opts.Service,
 		},
 		Address:   c.opts.Address,
 		HostPorts: hostPorts,
 		Dyn:       dyn,
 		Issuer:    c.opts.Issuer,
-		Labels:    map[string]string{"app.kubernetes.io/managed-by": "kind-eks", "app.kubernetes.io/component": "alb"},
+		Labels:    map[string]string{"app.kubernetes.io/managed-by": "kind-aws", "app.kubernetes.io/component": "alb"},
 	}
 	return c.result(s.Run(ctx, 2*time.Second))
+}
+
+// getenv reads KIND_AWS_<name>, falling back to the pre-rename KIND_EKS_<name>
+// so a setting made for kind-eks keeps working.
+func getenv(name string) string {
+	if v := os.Getenv("KIND_AWS_" + name); v != "" {
+		return v
+	}
+	return os.Getenv("KIND_EKS_" + name)
 }

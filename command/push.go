@@ -6,7 +6,7 @@ package command
 import (
 	"errors"
 
-	"github.com/blairham/kind-eks/internal/registry"
+	"github.com/blairham/kind-aws/internal/registry"
 )
 
 // PushCommand pushes docker images into the ECR stand-in.
@@ -23,12 +23,12 @@ func (c *PushCommand) Synopsis() string {
 // Help implements cli.Command.
 func (c *PushCommand) Help() string {
 	return helpText(`
-Usage: kind-eks push [options] <image>...
+Usage: kind-aws push [options] <image>...
 
   Copy images from docker into the ECR stand-in under the same repository
   and tag, so pods that name the ECR reference pull them, as on EKS:
 
-    kind-eks push 123456789012.dkr.ecr.us-east-1.amazonaws.com/app:v1
+    kind-aws push 123456789012.dkr.ecr.us-east-1.amazonaws.com/app:v1
 
   Each image must name one of the ecr: section's registries and a tag (not
   a digest). docker's image is not retagged. The nodes pull those

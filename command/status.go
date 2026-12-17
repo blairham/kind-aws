@@ -17,10 +17,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/blairham/kind-eks/internal/config"
-	"github.com/blairham/kind-eks/internal/kube"
-	"github.com/blairham/kind-eks/internal/lb"
-	"github.com/blairham/kind-eks/internal/output"
+	"github.com/blairham/kind-aws/internal/config"
+	"github.com/blairham/kind-aws/internal/kube"
+	"github.com/blairham/kind-aws/internal/lb"
+	"github.com/blairham/kind-aws/internal/output"
 )
 
 // portsWait is how long a port may take to reach this machine: a VM's port
@@ -41,7 +41,7 @@ func (c *StatusCommand) Synopsis() string {
 // Help implements cli.Command.
 func (c *StatusCommand) Help() string {
 	return helpText(`
-Usage: kind-eks status [options]
+Usage: kind-aws status [options]
 
   Connect to every port the cluster's LoadBalancer Services publish, from
   this machine, and check that this cluster's proxy is what answers. When
@@ -169,7 +169,7 @@ func portProblem(ctx context.Context, addr, want string, wait time.Duration) str
 		if time.Now().After(deadline) || ctx.Err() != nil {
 			switch {
 			case err == nil:
-				return "kind-eks's proxy for " + id + " answers"
+				return "kind-aws's proxy for " + id + " answers"
 			case errors.Is(err, lb.ErrNotProxy):
 				return err.Error()
 			case errors.Is(err, syscall.ECONNREFUSED):

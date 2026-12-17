@@ -1,14 +1,14 @@
 # Security Policy
 
-kind-eks is a **local test tool**. Its stand-ins imitate AWS services so workloads run unchanged on a laptop; they
+kind-aws is a **local test tool**. Its stand-ins imitate AWS services so workloads run unchanged on a laptop; they
 are not security boundaries. The credentials it issues are local and long-lived, its databases and buckets hold
 whatever you seed them with, and it is built for clusters on machines and networks you control. Never expose what
 it publishes beyond your machine, and never point it at real credentials or data you cannot afford to have on a
 local disk.
 
-## What kind-eks can do
+## What kind-aws can do
 
-`kind-eks` runs **as you** and drives your container runtime and the cluster it creates:
+`kind-aws` runs **as you** and drives your container runtime and the cluster it creates:
 
 - **It runs containers.** Through the kind library and the docker CLI it creates the kind cluster's node containers
   (a control plane, plus one per node in each node group). Beside them, on docker's `kind` network, it runs:
@@ -16,28 +16,28 @@ local disk.
     root on the docker host. It needs the socket to start and stop one proxy container per LoadBalancer Service;
   - those **proxy containers**, which publish each Service's ports on `loadBalancer.address` (default
     `127.0.0.1`).
-- **It runs privileged workloads in the cluster** (namespace `kind-eks`):
+- **It runs privileged workloads in the cluster** (namespace `kind-aws`):
   - the **Pod Identity agent**, a DaemonSet on the host network, as root with `NET_ADMIN`. It adds `169.254.170.23`
     to each node's loopback interface and may create TokenReviews;
-  - a **mutating admission webhook** that changes pods in every namespace except `kube-system` and `kind-eks`, but
-    only pods running as a service account `kind-eks.yml` associates;
+  - a **mutating admission webhook** that changes pods in every namespace except `kube-system` and `kind-aws`, but
+    only pods running as a service account `kind-aws.yml` associates;
   - **MySQL and SeaweedFS**;
   - **metrics-server**, in `kube-system`.
 
   It also edits CoreDNS's Corefile, inside a marked block, so each RDS endpoint name resolves in the cluster.
 - **It holds local secrets** in the cluster's Secrets: the RDS stand-ins' master password, which you supply, and the
-  S3 stand-in's generated keys. They never leave the cluster except through `kind-eks s3 env`, which prints the
+  S3 stand-in's generated keys. They never leave the cluster except through `kind-aws s3 env`, which prints the
   S3 admin keys for your shell.
-- **It writes** the cluster's kubeconfig (`$XDG_STATE_HOME/kind-eks/<name>/kubeconfig`, or `-kubeconfig`;
+- **It writes** the cluster's kubeconfig (`$XDG_STATE_HOME/kind-aws/<name>/kubeconfig`, or `-kubeconfig`;
   directories `0700`, files `0600`). `create` and `install` also add that one context, `kind-<name>`, to your own
   kubeconfig, replacing only entries of that name, and `delete` removes it. It **never changes your current
   context**, and it never modifies or deletes a cluster it did not create.
 - **Network**: the local docker daemon, the cluster it created, and image pulls: its own image from `ghcr.io`, plus
-  SeaweedFS, MySQL and metrics-server. Nothing in kind-eks talks to AWS.
+  SeaweedFS, MySQL and metrics-server. Nothing in kind-aws talks to AWS.
 
 ## Supported versions
 
-kind-eks is pre-stable (`v0.x`). Only the latest release receives fixes.
+kind-aws is pre-stable (`v0.x`). Only the latest release receives fixes.
 
 ## Verifying a release
 
@@ -54,23 +54,23 @@ archives against it:
 
 ```sh
 VERSION=v0.0.0
-SHA=$(gh api "repos/blairham/kind-eks/commits/$VERSION" --jq .sha)
+SHA=$(gh api "repos/blairham/kind-aws/commits/$VERSION" --jq .sha)
 cosign verify-blob \
   --certificate-identity-regexp '^https://github\.com/blairham/\.github/\.github/workflows/go-release\.yml@' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --certificate-github-workflow-repository blairham/kind-eks \
+  --certificate-github-workflow-repository blairham/kind-aws \
   --certificate-github-workflow-sha "$SHA" \
   --bundle checksums.txt.sigstore.json checksums.txt
 sha256sum --check --ignore-missing checksums.txt
 ```
 
-**The image** (`ghcr.io/blairham/kind-eks`, which `create` and `install` load into the cluster) is signed by digest
+**The image** (`ghcr.io/blairham/kind-aws`, which `create` and `install` load into the cluster) is signed by digest
 in every release after v0.0.0 (v0.0.0's image carries only the provenance below). Its tags carry no `v`:
 
 ```sh
-cosign verify "ghcr.io/blairham/kind-eks:${VERSION#v}" \
+cosign verify "ghcr.io/blairham/kind-aws:${VERSION#v}" \
   --certificate-identity-regexp '^https://github\.com/blairham/\.github/\.github/workflows/go-release\.yml@' \
-  --certificate-github-workflow-repository blairham/kind-eks \
+  --certificate-github-workflow-repository blairham/kind-aws \
   --certificate-github-workflow-sha "$SHA" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
@@ -80,23 +80,23 @@ cosign verify "ghcr.io/blairham/kind-eks:${VERSION#v}" \
 stored in the repository's attestations:
 
 ```sh
-gh attestation verify kind-eks_Darwin_arm64.tar.gz --repo blairham/kind-eks \
+gh attestation verify kind-aws_Darwin_arm64.tar.gz --repo blairham/kind-aws \
   --signer-workflow blairham/.github/.github/workflows/go-release.yml
-gh attestation verify "oci://ghcr.io/blairham/kind-eks:${VERSION#v}" --repo blairham/kind-eks \
+gh attestation verify "oci://ghcr.io/blairham/kind-aws:${VERSION#v}" --repo blairham/kind-aws \
   --signer-workflow blairham/.github/.github/workflows/go-release.yml
 ```
 
 ## Reporting a vulnerability
 
 **Do not open a public issue.** Report it privately through GitHub:
-[Security → Report a vulnerability](https://github.com/blairham/kind-eks/security/advisories/new).
+[Security → Report a vulnerability](https://github.com/blairham/kind-aws/security/advisories/new).
 
 Please include the affected version or commit, what an attacker can do, and the steps to reproduce. You should
 receive a response within a week.
 
 In scope, among others:
 
-- kind-eks modifying or deleting a cluster, container, kube context or kubeconfig entry it did not create, or
+- kind-aws modifying or deleting a cluster, container, kube context or kubeconfig entry it did not create, or
   changing your current context;
 - the Pod Identity agent issuing a role's credentials to a pod whose service account is not associated with it, or
   for a token that is not a valid, unexpired service-account token for `pods.eks.amazonaws.com`;

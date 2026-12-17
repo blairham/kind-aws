@@ -11,8 +11,8 @@ import (
 	"github.com/hashicorp/cli"
 	flags "github.com/jessevdk/go-flags"
 
-	"github.com/blairham/kind-eks/internal/cluster"
-	"github.com/blairham/kind-eks/internal/config"
+	"github.com/blairham/kind-aws/internal/cluster"
+	"github.com/blairham/kind-aws/internal/config"
 )
 
 // Meta is embedded in every command: the UI, the streams, and the general
@@ -22,6 +22,15 @@ type Meta struct {
 	Out     io.Writer
 	Err     io.Writer
 	general GeneralOptions
+	app     string
+}
+
+// appName is the name the user typed (Name or its alias), Name when unset.
+func (m *Meta) appName() string {
+	if m.app == "" {
+		return Name
+	}
+	return m.app
 }
 
 // GeneralOptions are accepted by every command that works on a cluster.
@@ -33,19 +42,19 @@ type GeneralOptions struct {
 func generalOptionsUsage() string {
 	return `
   -c, -config=<path>
-    The kind-eks.yml describing the cluster. Defaults to ./kind-eks.yml.
+    The kind-aws.yml describing the cluster. Defaults to ./kind-aws.yml.
 
   -kubeconfig=<path>
     Where the cluster's kubeconfig is written and read. Defaults to
-    $XDG_STATE_HOME/kind-eks/<name>/kubeconfig (~/.local/state/...).
+    $XDG_STATE_HOME/kind-aws/<name>/kubeconfig (~/.local/state/...).
     create and install also add the context to your own kubeconfig (see
-    -no-merge-context); kind-eks never changes your current context.`
+    -no-merge-context); kind-aws never changes your current context.`
 }
 
 // Parse reads the general options (when general is set) and the command's
 // own into opts (nil when it has none), returning the positional arguments.
 func (m *Meta) Parse(name string, general bool, opts any, args []string) ([]string, bool) {
-	p := flags.NewNamedParser(appName+" "+name, flags.PassDoubleDash)
+	p := flags.NewNamedParser(m.appName()+" "+name, flags.PassDoubleDash)
 	if general {
 		if _, err := p.AddGroup("General Options", "", &m.general); err != nil {
 			m.UI.Error(err.Error())
@@ -61,7 +70,7 @@ func (m *Meta) Parse(name string, general bool, opts any, args []string) ([]stri
 	rest, err := p.ParseArgs(normaliseFlags(args))
 	if err != nil {
 		m.UI.Error(fmt.Sprintf("Error parsing flags: %v", err))
-		m.UI.Error(fmt.Sprintf("Run '%s %s -help' for the options.", appName, name))
+		m.UI.Error(fmt.Sprintf("Run '%s %s -help' for the options.", m.appName(), name))
 		return nil, false
 	}
 	return rest, true
@@ -83,7 +92,7 @@ func normaliseFlags(args []string) []string {
 	return out
 }
 
-// load reads kind-eks.yml and resolves the kubeconfig path.
+// load reads kind-aws.yml and resolves the kubeconfig path.
 func (m *Meta) load() (*config.File, *cluster.Cluster, error) {
 	f, err := config.Load(m.general.Config)
 	if err != nil {
@@ -108,7 +117,7 @@ func (m *Meta) result(err error) int {
 // usage prints a wrong-arguments error with a pointer to the help.
 func (m *Meta) usage(name, msg string) int {
 	m.UI.Error(msg)
-	m.UI.Error(fmt.Sprintf("For additional help try '%s %s -help'", appName, name))
+	m.UI.Error(fmt.Sprintf("For additional help try '%s %s -help'", m.appName(), name))
 	return 1
 }
 

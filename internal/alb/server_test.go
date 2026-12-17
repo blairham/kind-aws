@@ -64,15 +64,15 @@ status: {loadBalancer: {ingress: [{ip: 127.0.0.1}]}}
 `)
 	cs := fake.NewClientset(ing, httpsOnly)
 	s := &Server{
-		CS: cs, Log: log.New(io.Discard, "", 0), Namespace: "kind-eks", Service: "alb", Class: "own",
-		Selector: map[string]string{"kind-eks/app": "alb"}, Address: "127.0.0.1",
+		CS: cs, Log: log.New(io.Discard, "", 0), Namespace: "kind-aws", Service: "alb", Class: "own",
+		Selector: map[string]string{"kind-aws/app": "alb"}, Address: "127.0.0.1",
 		HostPorts: map[int32]int32{port: 18088}, listeners: map[int32]*listener{},
 	}
 	defer s.closeAll(t.Context())
 	if err := s.reconcile(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	svc, err := cs.CoreV1().Services("kind-eks").Get(t.Context(), "alb", metav1.GetOptions{})
+	svc, err := cs.CoreV1().Services("kind-aws").Get(t.Context(), "alb", metav1.GetOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ status: {loadBalancer: {ingress: [{ip: 127.0.0.1}]}}
 	if len(s.listeners) != 0 {
 		t.Errorf("listeners left: %v", s.listeners)
 	}
-	if _, err := cs.CoreV1().Services("kind-eks").Get(t.Context(), "alb", metav1.GetOptions{}); err == nil {
+	if _, err := cs.CoreV1().Services("kind-aws").Get(t.Context(), "alb", metav1.GetOptions{}); err == nil {
 		t.Error("the Service outlived its last listener")
 	}
 	var d net.Dialer

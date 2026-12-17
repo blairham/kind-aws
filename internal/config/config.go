@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Blair Hamilton
 // SPDX-License-Identifier: Apache-2.0
 
-// Package config reads kind-eks.yml: the shape of the EKS cluster a kind
+// Package config reads kind-aws.yml: the shape of the EKS cluster a kind
 // cluster stands in for, and the AWS services it depends on.
 package config
 
@@ -18,7 +18,11 @@ import (
 )
 
 // DefaultFile is the file name looked for when none is given.
-const DefaultFile = "kind-eks.yml"
+const DefaultFile = "kind-aws.yml"
+
+// LegacyFile is the pre-rename name, read when DefaultFile does not exist so
+// that a directory written for kind-eks keeps working unchanged.
+const LegacyFile = "kind-eks.yml"
 
 // Defaults.
 const (
@@ -27,12 +31,12 @@ const (
 	DefaultS3Port    = 8333
 	DefaultMySQLPort = 3306
 	DefaultECRPort   = 5001
-	// OwnClass is the load balancer class of kind-eks's own Services (the S3
+	// OwnClass is the load balancer class of kind-aws's own Services (the S3
 	// endpoint); the load balancer controller always serves it.
-	OwnClass = "kind-eks.blairham.github.io/lb"
+	OwnClass = "kind-aws.blairham.github.io/lb"
 )
 
-// File is kind-eks.yml.
+// File is kind-aws.yml.
 type File struct {
 	S3           *S3           `json:"s3,omitempty"`
 	ECR          *ECR          `json:"ecr,omitempty"`
@@ -151,7 +155,7 @@ func (f *File) HostAddress() string {
 }
 
 // RegistryHost is the ECR stand-in's host:port on this machine: where
-// kind-eks push and docker push send images.
+// kind-aws push and docker push send images.
 func (f *File) RegistryHost() string {
 	return fmt.Sprintf("%s:%d", f.HostAddress(), f.ECR.Port)
 }
@@ -198,10 +202,11 @@ func (r RDS) Identifier() string {
 // ServiceName is the in-cluster Service the endpoint resolves to.
 func (r RDS) ServiceName() string { return "rds-" + r.Identifier() }
 
-// Load reads kind-eks.yml from path, or from DefaultFile when path is empty.
+// Load reads kind-aws.yml from path, or when path is empty from DefaultFile,
+// falling back to LegacyFile only when DefaultFile does not exist.
 func Load(path string) (*File, error) {
 	if path == "" {
-		path = DefaultFile
+		path = DefaultPath(".")
 	}
 	b, err := os.ReadFile(filepath.Clean(path))
 	if err != nil {
@@ -221,6 +226,18 @@ func Load(path string) (*File, error) {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	return &f, nil
+}
+
+// DefaultPath is the file Load reads in dir when no path is given: DefaultFile,
+// unless only LegacyFile exists there.
+func DefaultPath(dir string) string {
+	p := filepath.Join(dir, DefaultFile)
+	if _, err := os.Stat(p); errors.Is(err, os.ErrNotExist) {
+		if _, lerr := os.Stat(filepath.Join(dir, LegacyFile)); lerr == nil {
+			return filepath.Join(dir, LegacyFile)
+		}
+	}
+	return p
 }
 
 func (f *File) defaults() {

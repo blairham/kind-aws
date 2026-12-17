@@ -24,9 +24,9 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
 
-	"github.com/blairham/kind-eks/internal/config"
-	"github.com/blairham/kind-eks/internal/kube"
-	"github.com/blairham/kind-eks/internal/podidentity"
+	"github.com/blairham/kind-aws/internal/config"
+	"github.com/blairham/kind-aws/internal/kube"
+	"github.com/blairham/kind-aws/internal/podidentity"
 )
 
 const (
@@ -34,7 +34,7 @@ const (
 	agentName        = "pod-identity-agent"
 	webhookTLSSecret = "pod-identity-webhook-tls"
 	webhookPort      = 8443
-	configMount      = "/etc/kind-eks"
+	configMount      = "/etc/kind-aws"
 	// ConfigPath is the shared config's path in the webhook and agent pods.
 	ConfigPath = configMount + "/config/config.json"
 	// TLSDir holds the webhook's serving certificate.
@@ -75,17 +75,17 @@ func podIdentity(
 		&corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: webhookName, Namespace: Namespace, Labels: lbl}},
 		&corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: agentName, Namespace: Namespace, Labels: lbl}},
 		&rbacv1.ClusterRole{
-			ObjectMeta: metav1.ObjectMeta{Name: "kind-eks:" + agentName, Labels: lbl},
+			ObjectMeta: metav1.ObjectMeta{Name: "kind-aws:" + agentName, Labels: lbl},
 			Rules: []rbacv1.PolicyRule{{
 				APIGroups: []string{"authentication.k8s.io"}, Resources: []string{"tokenreviews"}, Verbs: []string{"create"},
 			}},
 		},
 		&rbacv1.ClusterRoleBinding{
-			ObjectMeta: metav1.ObjectMeta{Name: "kind-eks:" + agentName, Labels: lbl},
+			ObjectMeta: metav1.ObjectMeta{Name: "kind-aws:" + agentName, Labels: lbl},
 			RoleRef: rbacv1.RoleRef{
 				APIGroup: "rbac.authorization.k8s.io",
 				Kind:     "ClusterRole",
-				Name:     "kind-eks:" + agentName,
+				Name:     "kind-aws:" + agentName,
 			},
 			Subjects: []rbacv1.Subject{{Kind: "ServiceAccount", Name: agentName, Namespace: Namespace}},
 		},
@@ -111,7 +111,7 @@ func podIdentity(
 }
 
 func podTemplateAnnotations(o Options, cfgJSON []byte) map[string]string {
-	return map[string]string{"kind-eks/image-id": o.ImageID, "kind-eks/config": shortHash(cfgJSON)}
+	return map[string]string{"kind-aws/image-id": o.ImageID, "kind-aws/config": shortHash(cfgJSON)}
 }
 
 func shortHash(b []byte) string {
@@ -241,9 +241,9 @@ func mutatingWebhook(caBundle []byte) *admissionregv1.MutatingWebhookConfigurati
 	timeout := int32(5)
 	never := admissionregv1.NeverReinvocationPolicy
 	return &admissionregv1.MutatingWebhookConfiguration{
-		ObjectMeta: metav1.ObjectMeta{Name: "kind-eks-pod-identity", Labels: labels("pod-identity")},
+		ObjectMeta: metav1.ObjectMeta{Name: "kind-aws-pod-identity", Labels: labels("pod-identity")},
 		Webhooks: []admissionregv1.MutatingWebhook{{
-			Name:                    "pod-identity.kind-eks.blairham.github.io",
+			Name:                    "pod-identity.kind-aws.blairham.github.io",
 			AdmissionReviewVersions: []string{"v1"},
 			ClientConfig: admissionregv1.WebhookClientConfig{
 				Service:  &admissionregv1.ServiceReference{Namespace: Namespace, Name: webhookName, Path: &path, Port: &port},
@@ -290,7 +290,7 @@ func GenerateTLS(dnsName string) (map[string][]byte, error) {
 	now := time.Now()
 	caTmpl := &x509.Certificate{
 		SerialNumber:          big.NewInt(1),
-		Subject:               pkix.Name{CommonName: "kind-eks webhook CA"},
+		Subject:               pkix.Name{CommonName: "kind-aws webhook CA"},
 		NotBefore:             now.Add(-time.Hour),
 		NotAfter:              now.AddDate(10, 0, 0),
 		IsCA:                  true,

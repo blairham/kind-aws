@@ -32,9 +32,11 @@ import (
 
 // Labels on the proxy containers.
 const (
-	LabelCluster = "kind-eks.lb/cluster"
-	labelService = "kind-eks.lb/service"
-	labelSpec    = "kind-eks.lb/spec"
+	LabelCluster = "kind-aws.lb/cluster"
+	// LegacyLabelCluster is LabelCluster before the rename to kind-aws.
+	LegacyLabelCluster = "kind-eks.lb/cluster"
+	labelService       = "kind-aws.lb/service"
+	labelSpec          = "kind-aws.lb/spec"
 )
 
 // Controller reconciles LoadBalancer Services into proxy containers.
@@ -170,7 +172,7 @@ func ProxyName(cluster, service string) string {
 
 // containerName is a docker-valid name for a Service's proxy.
 func containerName(cluster, ns, n string) string {
-	return "kind-eks-lb-" + cluster + "-" + ns + "-" + n
+	return "kind-aws-lb-" + cluster + "-" + ns + "-" + n
 }
 
 func (c *Controller) start(ctx context.Context, w proxySpec) error {
@@ -226,7 +228,7 @@ func (c *Controller) setStatus(ctx context.Context, s *corev1.Service, address s
 		return
 	}
 	s.Status.LoadBalancer.Ingress = want
-	_, err := c.CS.CoreV1().Services(s.Namespace).UpdateStatus(ctx, s, metav1.UpdateOptions{FieldManager: "kind-eks"})
+	_, err := c.CS.CoreV1().Services(s.Namespace).UpdateStatus(ctx, s, metav1.UpdateOptions{FieldManager: "kind-aws"})
 	if err != nil {
 		c.Log.Printf("%s/%s: status: %v", s.Namespace, s.Name, err)
 	}

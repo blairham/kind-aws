@@ -28,7 +28,7 @@ import (
 )
 
 // fieldManager is the router's name in managedFields.
-const fieldManager = "kind-eks-alb"
+const fieldManager = "kind-aws-alb"
 
 // isDefaultClass is the annotation that makes an IngressClass the default.
 const isDefaultClass = "ingressclass.kubernetes.io/is-default-class"

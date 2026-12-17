@@ -12,11 +12,11 @@ import (
 	"github.com/hashicorp/cli"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/blairham/kind-eks/internal/addons"
-	"github.com/blairham/kind-eks/internal/config"
-	"github.com/blairham/kind-eks/internal/kube"
-	"github.com/blairham/kind-eks/internal/podidentity"
-	"github.com/blairham/kind-eks/internal/s3sync"
+	"github.com/blairham/kind-aws/internal/addons"
+	"github.com/blairham/kind-aws/internal/config"
+	"github.com/blairham/kind-aws/internal/kube"
+	"github.com/blairham/kind-aws/internal/podidentity"
+	"github.com/blairham/kind-aws/internal/s3sync"
 )
 
 // S3Command is the parent of the s3 commands.
@@ -27,7 +27,7 @@ func (c *S3Command) Synopsis() string { return "Work with the S3 stand-in (sync,
 
 // Help implements cli.Command.
 func (c *S3Command) Help() string {
-	return `Usage: kind-eks s3 <subcommand> [options] [args]
+	return `Usage: kind-aws s3 <subcommand> [options] [args]
 
   The S3 stand-in, reached on this machine through the load balancer
   controller, with its admin keys.`
@@ -43,7 +43,7 @@ func (m *Meta) adminKeys(ctx context.Context) (*config.File, *podidentity.Config
 		return nil, nil, err
 	}
 	if f.S3 == nil {
-		return nil, nil, errors.New("kind-eks.yml has no s3: section")
+		return nil, nil, errors.New("kind-aws.yml has no s3: section")
 	}
 	cfg, err := kube.Config(cl.Kubeconfig())
 	if err != nil {
@@ -55,7 +55,7 @@ func (m *Meta) adminKeys(ctx context.Context) (*config.File, *podidentity.Config
 	}
 	s, err := kc.CS.CoreV1().Secrets(addons.Namespace).Get(ctx, addons.PodIdentitySecret, metav1.GetOptions{})
 	if err != nil {
-		return nil, nil, fmt.Errorf("reading the S3 keys (has kind-eks install run?): %w", err)
+		return nil, nil, fmt.Errorf("reading the S3 keys (has kind-aws install run?): %w", err)
 	}
 	var pc podidentity.Config
 	if err := json.Unmarshal(s.Data["config.json"], &pc); err != nil || pc.Admin == nil {
@@ -86,14 +86,14 @@ func (c *S3SyncCommand) Synopsis() string {
 // Help implements cli.Command.
 func (c *S3SyncCommand) Help() string {
 	return helpText(`
-Usage: kind-eks s3 sync [options] <dir> s3://<bucket>/<prefix>
+Usage: kind-aws s3 sync [options] <dir> s3://<bucket>/<prefix>
 
   Upload every file under dir to the bucket in the S3 stand-in (never to
   AWS), skipping files already there at the same size. Use it to seed a
   bucket with a copy of real data, downloaded first:
 
     aws s3 sync s3://<real-bucket>/data/ ./data/
-    kind-eks s3 sync ./data s3://<bucket>/data
+    kind-aws s3 sync ./data s3://<bucket>/data
 
 {{general}}
 
@@ -141,12 +141,12 @@ func (c *S3EnvCommand) Synopsis() string {
 // Help implements cli.Command.
 func (c *S3EnvCommand) Help() string {
 	return helpText(`
-Usage: kind-eks s3 env [options]
+Usage: kind-aws s3 env [options]
 
   Print export lines for the S3 stand-in's endpoint and admin keys, for the
   AWS CLI and SDKs on this machine:
 
-    eval "$(kind-eks s3 env)"
+    eval "$(kind-aws s3 env)"
     aws s3 ls
 
   They replace your AWS credentials in that shell, so open a new one (or

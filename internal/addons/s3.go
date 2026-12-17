@@ -18,9 +18,9 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
 
-	"github.com/blairham/kind-eks/internal/config"
-	"github.com/blairham/kind-eks/internal/kube"
-	"github.com/blairham/kind-eks/internal/podidentity"
+	"github.com/blairham/kind-aws/internal/config"
+	"github.com/blairham/kind-aws/internal/kube"
+	"github.com/blairham/kind-aws/internal/podidentity"
 )
 
 // SeaweedFSImage serves the S3 API (Apache-2.0). Pinned: its identity config
@@ -68,7 +68,7 @@ func sharedConfig(ctx context.Context, c *kube.Client, f *config.File) (*podiden
 		cfg.Buckets = f.S3.Buckets
 		cfg.Admin = prev.Admin
 		if cfg.Admin == nil {
-			cfg.Admin = &podidentity.Keys{AccessKeyID: "KINDEKSADMIN" + randomHex(4), SecretAccessKey: randomHex(20)}
+			cfg.Admin = &podidentity.Keys{AccessKeyID: "KINDAWSADMIN" + randomHex(4), SecretAccessKey: randomHex(20)}
 		}
 	}
 	for _, a := range f.PodIdentity {
@@ -76,7 +76,7 @@ func sharedConfig(ctx context.Context, c *kube.Client, f *config.File) (*podiden
 		if old, ok := prev.Find(a.Namespace, a.ServiceAccount); ok && old.AccessKeyID != "" {
 			as.Keys = old.Keys
 		} else {
-			as.Keys = podidentity.Keys{AccessKeyID: "ASIAKINDEKS" + randomHex(5), SecretAccessKey: randomHex(20)}
+			as.Keys = podidentity.Keys{AccessKeyID: "ASIAKINDAWS" + randomHex(5), SecretAccessKey: randomHex(20)}
 		}
 		cfg.Associations = append(cfg.Associations, as)
 	}
@@ -94,7 +94,7 @@ type seaweedIdentity struct {
 // per association allowed exactly the buckets its s3: section names.
 func s3Identities(f *config.File, cfg *podidentity.Config) ([]byte, error) {
 	ids := []seaweedIdentity{{
-		Name:        "kind-eks-admin",
+		Name:        "kind-aws-admin",
 		Credentials: []map[string]string{{"accessKey": cfg.Admin.AccessKeyID, "secretKey": cfg.Admin.SecretAccessKey}},
 		Actions:     []string{"Admin", "Read", "Write", "List", "Tagging"},
 	}}
@@ -121,7 +121,7 @@ func s3Identities(f *config.File, cfg *podidentity.Config) ([]byte, error) {
 }
 
 // s3 runs SeaweedFS's S3 API with the identities, published on this machine
-// through kind-eks's own load balancer class.
+// through kind-aws's own load balancer class.
 func s3(ctx context.Context, w io.Writer, c *kube.Client, f *config.File, cfg *podidentity.Config) error {
 	if f.S3 == nil {
 		return nil
@@ -180,7 +180,7 @@ func s3Deployment(lbl, sel map[string]string, identities string) *appsv1.Deploym
 			Template: corev1.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{
 					Labels:      lbl,
-					Annotations: map[string]string{"kind-eks/identities": identities},
+					Annotations: map[string]string{"kind-aws/identities": identities},
 				},
 				Spec: corev1.PodSpec{
 					Containers: []corev1.Container{{

@@ -1,4 +1,4 @@
-module github.com/blairham/kind-eks
+module github.com/blairham/kind-aws
 
 go 1.27.5
 

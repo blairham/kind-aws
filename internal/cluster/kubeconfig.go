@@ -71,7 +71,7 @@ func writeAtomic(path string, b []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".kind-eks-kubeconfig-*")
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".kind-aws-kubeconfig-*")
 	if err != nil {
 		return err
 	}

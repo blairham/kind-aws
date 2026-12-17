@@ -2,8 +2,8 @@ name: Release
 
 # A release is release-please's: merging its release pull request tags vX.Y.Z
 # and calls this workflow (release-please.yml), which releases through
-# blairham/.github's go-release.yml: GoReleaser publishes the kind-eks archives,
-# the multi-arch image ghcr.io/blairham/kind-eks (which create and install load
+# blairham/.github's go-release.yml: GoReleaser publishes the kind-aws archives,
+# the multi-arch image ghcr.io/blairham/kind-aws (which create and install load
 # into the cluster) and the Homebrew formula (a source build plus bottles), signs
 # checksums.txt and the image with keyless cosign, and attests build
 # provenance for every archive and for the image. The notes are the tag's CHANGELOG.md section,
@@ -74,7 +74,7 @@ jobs:
     with:
       tag: ${{ inputs.tag }}
       snapshot: ${{ inputs.dry-run == true }}
-      images: '["ghcr.io/blairham/kind-eks"]'
+      images: '["ghcr.io/blairham/kind-aws"]'
       # blairham/goreleaser at goreleaser/goreleaser#7342's head (branch homebrew-bottles,
       # 2026-12-16), for homebrew_bottles.
       goreleaser-ref: 5463631fcd3f22f34fc43f3fa39c2755e64460f7

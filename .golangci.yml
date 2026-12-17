@@ -1,9 +1,9 @@
-# golangci-lint v2 configuration for kind-eks.
+# golangci-lint v2 configuration for kind-aws.
 # See: https://golangci-lint.run/usage/configuration/
 #
 # Rendered from blairham/.github baseline/golangci.yml.tmpl by `make sync`.
 # Edit the baseline (or, with a reason, the override file
-# overrides/kind-eks.yml), not this file: the weekly drift check
+# overrides/kind-aws.yml), not this file: the weekly drift check
 # reports any difference.
 #
 # golangci-lint is pinned twice and the two must move together: go.mod's `tool`
@@ -203,7 +203,7 @@ formatters:
   settings:
     goimports:
       local-prefixes:
-        - github.com/blairham/kind-eks
+        - github.com/blairham/kind-aws
 
     gofumpt:
       extra:
@@ -215,7 +215,7 @@ formatters:
       sections:
         - standard
         - default
-        - prefix(github.com/blairham/kind-eks)
+        - prefix(github.com/blairham/kind-aws)
 
     golines:
       max-len: 120

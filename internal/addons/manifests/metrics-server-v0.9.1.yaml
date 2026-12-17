@@ -1,5 +1,5 @@
 # yamllint disable-file
-# metrics-server v0.9.1 components.yaml, verbatim from the GitHub release (kind-eks embeds it).
+# metrics-server v0.9.1 components.yaml, verbatim from the GitHub release (kind-aws embeds it).
 apiVersion: v1
 kind: ServiceAccount
 metadata:

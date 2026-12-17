@@ -5,7 +5,7 @@
 // workflow groups, the Go toolchain rules) is in the preset this extends, so
 // a change there reaches every repository without a re-sync. Rendered here is
 // only what differs: gomod groups derived from go.mod's direct requires, and
-// docker ignores from overrides/kind-eks.yml.
+// docker ignores from overrides/kind-aws.yml.
 {
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
   extends: ["github>blairham/.github//renovate/default.json5"],
