@@ -38,7 +38,7 @@ const (
 
 // serviceComponents label the data services' objects, as labels() writes
 // them: what uninstall removes and status lists.
-var serviceComponents = []string{componentRDS, componentElastiCache, componentMSK}
+var serviceComponents = []string{componentRDS, componentElastiCache, componentMSK, componentSTS}
 
 // The data services' component labels.
 const (
@@ -111,6 +111,15 @@ func applyServices(ctx context.Context, w io.Writer, c *kube.Client, in Instance
 		return err
 	}
 	if err := rds(ctx, w, c, in, f, keys); err != nil {
+		return err
+	}
+	// The static keys answer STS as the IAM users they stand for; with none
+	// left, the stand-in goes.
+	if len(keys) == 0 {
+		if err := deleteSTS(ctx, w, c, in.Namespace); err != nil {
+			return err
+		}
+	} else if err := applySTS(ctx, w, c, in, instanceSTSPrincipals(f, keys)); err != nil {
 		return err
 	}
 	if err := elasticache(ctx, w, c, in, f); err != nil {
@@ -194,6 +203,10 @@ func waitServices(ctx context.Context, c *kube.Client, in Instance, f *config.Fi
 		if err := c.WaitStatefulSet(ctx, in.Namespace, m.Name(), timeout); err != nil {
 			return err
 		}
+	}
+	// A kind-aws cluster's STS stand-in is Pod Identity's, waited for there.
+	if in.Namespace != Namespace && len(f.IAMInstances()) > 0 && len(f.PodIdentity) > 0 {
+		return c.WaitDeployment(ctx, in.Namespace, stsName, timeout)
 	}
 	return nil
 }

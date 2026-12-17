@@ -31,8 +31,11 @@ const (
 // Config is what the webhook and the agent share: the associations with
 // their credentials, and the S3 endpoint. It is mounted from a Secret.
 type Config struct {
-	Region       string        `json:"region"`
-	S3Endpoint   string        `json:"s3Endpoint,omitempty"`
+	Region     string `json:"region"`
+	S3Endpoint string `json:"s3Endpoint,omitempty"`
+	// STSEndpoint is the STS stand-in's URL, which the webhook gives pods as
+	// AWS_ENDPOINT_URL_STS.
+	STSEndpoint  string        `json:"stsEndpoint,omitempty"`
 	Admin        *Keys         `json:"admin,omitempty"`
 	Buckets      []string      `json:"buckets,omitempty"`
 	Associations []Association `json:"associations"`

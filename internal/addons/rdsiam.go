@@ -27,7 +27,7 @@ import (
 // LocalIAMImage is localiam (github.com/blairham/localiam), which verifies
 // the RDS IAM auth tokens the AWS SDKs sign, in front of an instance with
 // iamDatabaseAuthenticationEnabled. Pinned like every other image.
-const LocalIAMImage = "ghcr.io/blairham/localiam:0.0.5"
+const LocalIAMImage = "ghcr.io/blairham/localiam:0.0.6"
 
 // IAMKeysSecret holds a services instance's static IAM keys, one pair per
 // podIdentity association: on a cluster without Pod Identity they are what a
@@ -39,6 +39,7 @@ const (
 	// proxy takes the instance's port: the proxy is then the only way in.
 	mysqlBackendPort = 3307
 	localiamAPI      = "127.0.0.1:8080"
+	localiamServer   = "server"
 	localiamDir      = "/etc/localiam"
 	localiamVolume   = "localiam"
 	principalsFile   = "principals.json"
@@ -102,6 +103,8 @@ type localiamPrincipal struct {
 	SecretKey   string `json:"secretKey"`
 	Service     string `json:"service"`
 	ARN         string `json:"arn"`
+	// SessionName is the role session the STS stand-in answers with.
+	SessionName string `json:"sessionName,omitempty"`
 }
 
 // serviceName is an association's service in localiam's policy: its spec's
@@ -218,7 +221,7 @@ func localiamContainers(in Instance, f *config.File, r config.RDS, hash string) 
 			Name:  "localiam-server",
 			Image: in.image(LocalIAMImage),
 			Args: []string{
-				"server", "-listen=" + localiamAPI, "-region=" + f.Region, "-token=" + hash,
+				localiamServer, "-listen=" + localiamAPI, "-region=" + f.Region, "-token=" + hash,
 				"-principals=" + localiamDir + "/" + principalsFile, "-specs=" + localiamDir + "/specs",
 			},
 			VolumeMounts: mount,

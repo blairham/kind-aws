@@ -107,6 +107,10 @@ func podIdentity(
 	if err := c.Apply(ctx, w, objs...); err != nil {
 		return err
 	}
+	// The STS stand-in answers for the same keys the agent hands out.
+	if err := applySTS(ctx, w, c, DefaultInstance(), stsPrincipals(f, cfg)); err != nil {
+		return err
+	}
 	// The webhook configuration last, once its Service exists: with
 	// failurePolicy Ignore, pods created before it is ready get no identity.
 	if err := c.WaitDeployment(ctx, Namespace, webhookName, 3*time.Minute); err != nil {

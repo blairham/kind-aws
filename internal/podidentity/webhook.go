@@ -108,7 +108,7 @@ func podName(p *corev1.Pod) string {
 }
 
 // Inject adds EKS Pod Identity's environment and token volume to a pod, the
-// way EKS's webhook does, plus the S3 endpoint of the stand-in. It reports
+// way EKS's webhook does, plus the endpoints of the S3 and STS stand-ins. It reports
 // false when the pod already has them.
 func Inject(pod *corev1.Pod, cfg *Config) bool {
 	for _, v := range pod.Spec.Volumes {
@@ -134,6 +134,11 @@ func Inject(pod *corev1.Pod, cfg *Config) bool {
 	}
 	if cfg.S3Endpoint != "" {
 		env = append(env, corev1.EnvVar{Name: "AWS_ENDPOINT_URL_S3", Value: cfg.S3Endpoint})
+	}
+	// The STS stand-in: without it, aws sts get-caller-identity sends these
+	// keys to real STS. Every current SDK and the AWS CLI read it.
+	if cfg.STSEndpoint != "" {
+		env = append(env, corev1.EnvVar{Name: "AWS_ENDPOINT_URL_STS", Value: cfg.STSEndpoint})
 	}
 	mount := corev1.VolumeMount{Name: TokenVolume, MountPath: TokenDir, ReadOnly: true}
 	for _, cs := range [][]corev1.Container{pod.Spec.Containers, pod.Spec.InitContainers} {

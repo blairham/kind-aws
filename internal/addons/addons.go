@@ -136,6 +136,9 @@ func wait(ctx context.Context, w io.Writer, c *kube.Client, f *config.File) erro
 		if err := c.WaitDaemonSet(ctx, Namespace, agentName, timeout); err != nil {
 			return err
 		}
+		if err := c.WaitDeployment(ctx, Namespace, stsName, timeout); err != nil {
+			return err
+		}
 	}
 	return nil
 }
