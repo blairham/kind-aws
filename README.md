@@ -325,10 +325,10 @@ Arguments with nothing to stand in for locally (`instance_type`, storage and thr
 rest, monitoring and logging, tags) are not part of the config.
 
 **Reserved and refused:** `clientAuthentication.sasl.iam` (SASL `AWS_MSK_IAM` / OAUTHBEARER on 9098) arrives through
-localiam (#15), and only for a cluster that sets it; until then it is a config error that says so.
-`clientAuthentication.tls` (mutual TLS with AWS Private CA) is refused likewise.
+localiam (#35, #15), and only for a cluster that sets it; until then it is a config error that says so.
+`clientAuthentication.tls` (mutual TLS with AWS Private CA, #36) is refused likewise.
 
-Not emulated for MSK: IAM access control, mutual TLS, Kafka ACLs (the brokers run no authorizer), public access ports
+Not emulated for MSK (#35 to #38): IAM access control, mutual TLS, Kafka ACLs (the brokers run no authorizer), public access ports
 (9194, 9196, 9198) and IPv6 ports, MSK Serverless and Express brokers, ZooKeeper mode, `broker.rack` and
 fetch-from-closest-replica, tiered storage, resizing an installed cluster (install refuses a different broker count:
 delete the StatefulSet, its volumes and Services and install again), and the connection to a closed port: AWS's

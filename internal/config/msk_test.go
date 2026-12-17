@@ -104,7 +104,7 @@ func TestMSKValidation(t *testing.T) {
 		mskTwo + "    encryptionInfo: {encryptionInTransit: {inCluster: false}}\n" + scram:   "inCluster",
 		mskTwo + "    encryptionInfo: {encryptionInTransit: {clientBroker: SSL}}\n":          "must be TLS, TLS_PLAINTEXT or PLAINTEXT",
 		mskTwo + "    clientAuthentication: {unauthenticated: false}\n":                      "enables no method",
-		mskTwo + "    clientAuthentication: {sasl: {iam: true}}\n":                           "comes with localiam (#15)",
+		mskTwo + "    clientAuthentication: {sasl: {iam: true}}\n":                           "comes with localiam (#35, #15)",
 		mskTwo + "    clientAuthentication: {tls: {certificateAuthorityArns: [arn]}}\n":      "mutual TLS",
 		mskTwo + "    scramSecrets: [{username: app, password: x}]\n":                        "need clientAuthentication.sasl.scram",
 		mskTwo + scram + "    scramSecrets: [{username: 'a b', password: x}]\n":              `username "a b"`,

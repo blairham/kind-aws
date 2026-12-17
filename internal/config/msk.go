@@ -437,10 +437,10 @@ func (m MSK) validateAuth(bad func(string, ...any)) {
 		m.validateSasl(bad)
 	}
 	if a.Sasl != nil && a.Sasl.IAM {
-		bad("clientAuthentication.sasl.iam (port 9098) is not supported yet: it comes with localiam (#15)")
+		bad("clientAuthentication.sasl.iam (port 9098) is not supported yet: it comes with localiam (#35, #15)")
 	}
 	if a.TLS != nil {
-		bad("clientAuthentication.tls (mutual TLS with a private CA) is not supported yet")
+		bad("clientAuthentication.tls (mutual TLS with a private CA) is not supported yet (#36)")
 	}
 }
 
