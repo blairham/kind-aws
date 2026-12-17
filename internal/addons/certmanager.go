@@ -41,15 +41,15 @@ const (
 	CASecret = "kind-aws-ca"
 
 	selfSignedIssuer = "kind-aws-selfsigned"
+	specSecretName   = "secretName"
 	certManagerAPI   = "cert-manager.io/v1"
 )
 
-// certManager installs cert-manager and the kind-aws CA, for the ACM stand-in:
-// the ALB router asks it for the certificates its HTTPS listeners serve. It
-// comes with the ALB stand-in and only with it, as ACM certificates on EKS
-// only ever reach a load balancer.
+// certManager installs cert-manager and the kind-aws CA, for the ACM stand-in
+// (the ALB router asks it for the certificates its HTTPS listeners serve) and
+// for ElastiCache's transit encryption. It comes only with one of those.
 func certManager(ctx context.Context, w io.Writer, c *kube.Client, f *config.File) error {
-	if f.LoadBalancer.ALB == nil {
+	if !f.NeedsCA() {
 		return nil
 	}
 	objs, err := CertManagerObjects()
@@ -101,27 +101,36 @@ func CertManagerObjects() ([]runtime.Object, error) {
 // certificate, and the CA issuer signs with it. cert-manager keeps the CA's
 // Secret across installs, so a certificate trusted once stays trusted.
 func caObjects(f *config.File) []runtime.Object {
-	obj := func(kind, name, ns string, spec map[string]any) *unstructured.Unstructured {
-		meta := map[string]any{"name": name, "labels": map[string]any{"app.kubernetes.io/managed-by": "kind-aws"}}
-		if ns != "" {
-			meta["namespace"] = ns
-		}
-		return &unstructured.Unstructured{Object: map[string]any{
-			"apiVersion": certManagerAPI, "kind": kind, "metadata": meta, "spec": spec,
-		}}
-	}
+	obj := certManagerObject
 	return []runtime.Object{
 		obj("ClusterIssuer", selfSignedIssuer, "", map[string]any{"selfSigned": map[string]any{}}),
 		obj("Certificate", CASecret, CertManagerNamespace, map[string]any{
-			"isCA":       true,
-			"commonName": CAName(f),
-			"secretName": CASecret,
-			"duration":   "87600h", // ten years: trusted once, for as long as the cluster lives
-			"privateKey": map[string]any{"algorithm": "ECDSA", "size": int64(256)},
-			"issuerRef":  map[string]any{"name": selfSignedIssuer, "kind": "ClusterIssuer", "group": "cert-manager.io"},
+			"isCA":         true,
+			"commonName":   CAName(f),
+			specSecretName: CASecret,
+			"duration":     "87600h", // ten years: trusted once, for as long as the cluster lives
+			"privateKey":   map[string]any{"algorithm": "ECDSA", "size": int64(256)},
+			"issuerRef":    clusterIssuerRef(selfSignedIssuer),
 		}),
-		obj("ClusterIssuer", CAIssuer, "", map[string]any{"ca": map[string]any{"secretName": CASecret}}),
+		obj("ClusterIssuer", CAIssuer, "", map[string]any{"ca": map[string]any{specSecretName: CASecret}}),
 	}
+}
+
+// certManagerObject is a cert-manager object of kind's, in ns ("" for a
+// cluster-scoped one).
+func certManagerObject(kind, name, ns string, spec map[string]any) *unstructured.Unstructured {
+	meta := map[string]any{"name": name, "labels": map[string]any{"app.kubernetes.io/managed-by": "kind-aws"}}
+	if ns != "" {
+		meta["namespace"] = ns
+	}
+	return &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": certManagerAPI, "kind": kind, "metadata": meta, "spec": spec,
+	}}
+}
+
+// clusterIssuerRef is a Certificate's issuerRef for a ClusterIssuer.
+func clusterIssuerRef(name string) map[string]any {
+	return map[string]any{"name": name, "kind": "ClusterIssuer", "group": "cert-manager.io"}
 }
 
 // CAName is the kind-aws CA's common name for this cluster.

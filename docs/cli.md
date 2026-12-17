@@ -79,6 +79,10 @@ Usage: kind-aws install [options]
     nodeGroups gpus  nvidia.com/gpu advertised on the group's nodes
     rds              a MySQL per instance, and CoreDNS answering the real
                      endpoint name with it, so DB_HOST stays the same
+    elasticache      a Valkey or Redis OSS primary (and its read replicas)
+                     per replication group at its real endpoint names, with
+                     TLS from the cluster's CA and the AUTH token as AWS
+                     serves them
     s3               an S3 API (SeaweedFS) with the buckets, published on
                      this machine; 'kind-aws s3 env' prints how to reach it
     ecr              a registry every node pulls the ECR registries' images
@@ -338,8 +342,9 @@ Trust the cluster's CA on this machine (the ACM stand-in's certificates).
 Usage: kind-aws trust [options]
 
   The ACM stand-in issues the certificates of the ALB stand-in's HTTPS
-  listeners from a CA of the cluster's own. Until this machine trusts that
-  CA, clients reject them: curl -k, or curl --cacert <(kind-aws trust -print).
+  listeners, and of ElastiCache's transit encryption, from a CA of the
+  cluster's own. Until this machine trusts that CA, clients reject them:
+  curl -k, or curl --cacert <(kind-aws trust -print).
 
   trust adds the CA to this machine's trust store. On macOS that is the login
   keychain, and macOS asks for your password; elsewhere trust prints the

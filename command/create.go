@@ -117,6 +117,10 @@ Usage: kind-aws install [options]
     nodeGroups gpus  nvidia.com/gpu advertised on the group's nodes
     rds              a MySQL per instance, and CoreDNS answering the real
                      endpoint name with it, so DB_HOST stays the same
+    elasticache      a Valkey or Redis OSS primary (and its read replicas)
+                     per replication group at its real endpoint names, with
+                     TLS from the cluster's CA and the AUTH token as AWS
+                     serves them
     s3               an S3 API (SeaweedFS) with the buckets, published on
                      this machine; 'kind-aws s3 env' prints how to reach it
     ecr              a registry every node pulls the ECR registries' images
