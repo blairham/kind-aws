@@ -234,3 +234,49 @@ func TestCorefileRewritesOnlyDeclaredNames(t *testing.T) {
 		}
 	}
 }
+
+// vcluster's CoreDNS runs unprivileged: its root server block is .:1053, which
+// the Service maps 53 to. The section goes inside that block, and the first
+// one, never a block for another zone, and uninstall restores the Corefile.
+const vclusterCorefile = `cluster.local:1053 {
+    kubernetes cluster.local
+}
+.:1053 {
+    errors
+    health
+    kubernetes cluster.local in-addr.arpa ip6.arpa {
+        pods insecure
+        fallthrough in-addr.arpa ip6.arpa
+    }
+    forward . /etc/resolv.conf
+    cache 30
+}
+import /etc/coredns/custom/*.server`
+
+func TestCorefileRootBlockOnAnyPort(t *testing.T) {
+	in := Instance{Namespace: "chaos-1"}
+	lines := rewriteBlock(in, dataEndpoints(cacheFile()))
+	got, err := SetCorefileSection(vclusterCorefile, in.Namespace, lines)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := strings.Index(got, ".:1053 {")
+	if root < 0 || strings.Index(got, corefileBegin) < root ||
+		strings.Index(got, corefileBegin) > strings.Index(got, "    errors") {
+		t.Errorf("section not at the top of the .:1053 block:\n%s", got)
+	}
+	if back, err := SetCorefileSection(got, in.Namespace, nil); err != nil || back != vclusterCorefile {
+		t.Errorf("uninstall left %v:\n%s", err, back)
+	}
+	for line, want := range map[string]bool{
+		".:53 {": true, ".:1053 {": true, ". {": true, "  .:53{": true,
+		"cluster.local:53 {": false, ".:53": false, "# .:53 {": false,
+	} {
+		if rootServerBlock(line) != want {
+			t.Errorf("rootServerBlock(%q) = %v", line, !want)
+		}
+	}
+	if _, err := SetCorefileSection("cluster.local:53 {\n}\n", in.Namespace, lines); err == nil {
+		t.Error("a Corefile with no root block took a section")
+	}
+}
