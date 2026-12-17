@@ -56,16 +56,18 @@ func Install(ctx context.Context, w io.Writer, c *kube.Client, f *config.File, o
 	if err := gpus(ctx, w, c, f); err != nil {
 		return err
 	}
+	// The lease keeps a concurrent association change from interleaving.
+	return withLease(ctx, w, c, func(ctx context.Context) error { return installServices(ctx, w, c, f, o) })
+}
+
+// installServices is the part of Install that holds the associations lease:
+// everything that depends on the associations, and what is applied after it.
+func installServices(ctx context.Context, w io.Writer, c *kube.Client, f *config.File, o Options) error {
 	// The data services are the default instance: kind-aws's namespace and
 	// the cluster's CA.
 	in := DefaultInstance()
 	// Associations made with kind-aws pod-identity create stay, applied with
-	// the file's; the lease keeps a concurrent change from interleaving.
-	release, err := acquire(ctx, w, c)
-	if err != nil {
-		return err
-	}
-	defer release()
+	// the file's.
 	runtime, err := runtimeFor(ctx, c, f)
 	if err != nil {
 		return err

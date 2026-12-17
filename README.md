@@ -265,7 +265,8 @@ holds, which `create` and `delete` wait on.
 `-kubeconfig`, else KUBECONFIG's files). Only a cluster `kind-aws create` made has Pod Identity: a services instance
 is refused (its `podIdentity:` entries are static keys), and a cluster installed by an older kind-aws needs one
 `kind-aws install` first, which records the file the changes are applied from (the `kind-aws/kind-aws-config`
-Secret). Changes are serialized by a Lease, `kind-aws/pod-identity-associations`.
+Secret). Changes are serialized by a Lease, `kind-aws/pod-identity-associations`, which a change renews while it works: one
+that was killed blocks the next for at most 15 seconds.
 
 **Pods in a vcluster.** An association names the cluster's own namespace and service account, as on EKS. A pod a
 vcluster syncs runs on this cluster, so its association names its host-side service account; that exists only when

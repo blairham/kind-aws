@@ -27,7 +27,9 @@ type patchOp struct {
 // tokenExpiry is the projected token's lifetime, as EKS sets it.
 const tokenExpiry = int64(86400)
 
-// Webhook mutates pods whose service account has an association.
+// Webhook mutates pods whose service account has an association. Anything in
+// the cluster can call it, so it logs what a request says quoted (%q), which
+// keeps a line break in it from forging a log entry.
 type Webhook struct {
 	Log    *log.Logger
 	Config ConfigSource
@@ -49,7 +51,7 @@ func (h *Webhook) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	patch, err := h.mutate(r.Context(), review.Request)
 	switch {
 	case err != nil:
-		h.Log.Printf("pod in %s: %v (admitted unchanged)", review.Request.Namespace, err)
+		h.Log.Printf("pod in %q: %q (admitted unchanged)", review.Request.Namespace, err.Error())
 	case patch != nil:
 		pt := admissionv1.PatchTypeJSONPatch
 		resp.Patch, resp.PatchType = patch, &pt
@@ -86,7 +88,7 @@ func (h *Webhook) mutate(ctx context.Context, req *admissionv1.AdmissionRequest)
 	if !Inject(&pod, cfg) {
 		return nil, nil
 	}
-	h.Log.Printf("pod %s/%s (service account %s): role %s", ns, podName(&pod), sa, a.RoleARN)
+	h.Log.Printf("pod %q/%q (service account %q): role %s", ns, podName(&pod), sa, a.RoleARN)
 	return json.Marshal([]patchOp{
 		{Op: opAdd, Path: "/spec/volumes", Value: pod.Spec.Volumes},
 		{Op: opAdd, Path: "/spec/containers", Value: pod.Spec.Containers},
