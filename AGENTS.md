@@ -71,7 +71,9 @@ is always generated under `kind-aws`.
   (→ `Cluster.EnsureContext`), which merges `kind-<name>` into the user's kubeconfig (KUBECONFIG's, else
   `~/.kube/config`) with `exportContext`'s semantics: same-name entries replaced, everything else and the current
   context untouched (set only in a kubeconfig with no contexts at all), and no write or output when it is already
-  right. A new command that reaches the cluster calls it too. `-no-merge-context` (a general option) opts out;
+  right. A new command that reaches the cluster calls it too, before it builds a kube client: the same call refreshes
+  kind-aws's own kubeconfig (`Cluster.Kubeconfig()`, the one its clients use) the same way, so a moved API server
+  port is followed. `-no-merge-context` (a general option) opts out of the user's kubeconfig only;
   `delete` always removes the context.
 - **Keys survive re-installs**: `sharedConfig` reads the `pod-identity` Secret first, and is built once per install
   so the S3 identities and the agent agree (two independent builds on a first install was a real bug).
