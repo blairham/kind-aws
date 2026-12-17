@@ -130,8 +130,11 @@ func TestSessionsArePerPod(t *testing.T) {
 				t.Errorf("claim %s = %v, want %v", k, claims[k], v)
 			}
 		}
-		if pol, _ := claims["pol"].([]any); len(pol) != 1 || pol[0] != "kind-aws-a-00000000000000001" {
+		if pol, _ := claims["pol"].([]any); len(pol) != 1 || pol[0] != BasePolicy {
 			t.Errorf("pol = %v", claims["pol"])
+		}
+		if spol, _ := claims["spol"].(string); spol == "" {
+			t.Error("a session without a session policy is granted all of BasePolicy")
 		}
 		if c.Expiration != "2026-12-17T13:00:00Z" || c.AccountID != "111122223333" {
 			t.Errorf("expiration %s account %s", c.Expiration, c.AccountID)
@@ -185,7 +188,7 @@ func TestAgentIssuesEachPodItsOwnCredentials(t *testing.T) {
 		}}
 		return true, tr, nil
 	})
-	agent := &Agent{Log: log.New(io.Discard, "", 0), CS: cs, ConfigPath: path, Lifetime: time.Minute}
+	agent := &Agent{Log: log.New(io.Discard, "", 0), CS: cs, Config: FileConfig(path), Lifetime: time.Minute}
 	srv := httptest.NewServer(agent)
 	defer srv.Close()
 	names := map[string]string{}

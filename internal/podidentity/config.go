@@ -8,12 +8,16 @@
 package podidentity
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"math/big"
 	"os"
 	"path/filepath"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes"
 
 	"github.com/blairham/kind-aws/internal/config"
 )
@@ -29,7 +33,8 @@ const (
 )
 
 // Config is what the webhook and the agent share: the associations with
-// their credentials, and the S3 endpoint. It is mounted from a Secret.
+// their credentials, and the S3 endpoint. It is kept in a Secret, which both
+// read per request (SecretConfig).
 type Config struct {
 	Region string `json:"region"`
 	// ClusterName is the cluster's name, which every pod's role session
@@ -70,6 +75,9 @@ type Association struct {
 	// Runtime is set for an association made with kind-aws pod-identity
 	// create rather than declared in kind-aws.yml.
 	Runtime bool `json:"runtime,omitempty"`
+	// S3 is what the role may do in the S3 stand-in, which each session
+	// carries as its session policy (SessionPolicy).
+	S3 *config.S3Access `json:"s3,omitempty"`
 }
 
 // idAlphabet and idLength are EKS's association ids: a- and 17 lowercase
@@ -114,16 +122,45 @@ func (c *Config) Find(namespace, serviceAccount string) (*Association, bool) {
 	return nil, false
 }
 
-// LoadConfig reads the mounted config. It is read per request, so an
-// install's changes apply without a restart once the kubelet syncs the mount.
-func LoadConfig(path string) (*Config, error) {
-	b, err := os.ReadFile(filepath.Clean(path))
-	if err != nil {
-		return nil, err
+// ConfigKey is the config's key in its Secret.
+const ConfigKey = "config.json"
+
+// ConfigSource returns the config as it is now.
+type ConfigSource func(context.Context) (*Config, error)
+
+// SecretConfig reads the config from its Secret through the API server on
+// every call. The webhook and the agent call it per request, so an
+// association change is theirs the moment the Secret is written: no restart,
+// no kubelet volume sync to wait for, and so nothing for a change to wait on
+// before a pod created after it is matched (kind-aws#61, #64).
+func SecretConfig(cs kubernetes.Interface, namespace, name string) ConfigSource {
+	return func(ctx context.Context) (*Config, error) {
+		s, err := cs.CoreV1().Secrets(namespace).Get(ctx, name, metav1.GetOptions{})
+		if err != nil {
+			return nil, err
+		}
+		return parseConfig(namespace+"/"+name, s.Data[ConfigKey])
+	}
+}
+
+// FileConfig reads the config from a file on every call.
+func FileConfig(path string) ConfigSource {
+	return func(context.Context) (*Config, error) {
+		b, err := os.ReadFile(filepath.Clean(path))
+		if err != nil {
+			return nil, err
+		}
+		return parseConfig(path, b)
+	}
+}
+
+func parseConfig(from string, b []byte) (*Config, error) {
+	if len(b) == 0 {
+		return nil, fmt.Errorf("%s: no %s", from, ConfigKey)
 	}
 	var c Config
 	if err := json.Unmarshal(b, &c); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return nil, fmt.Errorf("%s: %w", from, err)
 	}
 	return &c, nil
 }

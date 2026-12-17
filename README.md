@@ -249,7 +249,11 @@ They take the same grants as a `podIdentity:` entry (`-s3-read`, `-s3-write`, `-
 same way: the webhook, the agent, the S3 identities, the STS stand-in and RDS IAM's localiam see both kinds, and `install` keeps the
 runtime ones (it refuses a file that now declares one of them; delete it first). Each has an id, `a-` and 17
 characters as EKS's, kept for as long as it exists. A service account has one association, as on EKS. `create`
-returns once every add-on that reads associations has rolled to the change, so a pod created after it is matched.
+returns once every add-on that reads associations holds the change, so a pod created after it is matched and its
+credentials are accepted everywhere. **A change restarts nothing**: the webhook and the agent read the associations
+from the `pod-identity` Secret per request, SeaweedFS holds no association (each session carries its grants), and
+localiam (the STS stand-in, and RDS IAM beside each instance) re-reads its Secret-mounted files and reports what it
+holds, which `create` and `delete` wait on.
 `-cluster` reaches the cluster through kind-aws's own kubeconfig; `-context` names a kube context instead (in
 `-kubeconfig`, else KUBECONFIG's files). Only a cluster `kind-aws create` made has Pod Identity: a services instance
 is refused (its `podIdentity:` entries are static keys), and a cluster installed by an older kind-aws needs one
@@ -307,9 +311,12 @@ session](https://github.com/seaweedfs/seaweedfs/tree/master/weed/iam/sts) (an HS
 session key, from whose session id the key and secret are derived), so every verifier given that key checks a
 credential on its own from its first request, with no race against the agent and nothing lost when it restarts.
 The key is made on the first install and kept in the `pod-identity` Secret. The S3 stand-in verifies sessions with
-SeaweedFS's own STS (`-s3.iam.config`, with one policy per association for its bucket grants, default deny); the
-STS stand-in and RDS IAM's localiam with `-session-key-file`, binding each session to its association, so deleting
-the association refuses its sessions at once. The associations' older long-lived keys stay accepted, so pods that
+SeaweedFS's own STS (`-s3.iam.config`): every session names one base policy and carries its association's bucket
+grants as its session policy, which SeaweedFS also requires to allow, as STS does with a session policy passed to
+`AssumeRole` (no grants is an explicit deny). So SeaweedFS is configured with no association, and a session keeps its
+S3 grants until it expires even once its association is deleted, as credentials EKS issued do. The STS stand-in and
+RDS IAM's localiam verify with `-session-key-file`, binding each session to its association, so deleting the
+association refuses its sessions there at once. The associations' older long-lived keys stay accepted, so pods that
 held them across an upgrade keep working until they refresh; the agent no longer hands them out.
 
 ### The STS stand-in
@@ -331,8 +338,8 @@ $ kubectl -n app exec pod/api-7d9f-x2x8l -- aws sts get-caller-identity
 
 - **It answers for every pod's own credentials** (see [Per-pod credentials](#per-pod-credentials)), every
   association's, declared and runtime, with the pod's role session: `eks-<cluster>-<pod>-<uuid>`, as EKS names it,
-  the cluster and pod part cut to keep STS's 64 characters. `pod-identity create` and `delete` return once it has
-  rolled, so a deleted association's credentials get `InvalidClientTokenId` from then on, before they expire. An
+  the cluster and pod part cut to keep STS's 64 characters. `pod-identity create` and `delete` return once it holds
+  the change, so a deleted association's credentials get `InvalidClientTokenId` from then on, before they expire. An
   expired credential gets `ExpiredToken`, a wrong secret `SignatureDoesNotMatch`, and every action but
   `GetCallerIdentity` (`AssumeRole` included) `InvalidAction`. The `AROA...` id is derived from the role ARN, so it
   is stable.
@@ -368,7 +375,8 @@ holds the instance's port, and mysqld listens on loopback inside the pod behind 
 - **One credential source:** the Pod Identity agent stays the only issuer. The instance's localiam server (beside
   the proxy, on loopback) holds the cluster's session key and every association's service, so it verifies each
   pod's own credentials ([Per-pod credentials](#per-pod-credentials)) and applies the association's grant. Changing
-  the associations rolls the instance's pod.
+  the associations restarts nothing: localiam re-reads its files (`-reload-interval`), and `pod-identity create`
+  and `delete` return once it reports holding them.
 - **What differs from RDS:** the proxy logs in to MySQL as the master user, so an IAM session has the master user's
   privileges, and `CREATE USER ... IDENTIFIED WITH AWSAuthenticationPlugin AS 'RDS'` is not needed (and fails: the
   stand-in has no such plugin). Postgres is not a stand-in engine yet.

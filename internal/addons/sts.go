@@ -5,8 +5,6 @@ package addons
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -45,7 +43,6 @@ const (
 	// stsServicePort is the Service's port: 80, so the endpoint is a bare
 	// http:// URL.
 	stsServicePort = 80
-	stsHashKey     = "kind-aws/sts"
 )
 
 // STSEndpoint is the STS stand-in's in-cluster URL in an instance's
@@ -152,9 +149,11 @@ func deleteSTS(ctx context.Context, w io.Writer, c *kube.Client, ns string) erro
 }
 
 // stsObjects are the stand-in: its principals in a Secret, a localiam server
-// serving STS (its verification API on loopback, which nothing uses), and the
-// Service the endpoint names. The Deployment rolls when the principals
-// change, so an association created or deleted is answered once it is ready.
+// serving STS (its verification API on loopback, which nothing registers
+// through), and the Service the endpoint names. localiam reloads the Secret's
+// files when the kubelet updates them, so an association created or deleted
+// changes the Secret and nothing else: the pod keeps running, and
+// waitLocalIAM tells when it holds the change.
 func stsObjects(in Instance, principals []localiamPrincipal, sessionKey string) ([]runtimeObject, error) {
 	sort.Slice(principals, func(i, j int) bool { return principals[i].AccessKeyID < principals[j].AccessKeyID })
 	b, err := json.Marshal(principals)
@@ -165,8 +164,6 @@ func stsObjects(in Instance, principals []localiamPrincipal, sessionKey string) 
 	if sessionKey != "" {
 		data[sessionKeyFile] = []byte(sessionKey)
 	}
-	sum := sha256.Sum256(append(b, sessionKey...))
-	hash := hex.EncodeToString(sum[:])
 	lbl := labels(componentSTS)
 	sel := map[string]string{appLabel: stsName}
 	for k, v := range sel {
@@ -179,15 +176,15 @@ func stsObjects(in Instance, principals []localiamPrincipal, sessionKey string) 
 			Replicas: &one,
 			Selector: &metav1.LabelSelector{MatchLabels: sel},
 			Template: corev1.PodTemplateSpec{
-				ObjectMeta: metav1.ObjectMeta{Labels: lbl, Annotations: map[string]string{stsHashKey: hash[:16]}},
+				ObjectMeta: metav1.ObjectMeta{Labels: lbl},
 				Spec: corev1.PodSpec{
 					Containers: []corev1.Container{{
 						Name:  "localiam",
 						Image: in.image(LocalIAMImage),
 						Args: append([]string{
 							localiamServer, "-listen=" + localiamAPI, fmt.Sprintf("-sts-listen=:%d", stsPort),
-							// Guards only the loopback API, which nothing registers through.
-							"-token=" + hash, "-principals=" + localiamDir + "/" + principalsFile,
+							"-token=" + localiamToken(in, stsName, sessionKey),
+							"-principals=" + localiamDir + "/" + principalsFile, localiamReload,
 						}, sessionArgs(sessionKey != "")...),
 						Ports: []corev1.ContainerPort{{Name: stsName, ContainerPort: stsPort}},
 						ReadinessProbe: &corev1.Probe{

@@ -27,9 +27,9 @@ const podNameExtra = "authentication.kubernetes.io/pod-name"
 
 // Agent answers the EKS Pod Identity credentials API.
 type Agent struct {
-	Log        *log.Logger
-	CS         kubernetes.Interface
-	ConfigPath string
+	Log    *log.Logger
+	CS     kubernetes.Interface
+	Config ConfigSource
 	// Lifetime is how long issued credentials last: DefaultCredentialLifetime
 	// when zero.
 	Lifetime time.Duration
@@ -62,7 +62,7 @@ func (a *Agent) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "AccessDeniedException", err.Error())
 		return
 	}
-	cfg, err := LoadConfig(a.ConfigPath)
+	cfg, err := a.Config(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "InternalServerException", err.Error())
 		return

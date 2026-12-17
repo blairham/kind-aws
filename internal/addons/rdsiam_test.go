@@ -54,19 +54,22 @@ func TestIAMInstanceIsFrontedByLocalIAM(t *testing.T) {
 		t.Fatal(err)
 	}
 	var sts *appsv1.StatefulSet
-	var secret *corev1.Secret
+	var secret, specs *corev1.Secret
 	for _, o := range objs {
 		switch v := o.(type) {
 		case *appsv1.StatefulSet:
 			sts = v
 		case *corev1.Secret:
-			if v.Name == r.ServiceName()+"-localiam" {
+			switch v.Name {
+			case r.ServiceName() + "-localiam":
 				secret = v
+			case r.ServiceName() + "-localiam-specs":
+				specs = v
 			}
 		}
 	}
-	if sts == nil || secret == nil {
-		t.Fatal("missing the StatefulSet or the localiam Secret")
+	if sts == nil || secret == nil || specs == nil {
+		t.Fatal("missing the StatefulSet or the localiam Secrets")
 	}
 	cs := map[string]corev1.Container{}
 	for _, c := range sts.Spec.Template.Spec.Containers {
@@ -100,12 +103,12 @@ func TestIAMInstanceIsFrontedByLocalIAM(t *testing.T) {
 	if len(ps) != 2 || ps[0].AccessKeyID != "ASIAKINDAWSAPI" || ps[0].Service != "app.api" {
 		t.Errorf("principals %+v", ps)
 	}
-	if got := string(secret.Data[specPrefix+"app.api.yaml"]); !strings.Contains(got, `"dbUser":"app_user"`) {
+	if got := string(specs.Data["app.api.yaml"]); !strings.Contains(got, `"dbUser":"app_user"`) {
 		t.Errorf("api spec %s does not grant app_user", got)
 	}
 	// Present but empty: localiam reads an absent permissions block as its
 	// shared role, which grants everything.
-	if got := string(secret.Data[specPrefix+"app.s3-only.yaml"]); !strings.Contains(got, `"permissions":{`) ||
+	if got := string(specs.Data["app.s3-only.yaml"]); !strings.Contains(got, `"permissions":{`) ||
 		strings.Contains(got, "rds") {
 		t.Errorf("s3-only spec %s", got)
 	}

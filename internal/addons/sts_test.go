@@ -117,9 +117,12 @@ func TestSTSObjectsServeThePrincipals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d2, _ := stsDeployment(t, objs2)
-	if d.Spec.Template.Annotations[stsHashKey] == d2.Spec.Template.Annotations[stsHashKey] {
-		t.Error("changed principals do not roll the stand-in")
+	d2, s2 := stsDeployment(t, objs2)
+	if string(s.Data[principalsFile]) == string(s2.Data[principalsFile]) {
+		t.Fatal("the changed principals are not in the Secret")
+	}
+	if !equalJSON(t, d.Spec.Template, d2.Spec.Template) {
+		t.Error("changed principals change the pod template: the stand-in would restart; localiam reloads them")
 	}
 }
 

@@ -4,6 +4,7 @@
 package podidentity
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"log"
@@ -28,8 +29,8 @@ const tokenExpiry = int64(86400)
 
 // Webhook mutates pods whose service account has an association.
 type Webhook struct {
-	Log        *log.Logger
-	ConfigPath string
+	Log    *log.Logger
+	Config ConfigSource
 }
 
 // ServeHTTP handles an AdmissionReview.
@@ -45,7 +46,7 @@ func (h *Webhook) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	resp := &admissionv1.AdmissionResponse{UID: review.Request.UID, Allowed: true}
-	patch, err := h.mutate(review.Request)
+	patch, err := h.mutate(r.Context(), review.Request)
 	switch {
 	case err != nil:
 		h.Log.Printf("pod in %s: %v (admitted unchanged)", review.Request.Namespace, err)
@@ -61,12 +62,12 @@ func (h *Webhook) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (h *Webhook) mutate(req *admissionv1.AdmissionRequest) ([]byte, error) {
+func (h *Webhook) mutate(ctx context.Context, req *admissionv1.AdmissionRequest) ([]byte, error) {
 	var pod corev1.Pod
 	if err := json.Unmarshal(req.Object.Raw, &pod); err != nil {
 		return nil, err
 	}
-	cfg, err := LoadConfig(h.ConfigPath)
+	cfg, err := h.Config(ctx)
 	if err != nil {
 		return nil, err
 	}

@@ -27,7 +27,7 @@ import (
 // LocalIAMImage is localiam (github.com/blairham/localiam), which verifies
 // the RDS IAM auth tokens the AWS SDKs sign, in front of an instance with
 // iamDatabaseAuthenticationEnabled. Pinned like every other image.
-const LocalIAMImage = "ghcr.io/blairham/localiam:0.0.7"
+const LocalIAMImage = "ghcr.io/blairham/localiam:0.0.8"
 
 // IAMKeysSecret holds a services instance's static IAM keys, one pair per
 // podIdentity association: on a cluster without Pod Identity they are what a
@@ -43,12 +43,29 @@ const (
 	localiamDir      = "/etc/localiam"
 	localiamVolume   = "localiam"
 	principalsFile   = "principals.json"
-	specPrefix       = "spec."
 	// sessionKeyFile holds the cluster's session key, with which localiam
 	// verifies the agent's per-pod credentials (podidentity/session.go).
-	sessionKeyFile  = "session.key"
-	localiamHashKey = "kind-aws/localiam"
+	sessionKeyFile = "session.key"
+	// localiamSpecsDir holds the specs, from a Secret of their own: a Secret
+	// volume maps keys to files only flat, or through an items list naming
+	// every key, which would change the pod template with every association.
+	localiamSpecsDir    = "/etc/localiam-specs"
+	localiamSpecsVolume = "localiam-specs"
+	// localiamReload is how often localiam re-reads its files: an association
+	// change reaches it through the kubelet's update of the Secret volumes,
+	// with no restart (kind-aws#61).
+	localiamReload = "-reload-interval=1s"
 )
+
+// localiamToken is a localiam server's registration token. It guards only the
+// loopback API, which nothing registers through (the principals are
+// preloaded), and it is stable, so an association change, which changes the
+// principals, leaves the pod template alone. With a session key it is derived
+// from it, so it is not guessable from the manifest.
+func localiamToken(in Instance, name, sessionKey string) string {
+	sum := sha256.Sum256([]byte("kind-aws localiam token\x00" + in.Namespace + "/" + name + "\x00" + sessionKey))
+	return hex.EncodeToString(sum[:])
+}
 
 // iamKeys are the credentials each association signs with, by
 // Association.Key(). On a kind-aws cluster they are the ones its Pod
@@ -114,13 +131,16 @@ type localiamPrincipal struct {
 // file name.
 func serviceName(a config.Association) string { return a.Namespace + "." + a.ServiceAccount }
 
-// localiamData is the instance's localiam config: every association's keys,
-// and a spec per association granting rds-db:connect as its rds: section
-// does for this instance. An association that grants nothing here still
-// authenticates and is refused, as a role without the permission is on AWS.
-func localiamData(f *config.File, r config.RDS, keys iamKeys, sessionKey string) (map[string][]byte, error) {
+// localiamData is the instance's localiam config: every association's keys
+// (data), and a spec per association granting rds-db:connect as its rds:
+// section does for this instance (specs, keyed by file name). An association
+// that grants nothing here still authenticates and is refused, as a role
+// without the permission is on AWS.
+func localiamData(
+	f *config.File, r config.RDS, keys iamKeys, sessionKey string,
+) (data, specs map[string][]byte, err error) {
 	principals := []localiamPrincipal{}
-	data := map[string][]byte{}
+	data, specs = map[string][]byte{}, map[string][]byte{}
 	for _, a := range f.PodIdentity {
 		k, ok := keys[a.Key()]
 		if !ok {
@@ -135,22 +155,22 @@ func localiamData(f *config.File, r config.RDS, keys iamKeys, sessionKey string)
 		if user, ok := f.RDSConnectUser(a, r); ok {
 			perms = map[string]any{"rds": map[string]string{"dbUser": user}}
 		}
-		spec, err := json.Marshal(map[string]any{"podIdentity": map[string]any{"permissions": perms}})
-		if err != nil {
-			return nil, err
+		spec, merr := json.Marshal(map[string]any{"podIdentity": map[string]any{"permissions": perms}})
+		if merr != nil {
+			return nil, nil, merr
 		}
-		data[specPrefix+serviceName(a)+".yaml"] = spec
+		specs[serviceName(a)+".yaml"] = spec
 	}
 	sort.Slice(principals, func(i, j int) bool { return principals[i].Service < principals[j].Service })
 	b, err := json.Marshal(principals)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	data[principalsFile] = b
 	if sessionKey != "" {
 		data[sessionKeyFile] = []byte(sessionKey)
 	}
-	return data, nil
+	return data, specs, nil
 }
 
 // withLocalIAM puts localiam in front of an instance with IAM database
@@ -166,31 +186,22 @@ func withLocalIAM(
 	sessionKey string,
 	objs []runtimeObject,
 ) ([]runtimeObject, error) {
-	data, err := localiamData(f, r, keys, sessionKey)
+	data, specs, err := localiamData(f, r, keys, sessionKey)
 	if err != nil {
 		return nil, err
 	}
 	n := r.ServiceName() + "-localiam"
 	lbl := labels(componentRDS)
 	lbl[rdsInstance] = r.Identifier()
-	// The server's registration token guards only its loopback API, which
-	// nothing registers through (the keys are preloaded). Derived from the
-	// config so an unchanged install does not roll the pod.
-	sum := sha256.Sum256(fmt.Appendf(nil, "%v", data))
-	hash := hex.EncodeToString(sum[:])
 	secret := &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{Name: n, Namespace: in.Namespace, Labels: lbl},
 		Data:       data,
 	}
-	items := make([]corev1.KeyToPath, 0, len(data))
-	for k := range data {
-		p := k
-		if len(k) > len(specPrefix) && k[:len(specPrefix)] == specPrefix {
-			p = "specs/" + k[len(specPrefix):]
-		}
-		items = append(items, corev1.KeyToPath{Key: k, Path: p})
+	specSecret := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: n + "-specs", Namespace: in.Namespace, Labels: lbl},
+		Data:       specs,
 	}
-	sort.Slice(items, func(i, j int) bool { return items[i].Key < items[j].Key })
+	token := localiamToken(in, n, sessionKey)
 
 	for _, o := range objs {
 		sts, ok := o.(*appsv1.StatefulSet)
@@ -198,25 +209,26 @@ func withLocalIAM(
 			continue
 		}
 		pod := &sts.Spec.Template
-		if pod.Annotations == nil {
-			pod.Annotations = map[string]string{}
-		}
-		pod.Annotations[localiamHashKey] = hash[:16]
 		my := &pod.Spec.Containers[0]
 		my.Args = append(my.Args, fmt.Sprintf("--port=%d", mysqlBackendPort), "--bind-address=127.0.0.1")
 		my.Ports = nil
 		my.ReadinessProbe.Exec.Command = []string{"sh", "-c", fmt.Sprintf(
 			`MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -h127.0.0.1 -P%d -e 'SELECT 1'`, mysqlBackendPort,
 		)}
-		pod.Spec.Containers = append(pod.Spec.Containers, localiamContainers(in, f, r, hash, sessionKey != "")...)
-		pod.Spec.Volumes = append(pod.Spec.Volumes, corev1.Volume{
-			Name: localiamVolume,
-			VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{
-				SecretName: n, Items: items,
-			}},
-		})
+		pod.Spec.Containers = append(pod.Spec.Containers, localiamContainers(in, f, r, token, sessionKey != "")...)
+		pod.Spec.Volumes = append(pod.Spec.Volumes,
+			corev1.Volume{
+				Name:         localiamVolume,
+				VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{SecretName: n}},
+			},
+			corev1.Volume{
+				Name:         localiamSpecsVolume,
+				VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{SecretName: specSecret.Name}},
+			},
+		)
 	}
-	return append(objs, secret), nil
+	// The Secrets first: a new pod mounts them.
+	return append([]runtimeObject{secret, specSecret}, objs...), nil
 }
 
 // sessionArgs are localiam server's options for verifying the agent's
@@ -232,15 +244,18 @@ func sessionArgs(sessions bool) []string {
 
 // localiamContainers are the localiam server, on loopback with the keys and
 // specs, and the proxy in front of mysqld that verifies through it.
-func localiamContainers(in Instance, f *config.File, r config.RDS, hash string, sessions bool) []corev1.Container {
-	mount := []corev1.VolumeMount{{Name: localiamVolume, MountPath: localiamDir, ReadOnly: true}}
+func localiamContainers(in Instance, f *config.File, r config.RDS, token string, sessions bool) []corev1.Container {
+	mount := []corev1.VolumeMount{
+		{Name: localiamVolume, MountPath: localiamDir, ReadOnly: true},
+		{Name: localiamSpecsVolume, MountPath: localiamSpecsDir, ReadOnly: true},
+	}
 	return []corev1.Container{
 		{
 			Name:  "localiam-server",
 			Image: in.image(LocalIAMImage),
 			Args: append([]string{
-				localiamServer, "-listen=" + localiamAPI, "-region=" + f.Region, "-token=" + hash,
-				"-principals=" + localiamDir + "/" + principalsFile, "-specs=" + localiamDir + "/specs",
+				localiamServer, "-listen=" + localiamAPI, "-region=" + f.Region, "-token=" + token,
+				"-principals=" + localiamDir + "/" + principalsFile, "-specs=" + localiamSpecsDir, localiamReload,
 			}, sessionArgs(sessions)...),
 			VolumeMounts: mount,
 		},

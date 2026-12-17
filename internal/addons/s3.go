@@ -80,6 +80,7 @@ func sharedConfig(
 	for _, a := range f.PodIdentity {
 		as := podidentity.Association{
 			Namespace: a.Namespace, ServiceAccount: a.ServiceAccount, RoleARN: a.RoleARN, Runtime: isRuntime[a.Key()],
+			S3: a.S3,
 		}
 		old, ok := prev.Find(a.Namespace, a.ServiceAccount)
 		if ok && old.AccessKeyID != "" {
@@ -124,33 +125,17 @@ type seaweedIdentity struct {
 	Actions     []string            `json:"actions"`
 }
 
-// s3Identities is SeaweedFS's identity config: the admin, and one identity
-// per association allowed exactly the buckets its s3: section names.
-func s3Identities(f *config.File, cfg *podidentity.Config) ([]byte, error) {
+// s3Identities is SeaweedFS's identity config: the admin only. Pods reach
+// S3 with their sessions (s3IAMConfig), so no association is an identity
+// here, and creating or deleting one leaves this config, and SeaweedFS,
+// untouched (kind-aws#61). Associations once had static identities here;
+// nothing hands a pod those keys since the agent issues sessions.
+func s3Identities(cfg *podidentity.Config) ([]byte, error) {
 	ids := []seaweedIdentity{{
 		Name:        "kind-aws-admin",
 		Credentials: []map[string]string{{"accessKey": cfg.Admin.AccessKeyID, "secretKey": cfg.Admin.SecretAccessKey}},
 		Actions:     []string{"Admin", "Read", "Write", "List", "Tagging"},
 	}}
-	for _, a := range f.PodIdentity {
-		if a.S3 == nil {
-			continue
-		}
-		as, _ := cfg.Find(a.Namespace, a.ServiceAccount)
-		var actions []string
-		for _, b := range a.S3.Read {
-			actions = append(actions, "Read:"+b, "List:"+b)
-		}
-		for _, b := range a.S3.Write {
-			actions = append(actions, "Write:"+b, "List:"+b, "Read:"+b)
-		}
-		slices.Sort(actions)
-		ids = append(ids, seaweedIdentity{
-			Name:        a.Namespace + "-" + a.ServiceAccount,
-			Credentials: []map[string]string{{"accessKey": as.AccessKeyID, "secretKey": as.SecretAccessKey}},
-			Actions:     slices.Compact(actions),
-		})
-	}
 	return json.MarshalIndent(map[string]any{"identities": ids}, "", "  ")
 }
 
@@ -169,59 +154,26 @@ type seaweedPolicy struct {
 
 // s3IAMConfig is SeaweedFS's advanced IAM config (-s3.iam.config): its STS
 // verifies the per-pod sessions the agent issues with the cluster's session
-// key, and each association's grants are a policy the sessions name (pol).
-// Default deny: a session whose association grants nothing here reads
-// nothing. The static identities (s3Identities) are untouched by it.
-func s3IAMConfig(f *config.File, cfg *podidentity.Config) ([]byte, error) {
-	policies := []seaweedPolicy{}
-	for _, a := range f.PodIdentity {
-		if a.S3 == nil {
-			continue
-		}
-		as, ok := cfg.Find(a.Namespace, a.ServiceAccount)
-		if !ok {
-			continue
-		}
-		var stmts []seaweedStatement
-		if read := slices.Concat(a.S3.Read, a.S3.Write); len(read) > 0 {
-			stmts = append(stmts, seaweedStatement{
-				Effect: "Allow", Action: []string{"s3:GetObject*", "s3:ListBucket*"}, Resource: bucketARNs(read, true),
-			})
-		}
-		if len(a.S3.Write) > 0 {
-			stmts = append(stmts, seaweedStatement{
-				Effect:   "Allow",
-				Action:   []string{"s3:PutObject*", "s3:DeleteObject*", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"},
-				Resource: bucketARNs(a.S3.Write, false),
-			})
-		}
-		policies = append(policies, seaweedPolicy{
-			Name:     podidentity.PolicyName(as.ID),
-			Document: map[string]any{"Version": "2012-10-17", "Statement": stmts},
-		})
-	}
+// key. Every session names podidentity.BasePolicy, which allows every S3
+// action, and carries its association's grants as its session policy, which
+// SeaweedFS requires to allow too; so the config holds no association and
+// never changes with one. Default deny: a session naming no policy reads
+// nothing.
+func s3IAMConfig(cfg *podidentity.Config) ([]byte, error) {
 	return json.MarshalIndent(map[string]any{
 		"sts": map[string]any{
 			"issuer": podidentity.SessionIssuer, "signingKey": cfg.SessionKey,
 			"tokenDuration": "1h", "maxSessionLength": "12h",
 		},
-		"policy":   map[string]any{"defaultEffect": "Deny"},
-		"policies": policies,
-		"roles":    []any{},
+		"policy": map[string]any{"defaultEffect": "Deny"},
+		"policies": []seaweedPolicy{{
+			Name: podidentity.BasePolicy,
+			Document: map[string]any{"Version": "2012-10-17", "Statement": []seaweedStatement{{
+				Effect: "Allow", Action: []string{"s3:*"}, Resource: []string{"arn:aws:s3:::*", "arn:aws:s3:::*/*"},
+			}}},
+		}},
+		"roles": []any{},
 	}, "", "  ")
-}
-
-// bucketARNs are the buckets' object ARNs, and the buckets' own when
-// withBuckets (listing is a bucket action).
-func bucketARNs(buckets []string, withBuckets bool) []string {
-	var out []string
-	for _, b := range slices.Compact(slices.Sorted(slices.Values(buckets))) {
-		if withBuckets {
-			out = append(out, "arn:aws:s3:::"+b)
-		}
-		out = append(out, "arn:aws:s3:::"+b+"/*")
-	}
-	return out
 }
 
 // s3 runs SeaweedFS's S3 API with the identities, published on this machine
@@ -230,13 +182,22 @@ func s3(ctx context.Context, w io.Writer, c *kube.Client, f *config.File, cfg *p
 	if f.S3 == nil {
 		return nil
 	}
-	ids, err := s3Identities(f, cfg)
+	objs, err := s3Objects(f, cfg)
 	if err != nil {
 		return err
 	}
-	iam, err := s3IAMConfig(f, cfg)
+	return c.Apply(ctx, w, objs...)
+}
+
+// s3Objects are SeaweedFS's objects.
+func s3Objects(f *config.File, cfg *podidentity.Config) ([]runtimeObject, error) {
+	ids, err := s3Identities(cfg)
 	if err != nil {
-		return err
+		return nil, err
+	}
+	iam, err := s3IAMConfig(cfg)
+	if err != nil {
+		return nil, err
 	}
 	sum := sha256.Sum256(slices.Concat(ids, iam))
 	lbl := labels(s3Name)
@@ -272,11 +233,12 @@ func s3(ctx context.Context, w io.Writer, c *kube.Client, f *config.File, cfg *p
 		},
 		s3Deployment(lbl, sel, hex.EncodeToString(sum[:8])),
 	}
-	return c.Apply(ctx, w, objs...)
+	return objs, nil
 }
 
 // s3Deployment runs SeaweedFS; identities (a hash of its identity config)
-// rolls it when the identities change.
+// rolls it when that changes, which an association change never does: only
+// a new admin key or session key.
 func s3Deployment(lbl, sel map[string]string, identities string) *appsv1.Deployment {
 	one := int32(1)
 	return &appsv1.Deployment{

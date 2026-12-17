@@ -64,9 +64,9 @@ func serve(ctx context.Context, srv *http.Server, ln net.Listener, certFile, key
 
 // WebhookOptions are the webhook's options.
 type WebhookOptions struct {
-	Config string `long:"config"  required:"true"`
-	TLSDir string `long:"tls-dir" required:"true"`
-	Listen string `long:"listen"                  default:":8443"`
+	ConfigSecret string `long:"config-secret" required:"true"`
+	TLSDir       string `long:"tls-dir"       required:"true"`
+	Listen       string `long:"listen"                        default:":8443"`
 }
 
 // WebhookCommand runs the pod identity webhook (in the cluster).
@@ -82,7 +82,7 @@ func (c *WebhookCommand) Synopsis() string {
 
 // Help implements cli.Command.
 func (c *WebhookCommand) Help() string {
-	return "Usage: kind-aws webhook -config=<path> -tls-dir=<dir> [-listen=:8443]"
+	return "Usage: kind-aws webhook -config-secret=<namespace>/<name> -tls-dir=<dir> [-listen=:8443]"
 }
 
 // Run implements cli.Command.
@@ -93,10 +93,14 @@ func (c *WebhookCommand) Run(args []string) int {
 	logger := log.New(c.Err, "webhook: ", log.LstdFlags)
 	ctx, cancel := signalContext()
 	defer cancel()
-	go ensureBuckets(ctx, logger, c.opts.Config)
+	source, err := secretConfig(c.opts.ConfigSecret)
+	if err != nil {
+		return c.result(err)
+	}
+	go ensureBuckets(ctx, logger, source)
 	mux := http.NewServeMux()
 	healthz(mux)
-	mux.Handle("/mutate", &podidentity.Webhook{Log: logger, ConfigPath: c.opts.Config})
+	mux.Handle("/mutate", &podidentity.Webhook{Log: logger, Config: source})
 	var lc net.ListenConfig
 	ln, err := lc.Listen(ctx, "tcp", c.opts.Listen)
 	if err != nil {
@@ -111,10 +115,28 @@ func (c *WebhookCommand) Run(args []string) int {
 	return c.result(serve(ctx, srv, ln, filepath.Join(c.opts.TLSDir, "tls.crt"), filepath.Join(c.opts.TLSDir, "tls.key")))
 }
 
+// secretConfig is the in-cluster client's view of the config Secret named
+// <namespace>/<name>.
+func secretConfig(ref string) (podidentity.ConfigSource, error) {
+	ns, name, ok := strings.Cut(ref, "/")
+	if !ok || ns == "" || name == "" {
+		return nil, fmt.Errorf("-config-secret=%s: want <namespace>/<name>", ref)
+	}
+	cfg, err := kube.Config("")
+	if err != nil {
+		return nil, err
+	}
+	kc, err := kube.New(cfg)
+	if err != nil {
+		return nil, err
+	}
+	return podidentity.SecretConfig(kc.CS, ns, name), nil
+}
+
 // ensureBuckets creates the S3 stand-in's buckets once it answers.
-func ensureBuckets(ctx context.Context, logger *log.Logger, path string) {
+func ensureBuckets(ctx context.Context, logger *log.Logger, source podidentity.ConfigSource) {
 	for {
-		cfg, err := podidentity.LoadConfig(path)
+		cfg, err := source(ctx)
 		if err == nil && (cfg.Admin == nil || len(cfg.Buckets) == 0) {
 			return
 		}
@@ -136,7 +158,7 @@ func ensureBuckets(ctx context.Context, logger *log.Logger, path string) {
 
 // AgentOptions are the agent's options.
 type AgentOptions struct {
-	Config string `long:"config" required:"true"`
+	ConfigSecret string `long:"config-secret" required:"true"`
 	// Lifetime is how long a pod's credentials last (EKS's 6h by default);
 	// shorter only to watch expiry and refresh happen.
 	Lifetime time.Duration `long:"credential-lifetime"`
@@ -153,7 +175,7 @@ func (c *AgentCommand) Synopsis() string { return "Run the pod identity agent (k
 
 // Help implements cli.Command.
 func (c *AgentCommand) Help() string {
-	return "Usage: kind-aws agent -config=<path> [-credential-lifetime=<duration>]"
+	return "Usage: kind-aws agent -config-secret=<namespace>/<name> [-credential-lifetime=<duration>]"
 }
 
 // Run implements cli.Command.
@@ -175,10 +197,14 @@ func (c *AgentCommand) Run(args []string) int {
 	if err != nil {
 		return c.result(err)
 	}
+	ns, name, ok := strings.Cut(c.opts.ConfigSecret, "/")
+	if !ok || ns == "" || name == "" {
+		return c.result(fmt.Errorf("-config-secret=%s: want <namespace>/<name>", c.opts.ConfigSecret))
+	}
 	mux := http.NewServeMux()
 	healthz(mux)
 	mux.Handle("/v1/credentials", &podidentity.Agent{
-		Log: logger, CS: kc.CS, ConfigPath: c.opts.Config, Lifetime: c.opts.Lifetime,
+		Log: logger, CS: kc.CS, Config: podidentity.SecretConfig(kc.CS, ns, name), Lifetime: c.opts.Lifetime,
 	})
 	addr := net.JoinHostPort(podidentity.AgentAddress, "80")
 	var lc net.ListenConfig
