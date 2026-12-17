@@ -69,9 +69,13 @@ afterwards if you trusted the old cluster's CA.
 
 ## Kubeconfig
 
-`create` and `install` add the context `kind-<name>` to your kubeconfig, so kubectl and k9s see it, and never change
-your current context (`-no-merge-context` skips this). kind-aws also keeps its own copy in
-`$XDG_STATE_HOME/kind-aws/<name>/kubeconfig` (or wherever `-kubeconfig` says).
+Every command that finds the cluster running and reachable (`create`, `install`, `status`, `load`, `push`, `s3`,
+`trust`, `kubeconfig`) makes sure your kubeconfig (`KUBECONFIG`'s, else `~/.kube/config`) has the context
+`kind-<name>`, so kubectl and k9s see it. A missing context is added back and a stale one (docker restarted and the API
+server moved to another port) is updated, with a line on stderr; when it is already right nothing is written or
+printed. Nothing else in your kubeconfig changes, and kind-aws never changes your current context. `delete` removes
+the context. `-no-merge-context` leaves your kubeconfig alone for that one command. kind-aws also keeps its own copy
+in `$XDG_STATE_HOME/kind-aws/<name>/kubeconfig` (or wherever `-kubeconfig` says).
 
 ## kind-aws.yml
 
