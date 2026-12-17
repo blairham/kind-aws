@@ -110,7 +110,7 @@ func TestMSKObjects(t *testing.T) {
 		svcs := map[string]*corev1.Service{}
 		var sts *appsv1.StatefulSet
 		var cert *unstructured.Unstructured
-		for _, obj := range mskObjects(m) {
+		for _, obj := range mskObjects(m, "7") {
 			switch o := obj.(type) {
 			case *corev1.Service:
 				svcs[o.Name] = o
@@ -133,6 +133,10 @@ func TestMSKObjects(t *testing.T) {
 		}
 		if !slices.Equal(ports, tc.ports) {
 			t.Errorf("b-2 ports %v, want %v", ports, tc.ports)
+		}
+		if a := sts.Spec.Template.Annotations; a["kind-aws/users-version"] != "7" ||
+			strings.Contains(a["kind-aws/config-sha256"]+a["kind-aws/users-version"], "app-secret") {
+			t.Errorf("a users change must roll the brokers without the passwords in the pod: %v", a)
 		}
 		if sts.Spec.PodManagementPolicy != appsv1.ParallelPodManagement {
 			t.Error("the brokers must start together to elect a controller")
@@ -161,7 +165,7 @@ func TestMSKEndpoints(t *testing.T) {
 	if len(eps) != 3 || eps[2] != (endpoint{Name: testBrokers[2], Service: "msk-orders-b-3"}) {
 		t.Errorf("endpoints %v", eps)
 	}
-	if got := mskUsers(testMSK()); got != "app app-secret\n" {
+	if got := mskSecret(testMSK()).StringData["users"]; got != "app app-secret\n" {
 		t.Errorf("users file %q", got)
 	}
 }

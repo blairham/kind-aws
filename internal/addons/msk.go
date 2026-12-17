@@ -70,18 +70,44 @@ func msk(ctx context.Context, w io.Writer, c *kube.Client, f *config.File) error
 				"cannot resize one: kubectl -n %s delete statefulset,pvc,service -l %s=%s, then install again",
 				m.ClusterName, *sts.Spec.Replicas, len(m.Brokers), Namespace, mskCluster, m.Name())
 		}
-		if err := c.Apply(ctx, w, mskObjects(m)...); err != nil {
+		if err := applyMSK(ctx, w, c, m); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
+// applyMSK applies the users Secret first: its resourceVersion, which
+// changes only when its content does, rolls the brokers (hashing the
+// passwords into an annotation would publish a fast hash of them).
+func applyMSK(ctx context.Context, w io.Writer, c *kube.Client, m config.MSK) error {
+	secret := mskSecret(m)
+	if err := c.Apply(ctx, w, secret); err != nil {
+		return err
+	}
+	got, err := c.CS.CoreV1().Secrets(Namespace).Get(ctx, secret.Name, metav1.GetOptions{})
+	if err != nil {
+		return err
+	}
+	return c.Apply(ctx, w, mskObjects(m, got.ResourceVersion)...)
+}
+
+// mskSecret is a cluster's SCRAM users file.
+func mskSecret(m config.MSK) *corev1.Secret {
+	lbl := labels("msk")
+	lbl[mskCluster] = m.Name()
+	return &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: m.Name(), Namespace: Namespace, Labels: lbl},
+		StringData: map[string]string{mskVolUsers: mskUsers(m)},
+	}
+}
+
 // mskObjects are a cluster's ConfigMap (the broker properties and
-// entrypoint), Secret (its SCRAM users), Certificate (with a TLS listener),
-// Services (a headless one for the brokers to find each other, and one per
-// broker for its AWS name) and StatefulSet (a pod per broker).
-func mskObjects(m config.MSK) []runtimeObject {
+// entrypoint), Certificate (with a TLS listener), Services (a headless one
+// for the brokers to find each other, and one per broker for its AWS name)
+// and StatefulSet (a pod per broker). usersVersion is the users Secret's
+// resourceVersion.
+func mskObjects(m config.MSK, usersVersion string) []runtimeObject {
 	n := m.Name()
 	lbl := labels("msk")
 	lbl[mskCluster] = n
@@ -97,10 +123,6 @@ func mskObjects(m config.MSK) []runtimeObject {
 				"broker.properties": mskProperties(m, false),
 				"start.sh":          mskStart,
 			},
-		},
-		&corev1.Secret{
-			ObjectMeta: metav1.ObjectMeta{Name: n, Namespace: Namespace, Labels: lbl},
-			StringData: map[string]string{mskVolUsers: mskUsers(m)},
 		},
 		&corev1.Service{
 			ObjectMeta: metav1.ObjectMeta{Name: n, Namespace: Namespace, Labels: lbl},
@@ -119,7 +141,7 @@ func mskObjects(m config.MSK) []runtimeObject {
 	for i := range m.Brokers {
 		objs = append(objs, mskBrokerService(m, i, lbl))
 	}
-	return append(objs, mskStatefulSet(m, lbl))
+	return append(objs, mskStatefulSet(m, lbl, usersVersion))
 }
 
 // mskListener is a client listener: its Kafka name and security protocol,
@@ -259,13 +281,13 @@ func mskUsers(m config.MSK) string {
 	return b.String()
 }
 
-func mskStatefulSet(m config.MSK, lbl map[string]string) *appsv1.StatefulSet {
+func mskStatefulSet(m config.MSK, lbl map[string]string, usersVersion string) *appsv1.StatefulSet {
 	n := m.Name()
 	sel := map[string]string{mskCluster: n}
 	replicas := int32(len(m.Brokers))
 	// The users and properties reach the brokers through files read once, at
-	// start, so a change rolls the pods only through this checksum.
-	sum := sha256.Sum256([]byte(mskUsers(m) + mskProperties(m, true) + mskProperties(m, false) + mskStart))
+	// start, so a change rolls the pods only through these annotations.
+	sum := sha256.Sum256([]byte(mskProperties(m, true) + mskProperties(m, false) + mskStart))
 	mode := int32(0o555)
 	c := corev1.Container{
 		Name:    "kafka",
@@ -325,8 +347,11 @@ func mskStatefulSet(m config.MSK, lbl map[string]string) *appsv1.StatefulSet {
 			Selector:            &metav1.LabelSelector{MatchLabels: sel},
 			Template: corev1.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{
-					Labels:      podLbl,
-					Annotations: map[string]string{"kind-aws/config-sha256": hex.EncodeToString(sum[:])},
+					Labels: podLbl,
+					Annotations: map[string]string{
+						"kind-aws/config-sha256": hex.EncodeToString(sum[:]),
+						"kind-aws/users-version": usersVersion,
+					},
 				},
 				Spec: corev1.PodSpec{Containers: []corev1.Container{c}, Volumes: vols},
 			},
