@@ -59,6 +59,9 @@ func Install(ctx context.Context, w io.Writer, c *kube.Client, f *config.File, o
 	if err := rds(ctx, w, c, f); err != nil {
 		return err
 	}
+	if err := corednsRewrite(ctx, w, c, dataEndpoints(f)); err != nil {
+		return err
+	}
 	// Built once: the S3 identities and the pod identity config must carry
 	// the same keys.
 	shared, err := sharedConfig(ctx, c, f)

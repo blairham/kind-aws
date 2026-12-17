@@ -7,7 +7,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"regexp"
 	"sort"
 	"strings"
 
@@ -16,12 +15,10 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/intstr"
 
 	"github.com/blairham/kind-aws/internal/config"
 	"github.com/blairham/kind-aws/internal/kube"
-	"github.com/blairham/kind-aws/internal/output"
 )
 
 type runtimeObject = runtime.Object
@@ -37,17 +34,14 @@ const (
 )
 
 // rds runs one MySQL per instance, with the master user RDS creates, and
-// makes the instance's real endpoint resolve to it in the cluster.
+// coredns.go makes the instance's real endpoint resolve to it in the cluster.
 func rds(ctx context.Context, w io.Writer, c *kube.Client, f *config.File) error {
-	if len(f.RDS) == 0 {
-		return corednsRewrite(ctx, w, c, nil)
-	}
 	for _, r := range f.RDS {
 		if err := c.Apply(ctx, w, rdsObjects(r)...); err != nil {
 			return err
 		}
 	}
-	return corednsRewrite(ctx, w, c, f.RDS)
+	return nil
 }
 
 func rdsObjects(r config.RDS) []runtimeObject {
@@ -170,85 +164,4 @@ func sqlString(s string) string {
 // tolerateAll lets kind-aws's own pods run on tainted node groups too.
 func tolerateAll() []corev1.Toleration {
 	return []corev1.Toleration{{Operator: corev1.TolerationOpExists}}
-}
-
-const (
-	corefileBegin = "    # kind-aws: begin (managed; edits here are replaced)"
-	corefileEnd   = "    # kind-aws: end"
-)
-
-// corednsRewrite makes each RDS endpoint resolve, inside the cluster, to its
-// stand-in Service, and answer under the endpoint's own name, so clients
-// connect to the hostname they were given.
-func corednsRewrite(ctx context.Context, w io.Writer, c *kube.Client, instances []config.RDS) error {
-	cms := c.CS.CoreV1().ConfigMaps("kube-system")
-	cm, err := cms.Get(ctx, "coredns", metav1.GetOptions{})
-	if err != nil {
-		return fmt.Errorf("reading the coredns ConfigMap: %w", err)
-	}
-	var block []string
-	for _, r := range instances {
-		block = append(block, rewriteRule(r.Endpoint, r.ServiceName()+"."+Namespace+".svc.cluster.local")...)
-	}
-	updated, err := SetCorefileBlock(cm.Data["Corefile"], block)
-	if err != nil {
-		return err
-	}
-	if updated == cm.Data["Corefile"] {
-		return nil
-	}
-	cm.Data["Corefile"] = updated
-	if _, err := cms.Update(ctx, cm, metav1.UpdateOptions{FieldManager: kube.FieldManager}); err != nil {
-		return err
-	}
-	output.Progress(w, "  coredns: %d RDS endpoint(s) rewritten", len(instances))
-	return restartCoreDNS(ctx, c)
-}
-
-func rewriteRule(from, to string) []string {
-	q := func(s string) string { return "^" + regexp.QuoteMeta(s+".") + "$" }
-	return []string{
-		"    rewrite stop {",
-		"        name regex " + q(from) + " " + to + ".",
-		"        answer name " + q(to) + " " + from + ".",
-		"    }",
-	}
-}
-
-// SetCorefileBlock replaces kind-aws's block in the root server block of a
-// Corefile (or removes it when lines is empty).
-func SetCorefileBlock(corefile string, lines []string) (string, error) {
-	var out []string
-	in := false
-	for l := range strings.SplitSeq(corefile, "\n") {
-		switch {
-		case l == corefileBegin:
-			in = true
-		case in && l == corefileEnd:
-			in = false
-		case !in:
-			out = append(out, l)
-		}
-	}
-	if len(lines) == 0 {
-		return strings.Join(out, "\n"), nil
-	}
-	for i, l := range out {
-		if strings.HasPrefix(strings.TrimSpace(l), ".:53") {
-			block := append(append([]string{corefileBegin}, lines...), corefileEnd)
-			res := append(append(append([]string{}, out[:i+1]...), block...), out[i+1:]...)
-			return strings.Join(res, "\n"), nil
-		}
-	}
-	return "", fmt.Errorf("the Corefile has no .:53 server block")
-}
-
-// restartCoreDNS rolls CoreDNS so the new Corefile takes effect now rather
-// than at the reload plugin's next check.
-func restartCoreDNS(ctx context.Context, c *kube.Client) error {
-	patch := fmt.Sprintf(`{"spec":{"template":{"metadata":{"annotations":{"kind-aws/restarted":%q}}}}}`,
-		metav1.Now().UTC().Format("2006-01-02T15:04:05Z"))
-	_, err := c.CS.AppsV1().Deployments("kube-system").Patch(ctx, "coredns", types.StrategicMergePatchType,
-		[]byte(patch), metav1.PatchOptions{FieldManager: kube.FieldManager})
-	return err
 }
