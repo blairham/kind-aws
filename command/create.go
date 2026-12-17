@@ -23,8 +23,7 @@ import (
 
 // InstallOptions are create's and install's own options.
 type InstallOptions struct {
-	Image   string `long:"image"`
-	NoMerge bool   `long:"no-merge-context"`
+	Image string `long:"image"`
 }
 
 func installOptionsUsage() string {
@@ -33,12 +32,7 @@ func installOptionsUsage() string {
     kind-aws's own image, which runs the pod identity webhook and agent and
     the load balancer controller. It is pulled into docker if missing, then
     loaded into the nodes. Defaults to ghcr.io/blairham/kind-aws:<version>
-    for a release, and kind-aws:dev (make image) for a development build.
-
-  -no-merge-context
-    Leave your kubeconfig alone. By default the cluster's context
-    (kind-<name>) is added to it, or updated, and your current context is
-    left as it was.`
+    for a release, and kind-aws:dev (make image) for a development build.`
 }
 
 // CreateCommand creates the cluster and installs the add-ons.
@@ -85,6 +79,9 @@ func (c *CreateCommand) Run(args []string) int {
 		return c.result(err)
 	}
 	if err := cl.Create(c.Out); err != nil {
+		return c.result(err)
+	}
+	if err := c.ensureContext(ctx(), cl); err != nil {
 		return c.result(err)
 	}
 	return c.result(install(ctx(), c.Out, f, cl, c.opts))
@@ -161,6 +158,9 @@ func (c *InstallCommand) Run(args []string) int {
 	if err := cl.Create(c.Out); err != nil { // rewrites the kubeconfig
 		return c.result(err)
 	}
+	if err := c.ensureContext(ctx(), cl); err != nil {
+		return c.result(err)
+	}
 	return c.result(install(ctx(), c.Out, f, cl, c.opts))
 }
 
@@ -169,11 +169,6 @@ func (c *InstallCommand) Run(args []string) int {
 func install(ctx context.Context, w io.Writer, f *config.File, cl *cluster.Cluster, o InstallOptions) error {
 	if err := f.ValidateSecrets(); err != nil {
 		return err
-	}
-	if !o.NoMerge {
-		if err := cl.MergeContext(w); err != nil {
-			return err
-		}
 	}
 	cfg, err := kube.Config(cl.Kubeconfig())
 	if err != nil {

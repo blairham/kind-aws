@@ -15,7 +15,10 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
+	"k8s.io/client-go/discovery"
+	"k8s.io/client-go/tools/clientcmd"
 	"sigs.k8s.io/kind/pkg/apis/config/v1alpha4"
 	"sigs.k8s.io/kind/pkg/cluster"
 	"sigs.k8s.io/kind/pkg/cluster/nodes"
@@ -86,21 +89,49 @@ func (c *Cluster) Create(w io.Writer) error {
 	return c.create(w)
 }
 
-// MergeContext adds the cluster's context to the user's kubeconfig
-// (KUBECONFIG's, else ~/.kube/config), replacing only entries of the same
-// name and leaving the current context as it was.
-func (c *Cluster) MergeContext(w io.Writer) error {
-	raw, err := c.provider.KubeConfig(c.f.ClusterName(), false)
-	if err != nil {
+// reachWait bounds the check that the cluster's API server answers.
+const reachWait = 5 * time.Second
+
+// EnsureContext makes sure the user's kubeconfig (KUBECONFIG's, else
+// ~/.kube/config) holds the cluster's context, as kind reports it now, when
+// the cluster exists and its API server answers. Entries of the same names
+// are replaced and the current context is left as it was. It writes to w
+// only when it added or updated something, so every command that reaches the
+// cluster can call it: a context that went missing comes back, and one left
+// pointing at an old port (docker restarted) is corrected.
+func (c *Cluster) EnsureContext(ctx context.Context, w io.Writer) error {
+	ok, err := c.Exists()
+	if err != nil || !ok {
 		return err
 	}
-	dest := userKubeconfig()
-	name, err := exportContext([]byte(raw), dest)
-	if err != nil {
-		return fmt.Errorf("adding the %s context to %s: %w", c.f.Context(), dest, err)
+	raw, ok := c.reachable(ctx)
+	if !ok {
+		return nil
 	}
-	output.Progress(w, "added context %s to %s (current context unchanged)", name, dest)
-	return nil
+	return mergeContext(w, raw, userKubeconfig())
+}
+
+// reachable returns the cluster's kubeconfig as kind reports it now, and
+// whether the API server it names answers. A stopped control plane has no
+// kubeconfig to report, and is not reachable either.
+func (c *Cluster) reachable(ctx context.Context) ([]byte, bool) {
+	s, err := c.provider.KubeConfig(c.f.ClusterName(), false)
+	if err != nil {
+		return nil, false
+	}
+	raw := []byte(s)
+	cfg, err := clientcmd.RESTConfigFromKubeConfig(raw)
+	if err != nil {
+		return nil, false
+	}
+	cfg.Timeout = reachWait
+	dc, err := discovery.NewDiscoveryClientForConfig(cfg)
+	if err != nil {
+		return nil, false
+	}
+	ctx, cancel := context.WithTimeout(ctx, reachWait)
+	defer cancel()
+	return raw, dc.RESTClient().Get().AbsPath("/version").Do(ctx).Error() == nil
 }
 
 func (c *Cluster) create(w io.Writer) error {

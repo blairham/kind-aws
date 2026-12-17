@@ -164,6 +164,9 @@ func RunAs(app string, args []string, in io.Reader, out, errOut io.Writer) int {
 	return code
 }
 
+// boolGlobals are the general options that take no value.
+var boolGlobals = map[string]bool{"no-merge-context": true}
+
 // hoistGlobals moves the general options written before the command
 // (kind-aws -c local/kind-aws.yml load ...), as scripts and Makefiles put
 // them, to after the command's full name, where its parser reads them.
@@ -178,7 +181,7 @@ func hoistGlobals(args []string, commands map[string]cli.CommandFactory) []strin
 		}
 		globals = append(globals, a)
 		i++
-		if !strings.Contains(a, "=") && i < len(args) {
+		if !strings.Contains(a, "=") && !boolGlobals[strings.TrimLeft(a, "-")] && i < len(args) {
 			globals = append(globals, args[i])
 			i++
 		}

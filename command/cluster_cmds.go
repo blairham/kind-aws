@@ -33,7 +33,8 @@ Usage: kind-aws delete [options]
 
   Delete the kind cluster, the load balancer controller and every proxy it
   started. Everything in the cluster goes with it: the RDS and S3 stand-ins'
-  data and every volume.
+  data and every volume. Its context is removed from your kubeconfig,
+  whatever -no-merge-context says.
 
 {{general}}
 `)
@@ -130,6 +131,7 @@ func (c *LoadCommand) Run(args []string) int {
 	if err != nil {
 		return c.result(err)
 	}
+	c.keepContext(ctx(), cl)
 	var only []string
 	if len(c.opts.NodeGroups) > 0 {
 		if only, err = groupNodes(cl.Kubeconfig(), c.opts.NodeGroups); err != nil {
@@ -154,6 +156,8 @@ func (c *KubeconfigCommand) Help() string {
 Usage: kind-aws kubeconfig [options]
 
   Print the path of the cluster's kubeconfig. Its context is kind-<name>.
+  With the cluster running, its context is also kept in your own
+  kubeconfig (see -no-merge-context).
 
     export KUBECONFIG=$(kind-aws kubeconfig)
 
@@ -170,6 +174,7 @@ func (c *KubeconfigCommand) Run(args []string) int {
 	if err != nil {
 		return c.result(err)
 	}
+	c.keepContext(ctx(), cl)
 	c.UI.Output(cl.Kubeconfig())
 	return 0
 }

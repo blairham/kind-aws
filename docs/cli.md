@@ -47,8 +47,15 @@ General Options:
   -kubeconfig=<path>
     Where the cluster's kubeconfig is written and read. Defaults to
     $XDG_STATE_HOME/kind-aws/<name>/kubeconfig (~/.local/state/...).
-    create and install also add the context to your own kubeconfig (see
-    -no-merge-context); kind-aws never changes your current context.
+
+  -no-merge-context
+    Leave your kubeconfig alone this time. By default every command that
+    finds the cluster running and reachable (create, install, status,
+    load, push, s3, trust, kubeconfig) makes sure your kubeconfig
+    (KUBECONFIG's, else ~/.kube/config) has its context, kind-<name>: a
+    missing one is added and a stale one (an old API server port) updated,
+    saying so on stderr only then. Nothing else in it changes, and never
+    your current context. delete always removes the context.
 
 Options:
 
@@ -57,11 +64,6 @@ Options:
     the load balancer controller. It is pulled into docker if missing, then
     loaded into the nodes. Defaults to ghcr.io/blairham/kind-aws:<version>
     for a release, and kind-aws:dev (make image) for a development build.
-
-  -no-merge-context
-    Leave your kubeconfig alone. By default the cluster's context
-    (kind-<name>) is added to it, or updated, and your current context is
-    left as it was.
 ```
 
 ## install
@@ -105,8 +107,15 @@ General Options:
   -kubeconfig=<path>
     Where the cluster's kubeconfig is written and read. Defaults to
     $XDG_STATE_HOME/kind-aws/<name>/kubeconfig (~/.local/state/...).
-    create and install also add the context to your own kubeconfig (see
-    -no-merge-context); kind-aws never changes your current context.
+
+  -no-merge-context
+    Leave your kubeconfig alone this time. By default every command that
+    finds the cluster running and reachable (create, install, status,
+    load, push, s3, trust, kubeconfig) makes sure your kubeconfig
+    (KUBECONFIG's, else ~/.kube/config) has its context, kind-<name>: a
+    missing one is added and a stale one (an old API server port) updated,
+    saying so on stderr only then. Nothing else in it changes, and never
+    your current context. delete always removes the context.
 
 Options:
 
@@ -115,11 +124,6 @@ Options:
     the load balancer controller. It is pulled into docker if missing, then
     loaded into the nodes. Defaults to ghcr.io/blairham/kind-aws:<version>
     for a release, and kind-aws:dev (make image) for a development build.
-
-  -no-merge-context
-    Leave your kubeconfig alone. By default the cluster's context
-    (kind-<name>) is added to it, or updated, and your current context is
-    left as it was.
 ```
 
 ## delete
@@ -131,7 +135,8 @@ Usage: kind-aws delete [options]
 
   Delete the kind cluster, the load balancer controller and every proxy it
   started. Everything in the cluster goes with it: the RDS and S3 stand-ins'
-  data and every volume.
+  data and every volume. Its context is removed from your kubeconfig,
+  whatever -no-merge-context says.
 
 General Options:
 
@@ -141,8 +146,15 @@ General Options:
   -kubeconfig=<path>
     Where the cluster's kubeconfig is written and read. Defaults to
     $XDG_STATE_HOME/kind-aws/<name>/kubeconfig (~/.local/state/...).
-    create and install also add the context to your own kubeconfig (see
-    -no-merge-context); kind-aws never changes your current context.
+
+  -no-merge-context
+    Leave your kubeconfig alone this time. By default every command that
+    finds the cluster running and reachable (create, install, status,
+    load, push, s3, trust, kubeconfig) makes sure your kubeconfig
+    (KUBECONFIG's, else ~/.kube/config) has its context, kind-<name>: a
+    missing one is added and a stale one (an old API server port) updated,
+    saying so on stderr only then. Nothing else in it changes, and never
+    your current context. delete always removes the context.
 ```
 
 ## push
@@ -173,8 +185,15 @@ General Options:
   -kubeconfig=<path>
     Where the cluster's kubeconfig is written and read. Defaults to
     $XDG_STATE_HOME/kind-aws/<name>/kubeconfig (~/.local/state/...).
-    create and install also add the context to your own kubeconfig (see
-    -no-merge-context); kind-aws never changes your current context.
+
+  -no-merge-context
+    Leave your kubeconfig alone this time. By default every command that
+    finds the cluster running and reachable (create, install, status,
+    load, push, s3, trust, kubeconfig) makes sure your kubeconfig
+    (KUBECONFIG's, else ~/.kube/config) has its context, kind-<name>: a
+    missing one is added and a stale one (an old API server port) updated,
+    saying so on stderr only then. Nothing else in it changes, and never
+    your current context. delete always removes the context.
 ```
 
 ## load
@@ -200,8 +219,15 @@ General Options:
   -kubeconfig=<path>
     Where the cluster's kubeconfig is written and read. Defaults to
     $XDG_STATE_HOME/kind-aws/<name>/kubeconfig (~/.local/state/...).
-    create and install also add the context to your own kubeconfig (see
-    -no-merge-context); kind-aws never changes your current context.
+
+  -no-merge-context
+    Leave your kubeconfig alone this time. By default every command that
+    finds the cluster running and reachable (create, install, status,
+    load, push, s3, trust, kubeconfig) makes sure your kubeconfig
+    (KUBECONFIG's, else ~/.kube/config) has its context, kind-<name>: a
+    missing one is added and a stale one (an old API server port) updated,
+    saying so on stderr only then. Nothing else in it changes, and never
+    your current context. delete always removes the context.
 
 Options:
 
@@ -218,6 +244,8 @@ Print the path of the cluster's kubeconfig.
 Usage: kind-aws kubeconfig [options]
 
   Print the path of the cluster's kubeconfig. Its context is kind-<name>.
+  With the cluster running, its context is also kept in your own
+  kubeconfig (see -no-merge-context).
 
     export KUBECONFIG=$(kind-aws kubeconfig)
 
@@ -229,8 +257,15 @@ General Options:
   -kubeconfig=<path>
     Where the cluster's kubeconfig is written and read. Defaults to
     $XDG_STATE_HOME/kind-aws/<name>/kubeconfig (~/.local/state/...).
-    create and install also add the context to your own kubeconfig (see
-    -no-merge-context); kind-aws never changes your current context.
+
+  -no-merge-context
+    Leave your kubeconfig alone this time. By default every command that
+    finds the cluster running and reachable (create, install, status,
+    load, push, s3, trust, kubeconfig) makes sure your kubeconfig
+    (KUBECONFIG's, else ~/.kube/config) has its context, kind-<name>: a
+    missing one is added and a stale one (an old API server port) updated,
+    saying so on stderr only then. Nothing else in it changes, and never
+    your current context. delete always removes the context.
 ```
 
 ## s3
@@ -268,8 +303,15 @@ General Options:
   -kubeconfig=<path>
     Where the cluster's kubeconfig is written and read. Defaults to
     $XDG_STATE_HOME/kind-aws/<name>/kubeconfig (~/.local/state/...).
-    create and install also add the context to your own kubeconfig (see
-    -no-merge-context); kind-aws never changes your current context.
+
+  -no-merge-context
+    Leave your kubeconfig alone this time. By default every command that
+    finds the cluster running and reachable (create, install, status,
+    load, push, s3, trust, kubeconfig) makes sure your kubeconfig
+    (KUBECONFIG's, else ~/.kube/config) has its context, kind-<name>: a
+    missing one is added and a stale one (an old API server port) updated,
+    saying so on stderr only then. Nothing else in it changes, and never
+    your current context. delete always removes the context.
 ```
 
 ## s3 sync
@@ -294,8 +336,15 @@ General Options:
   -kubeconfig=<path>
     Where the cluster's kubeconfig is written and read. Defaults to
     $XDG_STATE_HOME/kind-aws/<name>/kubeconfig (~/.local/state/...).
-    create and install also add the context to your own kubeconfig (see
-    -no-merge-context); kind-aws never changes your current context.
+
+  -no-merge-context
+    Leave your kubeconfig alone this time. By default every command that
+    finds the cluster running and reachable (create, install, status,
+    load, push, s3, trust, kubeconfig) makes sure your kubeconfig
+    (KUBECONFIG's, else ~/.kube/config) has its context, kind-<name>: a
+    missing one is added and a stale one (an old API server port) updated,
+    saying so on stderr only then. Nothing else in it changes, and never
+    your current context. delete always removes the context.
 
 Options:
 
@@ -330,8 +379,15 @@ General Options:
   -kubeconfig=<path>
     Where the cluster's kubeconfig is written and read. Defaults to
     $XDG_STATE_HOME/kind-aws/<name>/kubeconfig (~/.local/state/...).
-    create and install also add the context to your own kubeconfig (see
-    -no-merge-context); kind-aws never changes your current context.
+
+  -no-merge-context
+    Leave your kubeconfig alone this time. By default every command that
+    finds the cluster running and reachable (create, install, status,
+    load, push, s3, trust, kubeconfig) makes sure your kubeconfig
+    (KUBECONFIG's, else ~/.kube/config) has its context, kind-<name>: a
+    missing one is added and a stale one (an old API server port) updated,
+    saying so on stderr only then. Nothing else in it changes, and never
+    your current context. delete always removes the context.
 ```
 
 ## trust
@@ -367,8 +423,15 @@ General Options:
   -kubeconfig=<path>
     Where the cluster's kubeconfig is written and read. Defaults to
     $XDG_STATE_HOME/kind-aws/<name>/kubeconfig (~/.local/state/...).
-    create and install also add the context to your own kubeconfig (see
-    -no-merge-context); kind-aws never changes your current context.
+
+  -no-merge-context
+    Leave your kubeconfig alone this time. By default every command that
+    finds the cluster running and reachable (create, install, status,
+    load, push, s3, trust, kubeconfig) makes sure your kubeconfig
+    (KUBECONFIG's, else ~/.kube/config) has its context, kind-<name>: a
+    missing one is added and a stale one (an old API server port) updated,
+    saying so on stderr only then. Nothing else in it changes, and never
+    your current context. delete always removes the context.
 ```
 
 ## version

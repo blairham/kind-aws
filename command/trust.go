@@ -79,6 +79,7 @@ func (c *TrustCommand) Run(args []string) int {
 	if err != nil {
 		return c.result(err)
 	}
+	c.keepContext(ctx(), cl)
 	cfg, err := kube.Config(cl.Kubeconfig())
 	if err != nil {
 		return c.result(err)
