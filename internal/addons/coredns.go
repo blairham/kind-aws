@@ -34,9 +34,15 @@ type endpoint struct {
 // service, then as kind-aws.yml lists them), so the Corefile only changes
 // when the file does.
 func dataEndpoints(f *config.File) []endpoint {
-	eps := make([]endpoint, 0, len(f.RDS))
+	eps := make([]endpoint, 0, len(f.RDS)+2*len(f.ElastiCache))
 	for _, r := range f.RDS {
 		eps = append(eps, endpoint{Name: r.Endpoint, Service: r.ServiceName()})
+	}
+	for _, e := range f.ElastiCache {
+		eps = append(eps, endpoint{Name: e.PrimaryEndpoint, Service: e.ServiceName()})
+		if e.ReaderEndpoint != "" {
+			eps = append(eps, endpoint{Name: e.ReaderEndpoint, Service: e.ReaderServiceName()})
+		}
 	}
 	return eps
 }

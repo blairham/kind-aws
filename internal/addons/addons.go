@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package addons installs what makes a kind cluster EKS-shaped: storage
-// classes, GPU capacity, the RDS and S3 stand-ins with their DNS names, the
-// ECR stand-in, and EKS Pod Identity.
+// classes, GPU capacity, the RDS, ElastiCache and S3 stand-ins with their DNS
+// names, the ECR stand-in, and EKS Pod Identity.
 package addons
 
 import (
@@ -59,9 +59,6 @@ func Install(ctx context.Context, w io.Writer, c *kube.Client, f *config.File, o
 	if err := rds(ctx, w, c, f); err != nil {
 		return err
 	}
-	if err := corednsRewrite(ctx, w, c, dataEndpoints(f)); err != nil {
-		return err
-	}
 	// Built once: the S3 identities and the pod identity config must carry
 	// the same keys.
 	shared, err := sharedConfig(ctx, c, f)
@@ -80,6 +77,13 @@ func Install(ctx context.Context, w io.Writer, c *kube.Client, f *config.File, o
 	if err := certManager(ctx, w, c, f); err != nil {
 		return err
 	}
+	// After cert-manager: transit encryption's certificates come from its CA.
+	if err := elasticache(ctx, w, c, f); err != nil {
+		return err
+	}
+	if err := corednsRewrite(ctx, w, c, dataEndpoints(f)); err != nil {
+		return err
+	}
 	if err := albAddon(ctx, w, c, f, o); err != nil {
 		return err
 	}
@@ -95,6 +99,16 @@ func wait(ctx context.Context, w io.Writer, c *kube.Client, f *config.File) erro
 	for _, r := range f.RDS {
 		if err := c.WaitStatefulSet(ctx, Namespace, r.ServiceName(), timeout); err != nil {
 			return err
+		}
+	}
+	for _, e := range f.ElastiCache {
+		if err := c.WaitDeployment(ctx, Namespace, e.ServiceName(), timeout); err != nil {
+			return err
+		}
+		if e.Replicas() > 0 {
+			if err := c.WaitDeployment(ctx, Namespace, e.ReaderServiceName(), timeout); err != nil {
+				return err
+			}
 		}
 	}
 	if f.S3 != nil {

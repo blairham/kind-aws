@@ -209,7 +209,7 @@ func topHelp(commands map[string]cli.CommandFactory) string {
 	var b strings.Builder
 	b.WriteString("Usage: kind-aws [-version] [-help] <command> [args]\n\n")
 	b.WriteString("kind-aws: a kind cluster shaped like EKS, with stand-ins for the AWS services\n")
-	b.WriteString("an EKS workload depends on (RDS, S3, ECR, Pod Identity, load balancers, GPUs).\n")
+	b.WriteString("an EKS workload depends on (RDS, ElastiCache, S3, ECR, Pod Identity, load balancers, GPUs).\n")
 	var other []string
 	for n := range commands {
 		if !slices.Contains(commonCommands, n) && !hidden(n) && !strings.Contains(n, " ") {

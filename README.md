@@ -22,6 +22,7 @@ hostname, bucket name and Pod Identity association.
 | AWS Load Balancer Controller, ALB (`ingressClassName: alb`) | With `loadBalancer.alb`, a router in the cluster serves every alb Ingress's HTTP listeners (`listen-ports`) on this machine, in the controller's rule order, and writes the address to its status |
 | ACM (certificates on an ALB's HTTPS listeners) | With `loadBalancer.alb`, cert-manager and a CA of the cluster's own: an Ingress's `certificate-arn` (or its hosts, as ACM's discovery) gets a certificate for its hosts, served on its HTTPS listeners. `kind-aws trust` makes this machine trust the CA |
 | RDS (MySQL) | A MySQL per instance with RDS's master user; CoreDNS answers the **real endpoint name** with it, so `DB_HOST` is unchanged |
+| ElastiCache (Valkey, Redis OSS; cluster mode disabled) | A primary and `numCacheClusters - 1` read replicas per replication group; CoreDNS answers the **real primary and reader endpoint names**, transit encryption serves TLS on the same port from the cluster's CA, and the AUTH token is required as AWS requires it |
 | S3 | An S3 API (SeaweedFS) with the same bucket names, published on this machine |
 | ECR | A registry every node pulls the ECR registries' images from, by their ECR names, and nothing else: an image never pushed fails to pull, as one missing from ECR does. `kind-aws push` fills it from docker |
 | EKS Pod Identity | A webhook that gives pods running as an associated service account EKS's environment and token, and an agent at `169.254.170.23` that exchanges the token for the role's credentials, allowed exactly the buckets the association names |
@@ -97,6 +98,18 @@ rds:
     masterPassword: ${RDS_PASSWORD}     # expanded from the environment at install
     parameters:                         # the DB parameter group, as mysqld options
       log_bin_trust_function_creators: "1"
+elasticache:                            # aws_elasticache_replication_group's names and AWS's rules
+  - replicationGroupId: my-redis        # optional; must be the group the endpoint names
+    primaryEndpoint: master.my-redis.abc123.use1.cache.amazonaws.com
+    readerEndpoint: replica.my-redis.abc123.use1.cache.amazonaws.com   # optional
+    engine: valkey                      # or redis
+    engineVersion: "8.0"                # one ElastiCache offers for the engine
+    port: 6379
+    numCacheClusters: 2                 # the primary and one read replica (1 to 6)
+    transitEncryptionEnabled: true      # TLS on the same port, as AWS does
+    authToken: ${REDIS_AUTH_TOKEN}      # AWS allows it only with transit encryption; so does kind-aws
+    parameters:                         # the cache parameter group
+      maxmemory-policy: allkeys-lru
 s3:
   buckets: [my-bucket]
 ecr:
@@ -112,10 +125,10 @@ podIdentity:
 ## How the pieces run
 
 One binary and one image (`ghcr.io/blairham/kind-aws`, distroless). In the cluster's `kind-aws` namespace: the webhook
-Deployment, the agent DaemonSet (host network, on every node), SeaweedFS, the registry and one MySQL StatefulSet per RDS
-instance. Each node's containerd reads `/etc/containerd/certs.d`, where every ECR registry's `hosts.toml` names the
-registry's cluster IP as its server (a cluster created by kind-aws before 0.1.0 lacks that, and must be recreated to use
-`ecr:`).
+Deployment, the agent DaemonSet (host network, on every node), SeaweedFS, the registry, one MySQL StatefulSet per RDS
+instance, and a primary and a replica Deployment per ElastiCache replication group. Each node's containerd reads
+`/etc/containerd/certs.d`, where every ECR registry's `hosts.toml` names the registry's cluster IP as its server (a
+cluster created by kind-aws before 0.1.0 lacks that, and must be recreated to use `ecr:`).
 With `loadBalancer.alb`, the ALB router (`kind-aws alb`, a Deployment in `kind-aws`) and the `alb` IngressClass.
 Beside the nodes, on the `kind` docker network: the load balancer controller container and one proxy container per
 LoadBalancer Service. Generated keys and the webhook's certificate are kept across `install`s.
@@ -154,6 +167,50 @@ Clients reject the certificates until this machine trusts the CA: `curl -k`, `cu
 or `kind-aws trust` once, which adds it to the login keychain on macOS (and prints the root commands elsewhere).
 `create` and `install` never change what this machine trusts. The CA is kept across `install`s; `kind-aws trust
 -remove` takes it out again.
+
+### The ElastiCache stand-in
+
+Each `elasticache:` entry is a replication group with cluster mode disabled, declared with CreateReplicationGroup's
+field names, and checked with its rules: `engine` is `valkey` or `redis`, `engineVersion` is one ElastiCache offers
+(Valkey 7.2 to 9.2; Redis OSS 4.0.10, 5.0.6, 6.0, 6.2 or 6.x, 7.0 and 7.1), the replication group (the endpoint's first label,
+or its second after `master.`) is 1 to 40 letters, digits or hyphens starting with a letter, `numCacheClusters` is 1 to
+6, and `authToken` needs `transitEncryptionEnabled` and is 16 to 128 printable characters whose only non-alphanumerics
+are `! & # $ ^ < > -`. Each version runs the official `valkey/valkey` or `redis` image, pinned; ElastiCache's Valkey
+8.2 runs Valkey 8.1 (it is 8.1 plus valkey-search, which is not carried) and Redis OSS 7.1 runs 7.0.
+
+The config is declarative and AWS-shaped: each field is an `aws_elasticache_replication_group` argument (or attribute)
+in camelCase, so translating to and from Terraform, or from `terraform show -json`, is one to one:
+
+| kind-aws.yml | Terraform (`aws_elasticache_replication_group`) | ElastiCache API |
+| --- | --- | --- |
+| `replicationGroupId` | `replication_group_id` | `ReplicationGroupId` |
+| `primaryEndpoint` | `primary_endpoint_address` (attribute) | `NodeGroups[0].PrimaryEndpoint.Address` |
+| `readerEndpoint` | `reader_endpoint_address` (attribute) | `NodeGroups[0].ReaderEndpoint.Address` |
+| `engine` | `engine` | `Engine` |
+| `engineVersion` | `engine_version` (not `engine_version_actual`) | `EngineVersion` |
+| `port` | `port` | `Port` |
+| `numCacheClusters` | `num_cache_clusters` | `NumCacheClusters` |
+| `transitEncryptionEnabled` | `transit_encryption_enabled` | `TransitEncryptionEnabled` |
+| `authToken` | `auth_token` | `AuthToken` |
+| `parameters` | the `parameter` blocks of the `aws_elasticache_parameter_group` that `parameter_group_name` names | `ModifyCacheParameterGroup`'s `ParameterNameValues` |
+
+Arguments with nothing to stand in for locally (`node_type`, `description`, subnet and security groups, snapshots,
+`at_rest_encryption_enabled`, `multi_az_enabled`, `automatic_failover_enabled`) are not part of the config. IAM
+authentication (#26) will come as ElastiCache users, as `aws_elasticache_user` with `authentication_mode { type = "iam"
+}` and the group's `user_group_ids`; localiam runs only for a group that has such a user.
+
+The primary endpoint name reaches the primary. The reader endpoint name reaches the read replicas, which replicate from
+the primary and refuse writes with `READONLY`; with `numCacheClusters: 1` it reaches the primary, as AWS's does.
+Servers keep nothing on disk and evict with `volatile-lru`, ElastiCache's defaults, and then apply `parameters`.
+
+With `transitEncryptionEnabled`, every node serves TLS on `port` (a plaintext client is refused) with a certificate for
+the endpoint names from the cluster's CA, `kind-aws <name> CA`, which cert-manager installs. Clients that verify the
+certificate need that CA: its `ca.crt` is in the `kind-aws/elasticache-<id>-tls` Secret, and `kind-aws trust` makes
+this machine trust it. That is the one setting a client changes: AWS's certificates chain to a public CA.
+
+Not emulated for ElastiCache: cluster mode enabled (the `clustercfg.` endpoint and shards), IAM authentication and RBAC
+users, `TransitEncryptionMode: preferred`, Multi-AZ failover, backups, and TLS on Redis OSS 4.0.10 and 5.0.6 (their
+images cannot serve it, so kind-aws refuses the pair).
 
 Not emulated: ECR authentication and image digests (`kind-aws push` re-serializes the manifest, so pin tags, not
 digests), IAM policy beyond bucket read/write, security groups, IRSA, and credential expiry

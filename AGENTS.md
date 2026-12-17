@@ -1,8 +1,8 @@
 # AGENTS.md — kind-aws
 
 A local AWS. Today: a kind cluster shaped like EKS (node groups, Pod Identity, ECR, ALB, ACM, metrics-server), with
-stand-ins for RDS and S3; an AWS services layer that installs into any cluster is planned. README.md describes what each
-stand-in does. The parent `AGENTS.md` (blairham) applies.
+stand-ins for RDS, ElastiCache and S3; an AWS services layer that installs into any cluster is planned. README.md
+describes what each stand-in does. The parent `AGENTS.md` (blairham) applies.
 
 The repository is `blairham/kind-aws`, public, renamed from `blairham/kind-eks` (#28; GitHub redirects the old URLs).
 It is governed by the `blairham/.github` baseline like the other public Go tools: `make sync REPO=kind-aws` there
@@ -44,7 +44,13 @@ is always generated under `kind-aws`.
 - `command/` — the CLI (hashicorp/cli + go-flags, Nomad style, as kind-compose). Hidden commands `webhook`, `agent`,
   `lb-controller`, `proxy` and `alb` are the processes the image runs.
 - `internal/cluster` — kind cluster creation (node groups → workers with labels and kubeadm taints) and image loading.
-- `internal/addons` — every add-on's objects, applied with server-side apply (field manager `kind-aws`).
+- `internal/addons` — every add-on's objects, applied with server-side apply (field manager `kind-aws`). Every data
+  service's endpoint names (RDS, ElastiCache, ...) reach CoreDNS through `dataEndpoints` → `corednsRewrite`, one
+  managed block; add a new data service there rather than writing a second block.
+- `internal/config/elasticache.go` — the ElastiCache stand-in's config: `aws_elasticache_replication_group`'s
+  arguments in camelCase (README maps each one, for a future `kind-aws import` from `terraform show -json`), AWS's
+  rules (cited in the code), and `cacheVersions`, the engine versions ElastiCache offers, each with its pinned image.
+  A version AWS adds goes there with the image that stands in for it.
 - `internal/podidentity` — the webhook (EKS's env, projected token with audience `pods.eks.amazonaws.com`, plus
   `AWS_ENDPOINT_URL_S3`) and the agent (TokenReview → association → keys).
 - `internal/alb` — the ALB stand-in's router: Ingresses of class alb → listener rules in the AWS Load Balancer
@@ -83,5 +89,7 @@ Conventional Commits (CONTRIBUTING.md).
 
 Unit tests cover the CLI plumbing; the add-ons are tested against a real cluster. When changing one, prove it both
 ways: an associated service account reads its bucket and a `default` one gets no credentials; a read-only role's
-write is refused; the RDS endpoint name resolves in-cluster and logs in as the master user; a pushed ECR image runs, an
-unpushed one fails with NotFound, and with the mirror removed the pushed one fails against AWS (the control).
+write is refused; the RDS endpoint name resolves in-cluster and logs in as the master user; an ElastiCache primary
+endpoint takes a write by its AWS name, with transit encryption a plaintext client or a wrong token is refused, and the
+reader endpoint refuses a write; a pushed ECR image runs, an unpushed one fails with NotFound, and with the mirror
+removed the pushed one fails against AWS (the control).

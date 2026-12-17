@@ -49,8 +49,9 @@ func (c *TrustCommand) Help() string {
 Usage: kind-aws trust [options]
 
   The ACM stand-in issues the certificates of the ALB stand-in's HTTPS
-  listeners from a CA of the cluster's own. Until this machine trusts that
-  CA, clients reject them: curl -k, or curl --cacert <(kind-aws trust -print).
+  listeners, and of ElastiCache's transit encryption, from a CA of the
+  cluster's own. Until this machine trusts that CA, clients reject them:
+  curl -k, or curl --cacert <(kind-aws trust -print).
 
   trust adds the CA to this machine's trust store. On macOS that is the login
   keychain, and macOS asks for your password; elsewhere trust prints the
@@ -127,8 +128,12 @@ func (c *TrustCommand) Run(args []string) int {
 func clusterCA(kc *kube.Client) (caPEM []byte, sum string, err error) {
 	sec, err := kc.CS.CoreV1().Secrets(addons.CertManagerNamespace).Get(ctx(), addons.CASecret, metav1.GetOptions{})
 	if err != nil {
-		return nil, "", fmt.Errorf("the cluster's CA (%s/%s; is loadBalancer.alb set?): %w",
-			addons.CertManagerNamespace, addons.CASecret, err)
+		return nil, "", fmt.Errorf(
+			"the cluster's CA (%s/%s; is loadBalancer.alb or an elasticache transitEncryptionEnabled set?): %w",
+			addons.CertManagerNamespace,
+			addons.CASecret,
+			err,
+		)
 	}
 	caPEM = sec.Data["tls.crt"]
 	if sum, err = certSHA1(caPEM); err != nil {
