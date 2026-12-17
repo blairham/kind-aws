@@ -9,19 +9,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"slices"
 	"time"
 
-	coordinationv1 "k8s.io/api/coordination/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/blairham/kind-aws/internal/config"
 	"github.com/blairham/kind-aws/internal/kube"
-	"github.com/blairham/kind-aws/internal/output"
 	"github.com/blairham/kind-aws/internal/podidentity"
 )
 
@@ -37,17 +33,6 @@ import (
 // image it ran, so a runtime association change can re-apply the add-ons
 // that depend on the associations without the file.
 const ClusterConfigSecret = "kind-aws-config"
-
-// associationsLease serializes association changes (and installs): each
-// reads the associations, changes them and applies the result.
-const associationsLease = "pod-identity-associations"
-
-// How long an association change may hold the lease before another may
-// take it over (a process that died holding it), and wait for it.
-const (
-	leaseSeconds = int32(600)
-	leaseWait    = 15 * time.Minute
-)
 
 // ErrNoPodIdentity is a cluster association commands cannot change.
 var ErrNoPodIdentity = errors.New("no kind-aws Pod Identity")
@@ -135,15 +120,29 @@ type Change func(now *podidentity.Config, runtime []config.Association) ([]confi
 // them holds the result, so a pod created once it returns is matched and its
 // credentials are accepted everywhere. It restarts nothing (kind-aws#61). It returns the associations after the change.
 func ChangeAssociations(ctx context.Context, w io.Writer, c *kube.Client, change Change) (*podidentity.Config, error) {
+	if _, _, err := loadClusterConfig(ctx, c); err != nil {
+		return nil, err
+	}
+	var shared *podidentity.Config
+	err := withLease(ctx, w, c, func(ctx context.Context) (err error) {
+		shared, err = changeAssociations(ctx, w, c, change)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return shared, nil
+}
+
+// changeAssociations is ChangeAssociations once it holds the lease.
+func changeAssociations(
+	ctx context.Context, w io.Writer, c *kube.Client, change Change,
+) (*podidentity.Config, error) {
+	// Read under the lease: an install this one waited for has written it.
 	f, o, err := loadClusterConfig(ctx, c)
 	if err != nil {
 		return nil, err
 	}
-	release, err := acquire(ctx, w, c)
-	if err != nil {
-		return nil, err
-	}
-	defer release()
 	now, err := previousConfig(ctx, c)
 	if err != nil {
 		return nil, err
@@ -218,78 +217,6 @@ func runtimeFor(ctx context.Context, c *kube.Client, f *config.File) ([]config.A
 		}
 	}
 	return prev.Runtime, errors.Join(errs...)
-}
-
-// acquire takes the associations lease, waiting for another holder to
-// release it or for its lease to expire. The returned function releases it.
-func acquire(ctx context.Context, w io.Writer, c *kube.Client) (func(), error) {
-	host, _ := os.Hostname() //nolint:errcheck // only names the holder
-	holder := fmt.Sprintf("%s/%d/%s", host, os.Getpid(), randomHex(4))
-	leases := c.CS.CoordinationV1().Leases(Namespace)
-	secs := leaseSeconds
-	waited := false
-	var uid types.UID
-	err := kube.Poll(ctx, leaseWait, func(ctx context.Context) (bool, error) {
-		now := metav1.NewMicroTime(time.Now())
-		l, err := leases.Create(ctx, &coordinationv1.Lease{
-			ObjectMeta: metav1.ObjectMeta{Name: associationsLease, Namespace: Namespace, Labels: labels("pod-identity")},
-			Spec: coordinationv1.LeaseSpec{
-				HolderIdentity: &holder, LeaseDurationSeconds: &secs, AcquireTime: &now, RenewTime: &now,
-			},
-		}, metav1.CreateOptions{FieldManager: kube.FieldManager})
-		if err == nil {
-			uid = l.UID
-			return true, nil
-		}
-		if !apierrors.IsAlreadyExists(err) {
-			return false, err
-		}
-		l, err = leases.Get(ctx, associationsLease, metav1.GetOptions{})
-		if apierrors.IsNotFound(err) {
-			return false, nil // released in between: try again
-		}
-		if err != nil {
-			return false, err
-		}
-		if !leaseExpired(l, time.Now()) {
-			if !waited {
-				output.Progress(w, "waiting for another association change (%s)", deref(l.Spec.HolderIdentity))
-				waited = true
-			}
-			return false, nil
-		}
-		l.Spec.HolderIdentity, l.Spec.AcquireTime, l.Spec.RenewTime, l.Spec.LeaseDurationSeconds = &holder, &now, &now, &secs
-		l, err = leases.Update(ctx, l, metav1.UpdateOptions{FieldManager: kube.FieldManager})
-		if apierrors.IsConflict(err) {
-			return false, nil // another took it over first
-		}
-		if err != nil {
-			return false, err
-		}
-		uid = l.UID
-		return true, nil
-	})
-	if err != nil {
-		return nil, fmt.Errorf("taking the %s/%s lease: %w", Namespace, associationsLease, err)
-	}
-	// Released without the caller's cancellation: a change that was
-	// canceled still lets the next one go, rather than leaving the lease to
-	// expire.
-	done := context.WithoutCancel(ctx)
-	return func() {
-		pre := metav1.Preconditions{UID: &uid}
-		// A lease left behind only delays the next change until it expires.
-		_ = leases.Delete(done, associationsLease, //nolint:errcheck // see above
-			metav1.DeleteOptions{Preconditions: &pre})
-	}, nil
-}
-
-// leaseExpired reports whether l's holder has had it longer than it asked.
-func leaseExpired(l *coordinationv1.Lease, now time.Time) bool {
-	if l.Spec.RenewTime == nil || l.Spec.LeaseDurationSeconds == nil {
-		return true
-	}
-	return now.After(l.Spec.RenewTime.Add(time.Duration(*l.Spec.LeaseDurationSeconds) * time.Second))
 }
 
 func deref(s *string) string {
