@@ -4,9 +4,20 @@
 package podidentity
 
 import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"log"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
+	admissionv1 "k8s.io/api/admission/v1"
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 )
 
 func envOf(c corev1.Container) map[string]string {
@@ -60,5 +71,50 @@ func TestInjectKeepsAContainersOwnSTSEndpoint(t *testing.T) {
 	Inject(bare, &Config{})
 	if _, ok := envOf(bare.Spec.Containers[0])["AWS_ENDPOINT_URL_STS"]; ok {
 		t.Error("AWS_ENDPOINT_URL_STS set without a stand-in")
+	}
+}
+
+// A request cannot break the webhook's log line with what it says, whether
+// the pod is mutated or admitted unchanged for an error: every value it controls carries a line
+// break here, and the log must stay one line (CodeQL go/log-injection, #70).
+func TestARequestCannotForgeALogEntry(t *testing.T) {
+	const forged = "x\nwebhook: forged entry"
+	cfg := &Config{Associations: []Association{{Namespace: forged, ServiceAccount: forged, RoleARN: "arn:r"}}}
+	pod, err := json.Marshal(&corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: forged, Namespace: forged},
+		Spec:       corev1.PodSpec{ServiceAccountName: forged, Containers: []corev1.Container{{Name: "app"}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		err  error
+		want string
+	}{
+		"mutated": {want: "role arn:r"},
+		"failed":  {err: errors.New(forged), want: "admitted unchanged"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			body, err := json.Marshal(admissionv1.AdmissionReview{Request: &admissionv1.AdmissionRequest{
+				UID: "1", Namespace: forged, Object: runtime.RawExtension{Raw: pod},
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var out bytes.Buffer
+			h := &Webhook{
+				Log:    log.New(&out, "webhook: ", 0),
+				Config: func(context.Context) (*Config, error) { return cfg, c.err },
+			}
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/mutate", bytes.NewReader(body)))
+			got := out.String()
+			if !strings.Contains(got, c.want) || !strings.Contains(got, `x\nwebhook: forged entry`) {
+				t.Errorf("the log does not say what happened: %q", got)
+			}
+			if strings.Count(got, "\n") != 1 {
+				t.Errorf("the request broke the log line:\n%s", got)
+			}
+		})
 	}
 }

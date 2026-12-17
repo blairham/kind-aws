@@ -58,7 +58,7 @@ func (a *Agent) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	ns, sa, pod, err := a.review(r.Context(), token)
 	if err != nil {
-		a.Log.Printf("token refused: %v", err)
+		a.Log.Printf("token refused: %q", err.Error())
 		writeError(w, http.StatusForbidden, "AccessDeniedException", err.Error())
 		return
 	}
