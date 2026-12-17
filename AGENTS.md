@@ -73,11 +73,11 @@ is always generated under `kind-aws`.
   per broker name) and `msk-start.sh`, the brokers' entrypoint (embedded). IAM (9098) is reserved for localiam (#15).
 - `internal/addons/rdsiam.go` (config: `internal/config/rdsiam.go`) — RDS IAM database authentication, only for an
   instance with `iamDatabaseAuthenticationEnabled`: localiam's proxy takes the port (mysqld on loopback 3307), a
-  localiam server beside it on loopback is preloaded with the keys (`<instance>-localiam` Secret) and one spec per
+  localiam server beside it on loopback is preloaded with the principals (`<instance>-localiam` Secret) and one spec per
   association (`<instance>-localiam-specs`, mounted whole: an items list would change the pod template per
-  association), re-read live. **localiam never issues credentials here**: on a kind-aws cluster the keys are the Pod
-  Identity agent's (`podIdentityKeys`, from the same `sharedConfig`), on a services instance static keys in its
-  `kind-aws-iam` Secret. Grants are
+  association), re-read live. **localiam never issues credentials here**: on a kind-aws cluster pods sign with the Pod
+  Identity agent's sessions and the principals are services without keys, on a services instance they are the static
+  keys in its `kind-aws-iam` Secret. Grants are
   `podIdentity[].rds.connect`, rds-db:connect ARNs as IAM writes them; localiam's spec holds one db user per role and
   instance, so config refuses two. `LocalIAMImage` is pinned.
 - `internal/podidentity` — the webhook (EKS's env, projected token with audience `pods.eks.amazonaws.com`, plus
@@ -86,22 +86,22 @@ is always generated under `kind-aws`.
   JWT, signed with the cluster's session key (`Config.SessionKey`, kept in the `pod-identity` Secret), and the key
   and secret derive from its session id, so the verifiers (SeaweedFS's `-s3.iam.config`, localiam's
   `-session-key-file` in the STS stand-in and each IAM RDS instance) need no registration. Never change the
-  derivation without both: it is pinned to a session SeaweedFS minted. localiam binds a session to its
-  association's static principal (`svc` claim), which is why those principals stay preloaded. A session's S3
+  derivation without both: it is pinned to a session SeaweedFS minted. localiam accepts a session only while it holds its
+  association's service (`svc` claim), which is why every association is preloaded as a principal with a service and
+  no key (`servicePrincipals`). **An association has no static keys** (#65): never add any to `Association`. A session's S3
   grants are its session policy (`spol`, `SessionPolicy`) under one `BasePolicy` that allows all of S3, so
   SeaweedFS's config holds no association; every session must carry an `spol`. **The webhook and the agent read
   the config from the `pod-identity` Secret through the API per request** (`SecretConfig`), never from a mount.
 - `internal/addons/sts.go` — the STS stand-in: localiam's `server -sts-listen` (`LocalIAMImage`), preloaded with the
-  associations' static keys and the session key; a pod's session answers as `eks-<cluster>-<pod>-<uuid>`
-  (`podidentity.SessionName`), a static key as `eks-<cluster>-<serviceAccount>-<associationId>` (`SessionName`);
-  applied in `podIdentity`, so installs and runtime association changes reach it; it re-reads its files
+  associations' services and the session key; a pod's session answers as `eks-<cluster>-<pod>-<uuid>`
+  (`podidentity.SessionName`); applied in `podIdentity`, so installs and runtime association changes reach it; it re-reads its files
   (`-reload-interval`) and is never rolled by them. Plain HTTP at `http://sts.<namespace>.svc.cluster.local`, never
   a CoreDNS rewrite of the AWS names (pods do not trust kind-aws's CA). In a services instance with RDS IAM keys it
   runs in the instance's namespace with those keys as IAM users; its component label `sts` is one of
   `serviceComponents`.
 - **Runtime associations** (`internal/addons/associations.go`, `command/podidentity.go`): `kind-aws pod-identity
   create|delete|list`, EKS-shaped. Their declarations live in the `pod-identity` Secret's config (`Runtime`), their
-  keys and ids in its `Associations` beside the declared ones. A change re-applies RDS, S3 and Pod Identity from the
+  ids in its `Associations` beside the declared ones. A change re-applies RDS, S3 and Pod Identity from the
   file install last applied (`kind-aws-config` Secret, written by every install) plus the runtime declarations, so
   every reader treats both kinds identically; install merges them the same way (`withRuntime`). Changes and installs
   hold the `pod-identity-associations` Lease (`withLease`: 15s, renewed while it works, released on a signal; run the
@@ -159,7 +159,7 @@ Conventional Commits (CONTRIBUTING.md).
 Unit tests cover the CLI plumbing; the add-ons are tested against a real cluster. When changing one, prove it both
 ways: an associated service account reads its bucket and a `default` one gets no credentials; a read-only role's
 write is refused; an associated pod's unchanged `aws sts get-caller-identity` answers its assumed role, with a
-tampered secret `SignatureDoesNotMatch`, a deleted runtime association's keys `InvalidClientTokenId`, and without
+tampered secret `SignatureDoesNotMatch`, a deleted runtime association's session `InvalidClientTokenId`, and without
 the webhook's `AWS_ENDPOINT_URL_STS` the call reaching real AWS (the control); the RDS endpoint name resolves in-cluster and logs in as the master user; with IAM database authentication, an associated
 pod logs in with a token from the AWS SDK signer, and an expired token, a pod without the association and a db user
 the role is not granted are refused, while the master user still logs in; an ElastiCache primary

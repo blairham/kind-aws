@@ -27,7 +27,7 @@ import (
 // LocalIAMImage is localiam (github.com/blairham/localiam), which verifies
 // the RDS IAM auth tokens the AWS SDKs sign, in front of an instance with
 // iamDatabaseAuthenticationEnabled. Pinned like every other image.
-const LocalIAMImage = "ghcr.io/blairham/localiam:0.0.8"
+const LocalIAMImage = "ghcr.io/blairham/localiam:0.1.0"
 
 // IAMKeysSecret holds a services instance's static IAM keys, one pair per
 // podIdentity association: on a cluster without Pod Identity they are what a
@@ -67,20 +67,10 @@ func localiamToken(in Instance, name, sessionKey string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// iamKeys are the credentials each association signs with, by
-// Association.Key(). On a kind-aws cluster they are the ones its Pod
-// Identity agent issues, so the agent stays the only issuer; localiam is
-// only told them.
+// iamKeys are a services instance's static keys, by Association.Key(). A
+// kind-aws cluster has none: its pods sign with the sessions its Pod Identity
+// agent issues, which localiam verifies with the session key.
 type iamKeys map[string]podidentity.Keys
-
-// podIdentityKeys are the agent's keys for every association.
-func podIdentityKeys(cfg *podidentity.Config) iamKeys {
-	out := iamKeys{}
-	for _, a := range cfg.Associations {
-		out[a.Namespace+"/"+a.ServiceAccount] = a.Keys
-	}
-	return out
-}
 
 // instanceIAMKeys are a services instance's static keys, generated once and
 // kept in IAMKeysSecret: there is no agent to issue any.
@@ -117,38 +107,60 @@ func instanceIAMKeys(ctx context.Context, w io.Writer, c *kube.Client, in Instan
 }
 
 // localiamPrincipal is one entry of localiam's -principals file
-// (verify.Principal): a credential it verifies signatures with.
+// (verify.Principal): a credential it verifies signatures with or, without a
+// key, a service whose sessions it accepts (servicePrincipals).
 type localiamPrincipal struct {
-	AccessKeyID string `json:"accessKeyId"`
-	SecretKey   string `json:"secretKey"`
+	AccessKeyID string `json:"accessKeyId,omitempty"`
+	SecretKey   string `json:"secretKey,omitempty"`
 	Service     string `json:"service"`
-	ARN         string `json:"arn"`
-	// SessionName is the role session the STS stand-in answers with.
-	SessionName string `json:"sessionName,omitempty"`
+	ARN         string `json:"arn,omitempty"`
+}
+
+// servicePrincipals are a kind-aws cluster's principals: every association's
+// service and no key. localiam accepts a session only while it holds its
+// service, so deleting an association refuses its sessions at once, and no
+// long-lived key exists to accept (kind-aws#65).
+func servicePrincipals(f *config.File) []localiamPrincipal {
+	out := make([]localiamPrincipal, 0, len(f.PodIdentity))
+	for _, a := range f.PodIdentity {
+		out = append(out, localiamPrincipal{Service: serviceName(a)})
+	}
+	return out
+}
+
+// keyPrincipals are a services instance's: its static keys, as the role of the
+// association each is for.
+func keyPrincipals(f *config.File, keys iamKeys) []localiamPrincipal {
+	out := []localiamPrincipal{}
+	for _, a := range f.PodIdentity {
+		if k, ok := keys[a.Key()]; ok {
+			out = append(out, localiamPrincipal{
+				AccessKeyID: k.AccessKeyID, SecretKey: k.SecretAccessKey, Service: serviceName(a), ARN: a.RoleARN,
+			})
+		}
+	}
+	return out
 }
 
 // serviceName is an association's service in localiam's policy: its spec's
 // file name.
 func serviceName(a config.Association) string { return a.Namespace + "." + a.ServiceAccount }
 
-// localiamData is the instance's localiam config: every association's keys
-// (data), and a spec per association granting rds-db:connect as its rds:
+// localiamData is the instance's localiam config: every association's
+// principal, and the session key on a kind-aws cluster (data), and a spec per
+// association granting rds-db:connect as its rds:
 // section does for this instance (specs, keyed by file name). An association
 // that grants nothing here still authenticates and is refused, as a role
 // without the permission is on AWS.
 func localiamData(
 	f *config.File, r config.RDS, keys iamKeys, sessionKey string,
 ) (data, specs map[string][]byte, err error) {
-	principals := []localiamPrincipal{}
+	principals := keyPrincipals(f, keys)
+	if sessionKey != "" {
+		principals = servicePrincipals(f)
+	}
 	data, specs = map[string][]byte{}, map[string][]byte{}
 	for _, a := range f.PodIdentity {
-		k, ok := keys[a.Key()]
-		if !ok {
-			continue
-		}
-		principals = append(principals, localiamPrincipal{
-			AccessKeyID: k.AccessKeyID, SecretKey: k.SecretAccessKey, Service: serviceName(a), ARN: a.RoleARN,
-		})
 		// A permissions block present but empty denies; absent would mean
 		// localiam's shared role, which grants everything.
 		perms := map[string]any{"elastiCache": false}
@@ -176,7 +188,7 @@ func localiamData(
 // withLocalIAM puts localiam in front of an instance with IAM database
 // authentication: mysqld moves to loopback, localiam's proxy takes the
 // instance's port (TLS for tokens, the master user's password beside them, as
-// RDS does), and a localiam server on loopback holds the keys and the policy
+// RDS does), and a localiam server on loopback holds the principals and the policy
 // the proxy verifies against.
 func withLocalIAM(
 	in Instance,
@@ -242,8 +254,8 @@ func sessionArgs(sessions bool) []string {
 	}
 }
 
-// localiamContainers are the localiam server, on loopback with the keys and
-// specs, and the proxy in front of mysqld that verifies through it.
+// localiamContainers are the localiam server, on loopback with the principals
+// and specs, and the proxy in front of mysqld that verifies through it.
 func localiamContainers(in Instance, f *config.File, r config.RDS, token string, sessions bool) []corev1.Container {
 	mount := []corev1.VolumeMount{
 		{Name: localiamVolume, MountPath: localiamDir, ReadOnly: true},

@@ -35,52 +35,95 @@ func podIdentitySecret(t *testing.T, cfg *podidentity.Config) *corev1.Secret {
 	}
 }
 
-// A re-install keeps every association's keys and id, declared or made at
-// run time, and marks which is which; a new association gets fresh ones.
-func TestSharedConfigKeepsKeysAndIDs(t *testing.T) {
-	prev := &podidentity.Config{Associations: []podidentity.Association{
-		{
-			ID: "a-declared", Namespace: "app", ServiceAccount: "api", RoleARN: role("api"),
-			Keys: podidentity.Keys{AccessKeyID: "ASIAAPI", SecretAccessKey: "s1"},
-		},
-		{
-			ID: "a-runtime", Namespace: "vc", ServiceAccount: "sync", RoleARN: role("sync"), Runtime: true,
-			Keys: podidentity.Keys{AccessKeyID: "ASIASYNC", SecretAccessKey: "s2"},
-		},
-	}}
-	c := &kube.Client{CS: fake.NewClientset(podIdentitySecret(t, prev))}
+// v050Config is a pod-identity Secret as kind-aws 0.5.0 wrote it, with a
+// static key pair per association.
+const v050Config = `{
+  "region": "us-east-1", "clusterName": "dev", "sessionKey": "` + testSessionKey + `",
+  "admin": {"accessKeyId": "KINDAWSADMIN00000000", "secretAccessKey": "admin-secret"},
+  "associations": [
+    {"accessKeyId": "ASIAKINDAWSAPI", "secretAccessKey": "static-api", "associationId": "a-declared",
+     "namespace": "app", "serviceAccount": "api", "roleArn": "arn:aws:iam::111122223333:role/api"},
+    {"accessKeyId": "ASIAKINDAWSSYNC", "secretAccessKey": "static-sync", "associationId": "a-runtime",
+     "namespace": "vc", "serviceAccount": "sync", "roleArn": "arn:aws:iam::111122223333:role/sync", "runtime": true}
+  ],
+  "runtime": [{"namespace": "vc", "serviceAccount": "sync", "roleArn": "arn:aws:iam::111122223333:role/sync"}]
+}`
+
+// A re-install keeps every association's id, declared or made at run time,
+// and marks which is which; a new association gets a fresh one. The session
+// key and the S3 admin's keys stay, so every credential a pod holds does.
+func TestSharedConfigKeepsIDsAndTheSessionKey(t *testing.T) {
+	c := &kube.Client{CS: fake.NewClientset(&corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: PodIdentitySecret, Namespace: Namespace},
+		Data:       map[string][]byte{"config.json": []byte(v050Config)},
+	})}
 	runtime := []config.Association{{Namespace: "vc", ServiceAccount: "sync", RoleARN: role("sync")}}
-	f := withRuntime(&config.File{Region: "us-east-1", PodIdentity: []config.Association{
-		{Namespace: "app", ServiceAccount: "api", RoleARN: role("api")},
-		{Namespace: "app", ServiceAccount: "new", RoleARN: role("new")},
-	}}, runtime)
+	f := withRuntime(&config.File{
+		Region: "us-east-1", S3: &config.S3{Port: 8333},
+		PodIdentity: []config.Association{
+			{Namespace: "app", ServiceAccount: "api", RoleARN: role("api")},
+			{Namespace: "app", ServiceAccount: "new", RoleARN: role("new")},
+		},
+	}, runtime)
 	cfg, err := sharedConfig(context.Background(), c, f, runtime)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]struct {
-		id, key string
+	for k, w := range map[string]struct {
+		id      string
 		runtime bool
-	}{
-		"app/api": {"a-declared", "ASIAAPI", false},
-		"vc/sync": {"a-runtime", "ASIASYNC", true},
-	}
-	for k, w := range want {
+	}{"app/api": {"a-declared", false}, "vc/sync": {"a-runtime", true}} {
 		ns, sa, _ := strings.Cut(k, "/")
-		a, ok := cfg.Find(ns, sa)
-		if !ok {
-			t.Fatalf("%s is missing", k)
-		}
-		if a.ID != w.id || a.AccessKeyID != w.key || a.Runtime != w.runtime {
-			t.Errorf("%s = id %s key %s runtime %v, want %+v", k, a.ID, a.AccessKeyID, a.Runtime, w)
+		if a, ok := cfg.Find(ns, sa); !ok || a.ID != w.id || a.Runtime != w.runtime {
+			t.Errorf("%s = %+v, want %+v", k, a, w)
 		}
 	}
 	n, ok := cfg.Find("app", "new")
-	if !ok || !strings.HasPrefix(n.ID, "a-") || n.AccessKeyID == "" || n.Runtime {
-		t.Errorf("a new association = %+v, want a fresh id and keys", n)
+	if !ok || !strings.HasPrefix(n.ID, "a-") || n.Runtime {
+		t.Errorf("a new association = %+v, want a fresh id", n)
 	}
 	if !reflect.DeepEqual(cfg.Runtime, runtime) {
 		t.Errorf("Runtime = %+v, want %+v", cfg.Runtime, runtime)
+	}
+	if cfg.SessionKey != testSessionKey || cfg.Admin == nil || cfg.Admin.SecretAccessKey != "admin-secret" {
+		t.Errorf("session key %q, admin %+v: not the cluster's", cfg.SessionKey, cfg.Admin)
+	}
+}
+
+// An install over a 0.5.0 cluster leaves no association's static key
+// anywhere: not in the config it stores, and not with a verifier
+// (kind-aws#65).
+func TestAnInstallRemovesTheStaticKeys(t *testing.T) {
+	c := &kube.Client{CS: fake.NewClientset(&corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: PodIdentitySecret, Namespace: Namespace},
+		Data:       map[string][]byte{"config.json": []byte(v050Config)},
+	})}
+	f, _ := iamTestFile()
+	f.S3 = &config.S3{Buckets: []string{"data"}, Port: 8333, Storage: "1Gi"}
+	runtime := []config.Association{{Namespace: "vc", ServiceAccount: "sync", RoleARN: role("sync")}}
+	_, objs := associationObjects(t, c, withRuntime(f, runtime), runtime)
+	seen := 0
+	for _, o := range objs {
+		s, ok := o.(*corev1.Secret)
+		if !ok {
+			continue
+		}
+		for k, v := range s.Data {
+			seen++
+			if b := string(v); strings.Contains(b, "ASIA") || strings.Contains(b, "static-") {
+				t.Errorf("Secret %s's %s holds an association's static key: %s", s.Name, k, b)
+			}
+			if k != principalsFile {
+				continue
+			}
+			want := `[{"service":"app.api"},{"service":"app.s3-only"},{"service":"vc.sync"}]`
+			if string(v) != want {
+				t.Errorf("Secret %s's principals are %s, want %s", s.Name, v, want)
+			}
+		}
+	}
+	if seen == 0 {
+		t.Fatal("no Secret was looked at")
 	}
 }
 

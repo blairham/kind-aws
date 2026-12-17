@@ -47,7 +47,7 @@ func associationObjects(
 	}
 	var objs []runtimeObject
 	for _, r := range f.RDS {
-		o, werr := withLocalIAM(DefaultInstance(), f, r, podIdentityKeys(cfg), cfg.SessionKey,
+		o, werr := withLocalIAM(DefaultInstance(), f, r, nil, cfg.SessionKey,
 			rdsObjects(DefaultInstance(), r))
 		if werr != nil {
 			t.Fatal(werr)
@@ -65,7 +65,7 @@ func associationObjects(
 	}
 	objs = append(objs, podIdentityObjects(Options{Image: "kind-aws:dev", ImageID: "sha256:1"}, cfgJSON,
 		map[string][]byte{"tls.crt": []byte("c")})...)
-	sts, err := stsObjects(DefaultInstance(), stsPrincipals(f, cfg), cfg.SessionKey)
+	sts, err := stsObjects(DefaultInstance(), servicePrincipals(f), cfg.SessionKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,12 +174,11 @@ func keys(m map[string]corev1.PodTemplateSpec) []string {
 // wait could never be satisfied, or be satisfied by files localiam never read.
 func TestLocalIAMHoldersExpectTheFilesLocalIAMReads(t *testing.T) {
 	f, r := iamTestFile()
-	cfg := &podidentity.Config{SessionKey: testSessionKey}
 	objs, err := withLocalIAM(DefaultInstance(), f, r, iamTestKeys(), testSessionKey, rdsObjects(DefaultInstance(), r))
 	if err != nil {
 		t.Fatal(err)
 	}
-	sts, err := stsObjects(DefaultInstance(), stsPrincipals(f, cfg), testSessionKey)
+	sts, err := stsObjects(DefaultInstance(), servicePrincipals(f), testSessionKey)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -324,8 +324,11 @@ grants as its session policy, which SeaweedFS also requires to allow, as STS doe
 `AssumeRole` (no grants is an explicit deny). So SeaweedFS is configured with no association, and a session keeps its
 S3 grants until it expires even once its association is deleted, as credentials EKS issued do. The STS stand-in and
 RDS IAM's localiam verify with `-session-key-file`, binding each session to its association, so deleting the
-association refuses its sessions there at once. The associations' older long-lived keys stay accepted, so pods that
-held them across an upgrade keep working until they refresh; the agent no longer hands them out.
+association refuses its sessions there at once.
+
+These are the only credentials an association has. kind-aws before 0.5.0 gave every pod of one the same static keys,
+which 0.5.0 still accepts and a later `install` removes. Pods holding credentials 0.5.0 issued carry on through it;
+pods still holding the older keys (for up to six hours after 0.5.0 was installed) need a restart.
 
 ### The STS stand-in
 

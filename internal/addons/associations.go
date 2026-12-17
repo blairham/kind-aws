@@ -23,8 +23,8 @@ import (
 
 // Runtime associations (kind-aws pod-identity create) are stored beside the
 // declared ones: their declarations in the pod-identity Secret's config
-// (podidentity.Config.Runtime), and their keys and ids in its Associations
-// like any other. A change is applied the way install applies kind-aws.yml's,
+// (podidentity.Config.Runtime), and their ids in its Associations like any
+// other. A change is applied the way install applies kind-aws.yml's,
 // from the file install last applied (ClusterConfigSecret) with the runtime
 // associations added, so the webhook, the agent, the S3 identities and RDS
 // IAM's localiam treat both kinds the same.
@@ -178,13 +178,13 @@ func changeAssociations(
 func applyAssociations(
 	ctx context.Context, w io.Writer, c *kube.Client, f *config.File, runtime []config.Association, o Options,
 ) (*podidentity.Config, error) {
-	// Built once: the S3 identities, the pod identity config and the RDS
-	// stand-ins' localiam must carry the same keys.
+	// Built once: SeaweedFS, the agent and every localiam must hold the same
+	// session key.
 	shared, err := sharedConfig(ctx, c, f, runtime)
 	if err != nil {
 		return nil, err
 	}
-	if err := rds(ctx, w, c, DefaultInstance(), f, podIdentityKeys(shared), shared.SessionKey); err != nil {
+	if err := rds(ctx, w, c, DefaultInstance(), f, nil, shared.SessionKey); err != nil {
 		return nil, err
 	}
 	if err := s3(ctx, w, c, f, shared); err != nil {

@@ -1,10 +1,10 @@
 # Security Policy
 
 kind-aws is a **local test tool**. Its stand-ins imitate AWS services so workloads run unchanged on a laptop; they
-are not security boundaries. The credentials it issues are local and long-lived, its databases and buckets hold
-whatever you seed them with, and it is built for clusters on machines and networks you control. Never expose what
-it publishes beyond your machine, and never point it at real credentials or data you cannot afford to have on a
-local disk.
+are not security boundaries. The credentials it issues are local (a pod's last six hours; the S3 admin's and a
+services instance's do not expire), its databases and buckets hold whatever you seed them with, and it is built for
+clusters on machines and networks you control. Never expose what it publishes beyond your machine, and never point it
+at real credentials or data you cannot afford to have on a local disk.
 
 ## What kind-aws can do
 
