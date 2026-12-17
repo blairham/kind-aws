@@ -17,6 +17,10 @@ Errors go to standard error and the exit code is 1.
 | [`push`](#push) | Push docker images into the ECR stand-in, by their ECR names |
 | [`load`](#load) | Load docker images into the nodes, in place of pulls from a private registry |
 | [`kubeconfig`](#kubeconfig) | Print the path of the cluster's kubeconfig |
+| [`pod-identity`](#pod-identity) | Create, delete and list Pod Identity associations on a running cluster |
+| [`pod-identity create`](#pod-identity-create) | Associate a service account with a role (aws eks create-pod-identity-association) |
+| [`pod-identity delete`](#pod-identity-delete) | Delete an association (aws eks delete-pod-identity-association) |
+| [`pod-identity list`](#pod-identity-list) | List the associations (aws eks list-pod-identity-associations) |
 | [`s3`](#s3) | Work with the S3 stand-in (sync, env) |
 | [`s3 env`](#s3-env) | Print variables that point AWS tools at the S3 stand-in |
 | [`s3 sync`](#s3-sync) | Upload a local directory into an S3 stand-in bucket |
@@ -279,6 +283,196 @@ General Options:
     saying so on stderr only then. Nothing else in it changes, and never
     your current context. delete always removes the context. kind-aws's
     own kubeconfig (-kubeconfig) is kept current either way.
+```
+
+## pod-identity
+
+Create, delete and list Pod Identity associations on a running cluster.
+
+```text
+Usage: kind-aws pod-identity <subcommand> [options]
+
+  EKS Pod Identity associations made at run time, as aws eks
+  create-pod-identity-association, delete-pod-identity-association and
+  list-pod-identity-associations make them on EKS. kind-aws.yml's
+  podIdentity: associations are applied by install; these sit beside them
+  and are treated the same way by the webhook, the agent, the S3 stand-in
+  and RDS IAM database authentication. Install keeps them.
+
+  An association names a namespace and service account of the cluster
+  itself. A pod synced from a vcluster runs as the vcluster's host-side
+  service account when the vcluster syncs service accounts to the host
+  (sync.toHost.serviceAccounts.enabled), so its association names that one.
+```
+
+## pod-identity create
+
+Associate a service account with a role (aws eks create-pod-identity-association).
+
+```text
+Usage: kind-aws pod-identity create [options]
+
+  Create a Pod Identity association: pods created from now on running as the
+  service account get the role's credentials, allowed what the grants say.
+  It returns once the webhook and the agent (and the S3 stand-in and RDS IAM
+  instances, when it grants them anything) have rolled to it. It prints the
+  association's id, a-..., as EKS does; a service account that already has
+  an association is refused.
+
+    kind-aws pod-identity create -cluster dev -namespace app \
+      -service-account data-sync -role-arn arn:aws:iam::000000000000:role/data-sync \
+      -s3-read my-bucket
+
+  or, with one entry in kind-aws.yml's podIdentity: shape:
+
+    kind-aws pod-identity create -cluster dev -f association.yml
+
+General Options:
+
+  -c, -config=<path>
+    The kind-aws.yml describing the cluster. Defaults to ./kind-aws.yml.
+
+  -kubeconfig=<path>
+    Where the cluster's kubeconfig is written and read. Defaults to
+    $XDG_STATE_HOME/kind-aws/<name>/kubeconfig (~/.local/state/...).
+
+  -no-merge-context
+    Leave your kubeconfig alone this time. By default every command that
+    finds the cluster running and reachable (create, install, status,
+    load, push, s3, trust, kubeconfig) makes sure your kubeconfig
+    (KUBECONFIG's, else ~/.kube/config) has its context, kind-<name>: a
+    missing one is added and a stale one (an old API server port) updated,
+    saying so on stderr only then. Nothing else in it changes, and never
+    your current context. delete always removes the context. kind-aws's
+    own kubeconfig (-kubeconfig) is kept current either way.
+
+Options:
+
+  -cluster=<name>
+    The kind-aws cluster, reached through kind-aws's own kubeconfig as the
+    other commands reach it. Without -cluster or -context, the cluster
+    kind-aws.yml (-c) names.
+
+  -context=<name>
+    A kube context naming the cluster instead, in the kubeconfig -kubeconfig
+    names (default: KUBECONFIG's files, else ~/.kube/config), which is only
+    read. Your current context is never used or changed.
+
+  -json
+    Print the result as JSON, shaped as the EKS API's.
+
+  -n, -namespace=<name>, -service-account=<name>, -role-arn=<arn>
+    The service account and the role. Required unless -f is given.
+
+  -s3-read=<bucket>, -s3-write=<bucket>
+    S3 stand-in buckets the role may read, or read and write. Repeatable.
+
+  -rds-connect=<arn>
+    An rds-db:connect resource the role is granted,
+    arn:aws:rds-db:<region>:<account>:dbuser:<resource-id>/<db-user>.
+    Repeatable.
+
+  -f, -file=<path>
+    A YAML file with one association, as kind-aws.yml's podIdentity:
+    entries are written (namespace, serviceAccount, roleArn, s3, rds).
+```
+
+## pod-identity delete
+
+Delete an association (aws eks delete-pod-identity-association).
+
+```text
+Usage: kind-aws pod-identity delete [options] -association-id=<id>
+
+  Delete an association that pod-identity create made. Running pods keep
+  the credentials they hold until they expire, as on EKS; new requests for
+  credentials are refused. One kind-aws.yml declares is refused: remove it
+  there and run kind-aws install. An unknown id is an error.
+
+General Options:
+
+  -c, -config=<path>
+    The kind-aws.yml describing the cluster. Defaults to ./kind-aws.yml.
+
+  -kubeconfig=<path>
+    Where the cluster's kubeconfig is written and read. Defaults to
+    $XDG_STATE_HOME/kind-aws/<name>/kubeconfig (~/.local/state/...).
+
+  -no-merge-context
+    Leave your kubeconfig alone this time. By default every command that
+    finds the cluster running and reachable (create, install, status,
+    load, push, s3, trust, kubeconfig) makes sure your kubeconfig
+    (KUBECONFIG's, else ~/.kube/config) has its context, kind-<name>: a
+    missing one is added and a stale one (an old API server port) updated,
+    saying so on stderr only then. Nothing else in it changes, and never
+    your current context. delete always removes the context. kind-aws's
+    own kubeconfig (-kubeconfig) is kept current either way.
+
+Options:
+
+  -cluster=<name>
+    The kind-aws cluster, reached through kind-aws's own kubeconfig as the
+    other commands reach it. Without -cluster or -context, the cluster
+    kind-aws.yml (-c) names.
+
+  -context=<name>
+    A kube context naming the cluster instead, in the kubeconfig -kubeconfig
+    names (default: KUBECONFIG's files, else ~/.kube/config), which is only
+    read. Your current context is never used or changed.
+
+  -json
+    Print the result as JSON, shaped as the EKS API's.
+
+  -association-id=<id>
+    The association, a-..., as create and list print it. Required.
+```
+
+## pod-identity list
+
+List the associations (aws eks list-pod-identity-associations).
+
+```text
+Usage: kind-aws pod-identity list [options]
+
+  List the cluster's associations, kind-aws.yml's and pod-identity create's,
+  optionally only those of a namespace or service account.
+
+General Options:
+
+  -c, -config=<path>
+    The kind-aws.yml describing the cluster. Defaults to ./kind-aws.yml.
+
+  -kubeconfig=<path>
+    Where the cluster's kubeconfig is written and read. Defaults to
+    $XDG_STATE_HOME/kind-aws/<name>/kubeconfig (~/.local/state/...).
+
+  -no-merge-context
+    Leave your kubeconfig alone this time. By default every command that
+    finds the cluster running and reachable (create, install, status,
+    load, push, s3, trust, kubeconfig) makes sure your kubeconfig
+    (KUBECONFIG's, else ~/.kube/config) has its context, kind-<name>: a
+    missing one is added and a stale one (an old API server port) updated,
+    saying so on stderr only then. Nothing else in it changes, and never
+    your current context. delete always removes the context. kind-aws's
+    own kubeconfig (-kubeconfig) is kept current either way.
+
+Options:
+
+  -cluster=<name>
+    The kind-aws cluster, reached through kind-aws's own kubeconfig as the
+    other commands reach it. Without -cluster or -context, the cluster
+    kind-aws.yml (-c) names.
+
+  -context=<name>
+    A kube context naming the cluster instead, in the kubeconfig -kubeconfig
+    names (default: KUBECONFIG's files, else ~/.kube/config), which is only
+    read. Your current context is never used or changed.
+
+  -json
+    Print the result as JSON, shaped as the EKS API's.
+
+  -n, -namespace=<name>, -service-account=<name>
+    Only the associations of this namespace, or service account.
 ```
 
 ## s3

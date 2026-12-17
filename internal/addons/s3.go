@@ -47,9 +47,55 @@ func HostS3Endpoint(f *config.File) string {
 	return fmt.Sprintf("http://%s:%d", f.LoadBalancer.Address, f.S3.Port)
 }
 
-// sharedConfig builds the pod identity config, keeping any keys already
-// issued so a re-install does not invalidate credentials pods hold.
-func sharedConfig(ctx context.Context, c *kube.Client, f *config.File) (*podidentity.Config, error) {
+// sharedConfig builds the pod identity config, keeping any keys and ids
+// already issued so a re-install does not invalidate credentials pods hold.
+// f's associations are kind-aws.yml's and the runtime ones together
+// (withRuntime); runtime says which are which.
+func sharedConfig(
+	ctx context.Context, c *kube.Client, f *config.File, runtime []config.Association,
+) (*podidentity.Config, error) {
+	prev, err := previousConfig(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	cfg := &podidentity.Config{Region: f.Region, Runtime: runtime}
+	if f.S3 != nil {
+		cfg.S3Endpoint = S3Endpoint(f)
+		cfg.Buckets = f.S3.Buckets
+		cfg.Admin = prev.Admin
+		if cfg.Admin == nil {
+			cfg.Admin = &podidentity.Keys{AccessKeyID: "KINDAWSADMIN" + randomHex(4), SecretAccessKey: randomHex(20)}
+		}
+	}
+	isRuntime := map[string]bool{}
+	for _, a := range runtime {
+		isRuntime[a.Key()] = true
+	}
+	for _, a := range f.PodIdentity {
+		as := podidentity.Association{
+			Namespace: a.Namespace, ServiceAccount: a.ServiceAccount, RoleARN: a.RoleARN, Runtime: isRuntime[a.Key()],
+		}
+		old, ok := prev.Find(a.Namespace, a.ServiceAccount)
+		if ok && old.AccessKeyID != "" {
+			as.Keys = old.Keys
+		} else {
+			as.Keys = podidentity.Keys{AccessKeyID: "ASIAKINDAWS" + randomHex(5), SecretAccessKey: randomHex(20)}
+		}
+		// A deleted and re-created association is a new one, as on EKS: an
+		// id is kept only while the association stays of the same kind.
+		if ok && old.ID != "" && old.Runtime == as.Runtime {
+			as.ID = old.ID
+		} else {
+			as.ID = podidentity.NewAssociationID()
+		}
+		cfg.Associations = append(cfg.Associations, as)
+	}
+	return cfg, nil
+}
+
+// previousConfig is the pod identity config the cluster has now, empty
+// before the first install.
+func previousConfig(ctx context.Context, c *kube.Client) (*podidentity.Config, error) {
 	prev := &podidentity.Config{}
 	data, err := existingSecret(ctx, c, PodIdentitySecret)
 	if err != nil {
@@ -62,25 +108,7 @@ func sharedConfig(ctx context.Context, c *kube.Client, f *config.File) (*podiden
 			return nil, fmt.Errorf("the %s Secret's config.json: %w", PodIdentitySecret, err)
 		}
 	}
-	cfg := &podidentity.Config{Region: f.Region}
-	if f.S3 != nil {
-		cfg.S3Endpoint = S3Endpoint(f)
-		cfg.Buckets = f.S3.Buckets
-		cfg.Admin = prev.Admin
-		if cfg.Admin == nil {
-			cfg.Admin = &podidentity.Keys{AccessKeyID: "KINDAWSADMIN" + randomHex(4), SecretAccessKey: randomHex(20)}
-		}
-	}
-	for _, a := range f.PodIdentity {
-		as := podidentity.Association{Namespace: a.Namespace, ServiceAccount: a.ServiceAccount, RoleARN: a.RoleARN}
-		if old, ok := prev.Find(a.Namespace, a.ServiceAccount); ok && old.AccessKeyID != "" {
-			as.Keys = old.Keys
-		} else {
-			as.Keys = podidentity.Keys{AccessKeyID: "ASIAKINDAWS" + randomHex(5), SecretAccessKey: randomHex(20)}
-		}
-		cfg.Associations = append(cfg.Associations, as)
-	}
-	return cfg, nil
+	return prev, nil
 }
 
 // seaweedIdentity is one entry of SeaweedFS's S3 identity config.

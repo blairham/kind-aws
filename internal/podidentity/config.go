@@ -8,10 +8,14 @@
 package podidentity
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"math/big"
 	"os"
 	"path/filepath"
+
+	"github.com/blairham/kind-aws/internal/config"
 )
 
 // The EKS Pod Identity contract, as the AWS SDKs read it.
@@ -32,6 +36,10 @@ type Config struct {
 	Admin        *Keys         `json:"admin,omitempty"`
 	Buckets      []string      `json:"buckets,omitempty"`
 	Associations []Association `json:"associations"`
+	// Runtime are the associations made with kind-aws pod-identity create,
+	// as declared (their grants); kind-aws.yml's are in the file. Each is
+	// also in Associations, with its keys and id, like a declared one.
+	Runtime []config.Association `json:"runtime,omitempty"`
 }
 
 // Keys are an S3 identity's access key pair.
@@ -43,9 +51,46 @@ type Keys struct {
 // Association is one service account's role and the keys it is given.
 type Association struct {
 	Keys
+	// ID is the association's id, as EKS gives one (a-...): kept across
+	// installs for as long as the association exists.
+	ID             string `json:"associationId,omitempty"`
 	Namespace      string `json:"namespace"`
 	ServiceAccount string `json:"serviceAccount"`
 	RoleARN        string `json:"roleArn"`
+	// Runtime is set for an association made with kind-aws pod-identity
+	// create rather than declared in kind-aws.yml.
+	Runtime bool `json:"runtime,omitempty"`
+}
+
+// idAlphabet and idLength are EKS's association ids: a- and 17 lowercase
+// letters and digits (a-abcdefghijk012345).
+const (
+	idAlphabet = "abcdefghijklmnopqrstuvwxyz0123456789"
+	idLength   = 17
+)
+
+// NewAssociationID is a fresh association id, shaped as EKS's are.
+func NewAssociationID() string {
+	b := make([]byte, idLength)
+	n := big.NewInt(int64(len(idAlphabet)))
+	for i := range b {
+		k, err := rand.Int(rand.Reader, n)
+		if err != nil {
+			panic(err) // crypto/rand never fails on supported platforms
+		}
+		b[i] = idAlphabet[k.Int64()]
+	}
+	return "a-" + string(b)
+}
+
+// FindID returns the association with an id.
+func (c *Config) FindID(id string) (*Association, bool) {
+	for i := range c.Associations {
+		if c.Associations[i].ID == id {
+			return &c.Associations[i], true
+		}
+	}
+	return nil, false
 }
 
 // Find returns the association for a service account.

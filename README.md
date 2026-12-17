@@ -230,6 +230,39 @@ holds is accepted by docker and silently reaches that other process. `create`, `
 every published port from this machine, and name the process when the answer is not the cluster's proxy. A Service
 whose port docker refuses outright gets no address in its status.
 
+### Pod Identity associations at run time
+
+`kind-aws pod-identity create`, `delete` and `list` change a running cluster's associations as `aws eks
+create-pod-identity-association`, `delete-` and `list-` do on EKS, without editing kind-aws.yml:
+
+```sh
+kind-aws pod-identity create -cluster dev -namespace app -service-account data-sync \
+  -role-arn arn:aws:iam::000000000000:role/data-sync -s3-read my-bucket   # prints a-...
+kind-aws pod-identity create -cluster dev -f association.yml   # one podIdentity: entry
+kind-aws pod-identity list   -cluster dev -namespace app -json
+kind-aws pod-identity delete -cluster dev -association-id a-0123456789abcdefg
+```
+
+They take the same grants as a `podIdentity:` entry (`-s3-read`, `-s3-write`, `-rds-connect`) and are treated the
+same way: the webhook, the agent, the S3 identities and RDS IAM's localiam see both kinds, and `install` keeps the
+runtime ones (it refuses a file that now declares one of them; delete it first). Each has an id, `a-` and 17
+characters as EKS's, kept for as long as it exists. A service account has one association, as on EKS. `create`
+returns once every add-on that reads associations has rolled to the change, so a pod created after it is matched.
+`-cluster` reaches the cluster through kind-aws's own kubeconfig; `-context` names a kube context instead (in
+`-kubeconfig`, else KUBECONFIG's files). Only a cluster `kind-aws create` made has Pod Identity: a services instance
+is refused (its `podIdentity:` entries are static keys), and a cluster installed by an older kind-aws needs one
+`kind-aws install` first, which records the file the changes are applied from (the `kind-aws/kind-aws-config`
+Secret). Changes are serialized by a Lease, `kind-aws/pod-identity-associations`.
+
+**Pods in a vcluster.** An association names the cluster's own namespace and service account, as on EKS. A pod a
+vcluster syncs runs on this cluster, so its association names its host-side service account; that exists only when
+the vcluster syncs service accounts (`sync.toHost.serviceAccounts.enabled: true`, vcluster 0.38). Without it every
+synced pod runs as `vc-workload-<vcluster>` and no association can single one out. vcluster 0.38 names the synced
+account `<name>-x-<namespace>-x-<vcluster>` in the vcluster's host namespace (over 63 characters, the first 52, a
+`-` and the first 10 hex digits of the full name's SHA-256). For `AWS_ENDPOINT_URL_S3` to resolve in the vcluster,
+replicate the S3 stand-in's Service into it (`networking.replicateServices.fromHost: [{from: kind-aws/s3, to:
+kind-aws/s3}]`). kind-compose-provider does both for each run.
+
 ### The ALB stand-in
 
 An Ingress written for EKS runs unchanged: the router serves every Ingress of class `alb` (also by the
