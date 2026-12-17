@@ -33,18 +33,26 @@ const (
 	StateConfigMap = "kind-aws-services"
 	stateCreated   = "namespace-created"
 	stateEndpoints = "endpoints"
+	// stateRegion and stateBuckets are recorded for an instance with S3.
+	stateRegion    = "region"
+	stateBuckets   = "s3-buckets"
 	componentState = "services"
 )
 
 // serviceComponents label the data services' objects, as labels() writes
 // them: what uninstall removes and status lists.
-var serviceComponents = []string{componentRDS, componentElastiCache, componentMSK, componentSTS}
+var serviceComponents = []string{
+	componentRDS, componentElastiCache, componentMSK, componentS3, componentSTS, componentIAM,
+}
 
 // The data services' component labels.
 const (
 	componentRDS         = "rds"
 	componentElastiCache = "elasticache"
 	componentMSK         = "msk"
+	componentS3          = "s3"
+	// componentIAM labels a services instance's static keys (IAMKeysSecret).
+	componentIAM = "iam"
 )
 
 const (
@@ -91,11 +99,14 @@ func InstallServices(ctx context.Context, w io.Writer, c *kube.Client, f *config
 	if err := corednsRewrite(ctx, w, c, in, eps); err != nil {
 		return err
 	}
-	if err := c.Apply(ctx, w, stateObject(in, created, eps)); err != nil {
+	if err := c.Apply(ctx, w, stateObject(in, f, created, eps)); err != nil {
 		return err
 	}
 	output.Progress(w, "waiting for the services to be ready")
-	return waitServices(ctx, c, in, f, 5*time.Minute)
+	if err := waitServices(ctx, c, in, f, 5*time.Minute); err != nil {
+		return err
+	}
+	return createBuckets(ctx, w, c, in, f)
 }
 
 // applyServices applies the instance's CA, when a stand-in serves TLS, and
@@ -120,6 +131,9 @@ func applyServices(ctx context.Context, w io.Writer, c *kube.Client, in Instance
 			return err
 		}
 	} else if err := applySTS(ctx, w, c, in, instanceSTSPrincipals(f, keys), ""); err != nil {
+		return err
+	}
+	if err := instanceS3(ctx, w, c, in, f, keys); err != nil {
 		return err
 	}
 	if err := elasticache(ctx, w, c, in, f); err != nil {
@@ -166,19 +180,23 @@ func servicesCA(ctx context.Context, w io.Writer, c *kube.Client, in Instance) e
 	return applyIssuers(ctx, w, c, instanceCA(in))
 }
 
-// stateObject records the instance: whether it created its namespace, and
-// the names its CoreDNS section rewrites.
-func stateObject(in Instance, created bool, eps []endpoint) *corev1.ConfigMap {
+// stateObject records the instance: whether it created its namespace, the
+// names its CoreDNS section rewrites, and its S3 buckets and region.
+func stateObject(in Instance, f *config.File, created bool, eps []endpoint) *corev1.ConfigMap {
 	lines := make([]string, 0, len(eps))
 	for _, e := range eps {
 		lines = append(lines, e.Name+" "+e.Service)
 	}
+	data := map[string]string{
+		stateCreated:   fmt.Sprint(created),
+		stateEndpoints: strings.Join(lines, "\n"),
+	}
+	if f.S3 != nil {
+		data[stateRegion], data[stateBuckets] = f.Region, strings.Join(f.S3.Buckets, "\n")
+	}
 	return &corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{Name: StateConfigMap, Namespace: in.Namespace, Labels: labels(componentState)},
-		Data: map[string]string{
-			stateCreated:   fmt.Sprint(created),
-			stateEndpoints: strings.Join(lines, "\n"),
-		},
+		Data:       data,
 	}
 }
 
@@ -204,8 +222,17 @@ func waitServices(ctx context.Context, c *kube.Client, in Instance, f *config.Fi
 			return err
 		}
 	}
-	// A kind-aws cluster's STS stand-in is Pod Identity's, waited for there.
-	if in.Namespace != Namespace && len(f.IAMInstances()) > 0 && len(f.PodIdentity) > 0 {
+	// A kind-aws cluster's S3 and STS stand-ins are Pod Identity's, waited
+	// for there.
+	if in.Namespace == Namespace {
+		return nil
+	}
+	if f.S3 != nil {
+		if err := c.WaitDeployment(ctx, in.Namespace, s3Name, timeout); err != nil {
+			return err
+		}
+	}
+	if f.NeedsIAMKeys() {
 		return c.WaitDeployment(ctx, in.Namespace, stsName, timeout)
 	}
 	return nil
@@ -278,6 +305,7 @@ func deleteOwned(ctx context.Context, w io.Writer, c *kube.Client, ns string) er
 		// A StatefulSet's claims carry its selector's labels.
 		{"v1", "PersistentVolumeClaim", rdsInstance},
 		{"v1", "PersistentVolumeClaim", mskCluster},
+		{"v1", "PersistentVolumeClaim", servicesSelector(componentS3)},
 	} {
 		names, derr := c.DeleteAll(ctx, d.apiVersion, d.kind, ns, d.selector)
 		if derr != nil {
@@ -309,6 +337,9 @@ type Workload struct {
 // Status is an instance as the cluster has it.
 type Status struct {
 	EKSWarning string
+	// S3Endpoint is the S3 stand-in's in-cluster URL, when it has one.
+	S3Endpoint string
+	S3Buckets  []string
 	Section    []string
 	Recorded   []string
 	Workloads  []Workload
@@ -335,6 +366,10 @@ func ServicesStatus(ctx context.Context, c *kube.Client, ns string) (*Status, er
 			}
 		}
 	}
+	if s.S3Endpoint, err = instanceS3Endpoint(ctx, c, ns); err != nil {
+		return nil, err
+	}
+	s.S3Buckets = strings.Fields(st.Data[stateBuckets])
 	if s.Workloads, err = workloads(ctx, c, ns); err != nil {
 		return nil, err
 	}

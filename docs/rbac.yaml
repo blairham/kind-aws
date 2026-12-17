@@ -27,7 +27,8 @@ rules:
   - apiGroups: [cert-manager.io]
     resources: [certificates, issuers]
     verbs: [get, list, create, update, patch, delete]
-  # Reaching a stand-in from your machine: kubectl port-forward.
+  # Reaching a stand-in from your machine: kubectl port-forward, and how
+  # install creates S3 buckets and s3 sync uploads.
   - apiGroups: [""]
     resources: [pods]
     verbs: [get, list]

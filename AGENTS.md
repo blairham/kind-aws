@@ -2,7 +2,7 @@
 
 A local AWS. Today: a kind cluster shaped like EKS (node groups, Pod Identity, ECR, ALB, ACM, metrics-server), with
 stand-ins for RDS, ElastiCache, MSK, S3 and STS; and the services layer, which installs the data services (RDS,
-ElastiCache, MSK) into any cluster as a namespaced instance (`kind-aws services`). README.md describes what each
+ElastiCache, MSK, S3) into any cluster as a namespaced instance (`kind-aws services`). README.md describes what each
 stand-in does. The parent `AGENTS.md` (blairham) applies.
 
 The repository is `blairham/kind-aws`, public, renamed from `blairham/kind-eks` (#28; GitHub redirects the old URLs).
@@ -53,8 +53,8 @@ is always generated under `kind-aws`.
   kind-aws cluster's install is `DefaultInstance()` (namespace `kind-aws`, the `kind-aws-ca` ClusterIssuer) and must
   stay byte-identical (`TestDefaultInstanceIsUnchanged`: a changed volume claim template fails every existing
   cluster's next install). `services install` makes other instances, each with a namespaced CA Issuer and a
-  `kind-aws-services` state ConfigMap; uninstall deletes by the `app.kubernetes.io/component` labels (`rds`, `sts`,
-  `elasticache`, `msk`, `ca`), so a new data service's objects carry its component label. The block has one section
+  `kind-aws-services` state ConfigMap; uninstall deletes by the `app.kubernetes.io/component` labels
+  (`serviceComponents`, and `ca`), so a new data service's objects carry its component label. The block has one section
   per instance (`# kind-aws: instance <namespace>`); rules before any section header are a pre-section block and
   belong to the default instance (`TestCorefileLegacyBlockMigrates`). A name may belong to one section only
   (`refuseShared`). On k3s (detected in `customImportDir`: CoreDNS mounts the whole `coredns-custom` ConfigMap and the
@@ -62,6 +62,13 @@ is always generated under `kind-aws`.
   section is a key of its own there, `kind-aws-<namespace>.override` (`internal/addons/corednscustom.go`), and the
   Corefile is never written. Names in the shared code (Instance, endpoints, sections, CA, state) stay cloud-neutral
   for a later kind-gcp or kind-azure; AWS-specific things are named as AWS.
+- `internal/addons/instances3.go` — S3 in a services instance. `seaweedObjects` (s3.go) is shared; what differs is who
+  SeaweedFS knows: a kind-aws cluster's verifies sessions (`-s3.iam.config`, no association in its config), an
+  instance's holds the `kind-aws-iam` Secret's static keys as identities scoped to the granted buckets
+  (`s3Actions`), so a changed grant rolls it. Pods are given the explicit endpoint; the real S3 names are never
+  rewritten (pods do not trust the instance's CA). The machine side (buckets at install, `s3 sync`) goes through
+  `kube.Client.Forward`. An S3 grant without an `s3:` section is accepted by `LoadServices`: kind-compose-provider's
+  files carry grants for the host cluster's S3.
 - `internal/config/elasticache.go` — the ElastiCache stand-in's config: `aws_elasticache_replication_group`'s
   arguments in camelCase (README maps each one, for a future `kind-aws import` from `terraform show -json`), AWS's
   rules (cited in the code), and `cacheVersions`, the engine versions ElastiCache offers, each with its pinned image.
@@ -169,5 +176,7 @@ its AWS broker names, metadata returns those names, with `clientBroker: TLS` a p
 SCRAM a wrong password is; a pushed ECR image runs, an unpushed one fails with NotFound, and with the mirror
 removed the pushed one fails against AWS (the control). For the services layer: on a plain `kind create cluster`
 cluster, two instances in two namespaces, each reachable by its AWS names, an undeclared name not rewritten, and
-uninstalling one leaving the other (and its section) intact; on a cluster made by the previous release, `install`
+uninstalling one leaving the other (and its section) intact; with `s3:`, on kind and on k3s, a pod with its
+association's keys writes and reads its bucket, is refused an ungranted bucket and the other instance, and STS
+answers for the same keys; on a cluster made by the previous release, `install`
 migrating the block in place with the data services unchanged.

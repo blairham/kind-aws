@@ -91,7 +91,7 @@ func TestS3IAMConfigHoldsNoAssociation(t *testing.T) {
 
 // The S3 stand-in runs with the IAM config.
 func TestS3RunsWithTheIAMConfig(t *testing.T) {
-	d := s3Deployment(map[string]string{}, map[string]string{}, "h")
+	d := s3Deployment(DefaultInstance(), map[string]string{}, map[string]string{}, "h", true)
 	if !slices.Contains(d.Spec.Template.Spec.Containers[0].Args, "-s3.iam.config=/etc/seaweedfs/iam.json") {
 		t.Errorf("args %v", d.Spec.Template.Spec.Containers[0].Args)
 	}

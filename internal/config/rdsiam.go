@@ -68,6 +68,13 @@ func (f *File) IAMInstances() []RDS {
 	return out
 }
 
+// NeedsIAMKeys reports whether a services instance of f has static keys:
+// there are associations to give them to, and a stand-in (RDS with IAM
+// database authentication, or S3) that takes them.
+func (f *File) NeedsIAMKeys() bool {
+	return len(f.PodIdentity) > 0 && (len(f.IAMInstances()) > 0 || f.S3 != nil)
+}
+
 // RDSConnectUser is the database user association a may connect to instance
 // r as: a name, * for any, or false for none. Validate has refused anything
 // it cannot answer with one.

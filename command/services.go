@@ -20,17 +20,18 @@ type ServicesCommand struct{ Meta }
 
 // Synopsis implements cli.Command.
 func (c *ServicesCommand) Synopsis() string {
-	return "Install the data services (RDS, ElastiCache, MSK) into any cluster"
+	return "Install the data services (RDS, ElastiCache, MSK, S3) into any cluster"
 }
 
 // Help implements cli.Command.
 func (c *ServicesCommand) Help() string {
 	return `Usage: kind-aws services <subcommand> [options]
 
-  The services layer: the RDS, ElastiCache and MSK stand-ins alone, at the
-  endpoint names kind-aws.yml declares, installed into any cluster (a plain
-  kind cluster, k3s, a namespace of a shared dev EKS cluster) as an instance
-  in a namespace. Its stand-ins, Secrets, Services and state live there,
+  The services layer: the RDS, ElastiCache, MSK and S3 stand-ins alone,
+  installed into any cluster (a plain kind cluster, k3s, a namespace of a
+  shared dev EKS cluster) as an instance in a namespace. The first three
+  answer at the endpoint names kind-aws.yml declares; S3 is reached at an
+  endpoint URL of the instance's own, which services status prints. Its stand-ins, Secrets, Services and state live there,
   and it owns its own section of the CoreDNS block, so instances in other
   namespaces of the same cluster never clobber each other. Nodes, registry
   mirrors, load balancers and Pod Identity are never touched.
@@ -64,7 +65,8 @@ func servicesOptionsUsage(file bool) string {
 	if file {
 		s = `
   -f, -c, -config=<path>
-    The kind-aws.yml whose rds, elasticache and msk sections to install.
+    The kind-aws.yml whose rds, elasticache, msk and s3 sections to
+    install, and whose podIdentity entries get static keys (below).
     Defaults to ./kind-aws.yml. Its other sections must parse but are
     ignored.
 ` + s
@@ -149,11 +151,18 @@ func (c *ServicesInstallCommand) Help() string {
 	return strings.TrimSpace(`
 Usage: kind-aws services install -context <ctx> -namespace <ns> [options]
 
-  Install kind-aws.yml's rds, elasticache and msk sections into the
+  Install kind-aws.yml's rds, elasticache, msk and s3 sections into the
   namespace as one instance, and wait for them to be ready: each stand-in
   runs there, and CoreDNS answers each endpoint name the file declares with
   it, in the instance's own section of the managed block. Only those names
   are rewritten. A name another instance already rewrites is refused.
+
+  S3 is not rewritten: a pod is pointed at it with AWS_ENDPOINT_URL_S3
+  (services status prints the URL) and path-style addressing. Without Pod
+  Identity, each podIdentity entry gets static keys in the kind-aws-iam
+  Secret (<namespace>.<serviceAccount>.AWS_ACCESS_KEY_ID and
+  .AWS_SECRET_ACCESS_KEY), with the entry's s3 and rds grants. The buckets
+  are created through a port forward.
 
   TLS (ElastiCache transit encryption, MSK's TLS listeners) comes from a CA
   of the instance's own, a namespaced cert-manager Issuer. The cluster's
@@ -274,7 +283,8 @@ func (c *ServicesStatusCommand) Help() string {
 Usage: kind-aws services status -context <ctx> -namespace <ns> [options]
 
   Show the instance in the namespace: each stand-in and its readiness, the
-  endpoint names its CoreDNS section rewrites, and the port-forwards that
+  endpoint names its CoreDNS section rewrites, the S3 stand-in's endpoint
+  and buckets, and the port-forwards that
   reach each stand-in from this machine through the API server. Works on a
   kind-aws cluster's own instance too (-namespace kind-aws).
 
@@ -309,7 +319,9 @@ func (c *ServicesStatusCommand) Run(args []string) int {
 		}
 		c.UI.Output(fmt.Sprintf("  %-12s %-40s %d/%d %s", wl.Component, wl.Kind+"/"+wl.Name, wl.Ready, wl.Want, mark))
 	}
-	c.UI.Output("\ncoredns rewrites:")
+	if len(s.Section)+len(s.Recorded) > 0 { // S3 alone has none
+		c.UI.Output("\ncoredns rewrites:")
+	}
 	have := map[string]bool{}
 	for _, n := range s.Section {
 		have[n] = true
@@ -319,6 +331,12 @@ func (c *ServicesStatusCommand) Run(args []string) int {
 		if !have[n] {
 			c.UI.Output("  " + n + " MISSING (run services install again)")
 			code = 1
+		}
+	}
+	if s.S3Endpoint != "" {
+		c.UI.Output("\ns3 (AWS_ENDPOINT_URL_S3, path-style):\n  " + s.S3Endpoint)
+		for _, b := range s.S3Buckets {
+			c.UI.Output("  s3://" + b)
 		}
 	}
 	if len(s.Forwards) > 0 {

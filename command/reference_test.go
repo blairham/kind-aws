@@ -25,6 +25,7 @@ var optionsOf = map[string]any{
 	cmdInstall:      InstallOptions{},
 	cmdLoad:         LoadOptions{},
 	cmdS3Sync:       S3SyncOptions{},
+	cmdS3Env:        S3EnvOptions{},
 	cmdWebhook:      WebhookOptions{},
 	cmdAgent:        AgentOptions{},
 	cmdLBController: LBControllerOptions{},
