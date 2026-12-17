@@ -111,3 +111,16 @@ func TestAServiceAccountHasOneAssociation(t *testing.T) {
 		t.Fatalf("two service accounts: %v", err)
 	}
 }
+
+// An instance with IAM database authentication serves TLS from the CA, so the
+// CA comes with it; one without needs none.
+func TestIAMInstanceNeedsTheCA(t *testing.T) {
+	f := &File{RDS: []RDS{{Endpoint: "db.abc.us-east-1.rds.amazonaws.com"}}}
+	if f.NeedsCA() {
+		t.Error("an instance without IAM authentication needs no CA")
+	}
+	f.RDS[0].IAMDatabaseAuthenticationEnabled = true
+	if !f.NeedsCA() || !f.ServicesNeedCA() {
+		t.Error("an instance with IAM authentication needs the CA")
+	}
+}

@@ -17,6 +17,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/util/intstr"
 
 	"github.com/blairham/kind-aws/internal/config"
@@ -27,7 +28,7 @@ import (
 // LocalIAMImage is localiam (github.com/blairham/localiam), which verifies
 // the RDS IAM auth tokens the AWS SDKs sign, in front of an instance with
 // iamDatabaseAuthenticationEnabled. Pinned like every other image.
-const LocalIAMImage = "ghcr.io/blairham/localiam:0.1.0"
+const LocalIAMImage = "ghcr.io/blairham/localiam:0.2.0"
 
 // IAMKeysSecret holds a services instance's static IAM keys, one pair per
 // podIdentity association: on a cluster without Pod Identity they are what a
@@ -52,6 +53,10 @@ const (
 	// every key, which would change the pod template with every association.
 	localiamSpecsDir    = "/etc/localiam-specs"
 	localiamSpecsVolume = "localiam-specs"
+	// rdsTLSDir holds the certificate the proxy serves, which it re-reads at
+	// every handshake, so a renewal restarts nothing.
+	rdsTLSDir    = "/etc/localiam-tls"
+	rdsTLSVolume = "localiam-tls"
 	// localiamReload is how often localiam re-reads its files: an association
 	// change reaches it through the kubelet's update of the Secret volumes,
 	// with no restart (kind-aws#61).
@@ -238,10 +243,25 @@ func withLocalIAM(
 				Name:         localiamSpecsVolume,
 				VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{SecretName: specSecret.Name}},
 			},
+			corev1.Volume{
+				Name:         rdsTLSVolume,
+				VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{SecretName: rdsTLSSecret(r)}},
+			},
 		)
 	}
-	// The Secrets first: a new pod mounts them.
-	return append([]runtimeObject{secret, specSecret}, objs...), nil
+	// The Secrets and the certificate first: a new pod mounts them.
+	return append([]runtimeObject{secret, specSecret, rdsCertificate(in, r)}, objs...), nil
+}
+
+func rdsTLSSecret(r config.RDS) string { return r.ServiceName() + "-tls" }
+
+// rdsCertificate is the certificate the proxy serves, from the instance's CA,
+// for the endpoint name, so a client that verifies (ssl-mode=VERIFY_IDENTITY)
+// changes only its CA bundle, as for the ElastiCache and MSK stand-ins.
+func rdsCertificate(in Instance, r config.RDS) *unstructured.Unstructured {
+	names := []any{r.Endpoint, in.host(r.ServiceName()), r.ServiceName() + "." + in.Namespace + ".svc"}
+	return caCertificate(in, componentRDS, r.ServiceName(), rdsTLSSecret(r), names,
+		map[string]any{specCommonName: r.Endpoint})
 }
 
 // sessionArgs are localiam server's options for verifying the agent's
@@ -281,7 +301,9 @@ func localiamContainers(in Instance, f *config.File, r config.RDS, token string,
 				// What the SDK signs: the endpoint and port the client dials.
 				"-mysql-host=" + r.Endpoint, "-mysql-port=" + strconv.Itoa(int(r.Port)),
 				"-mysql-backend-user=" + r.MasterUsername, "-mysql-backend-user-password-login",
+				"-mysql-tls-cert=" + rdsTLSDir + "/tls.crt", "-mysql-tls-key=" + rdsTLSDir + "/tls.key",
 			},
+			VolumeMounts: []corev1.VolumeMount{{Name: rdsTLSVolume, MountPath: rdsTLSDir, ReadOnly: true}},
 			Env: []corev1.EnvVar{{
 				Name: "LOCALIAM_MYSQL_BACKEND_PASSWORD",
 				ValueFrom: &corev1.EnvVarSource{SecretKeyRef: &corev1.SecretKeySelector{

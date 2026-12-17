@@ -397,8 +397,12 @@ holds the instance's port, and mysqld listens on loopback inside the pod behind 
   `feature/rds/auth`, ...) signed for the endpoint name and port, through `mysql_clear_password` over TLS, which they
   must ask for as they do on AWS (`--ssl-mode=REQUIRED --enable-cleartext-plugin`, or go-sql-driver's `tls=true`
   with `allowCleartextPasswords=true`). Without TLS, with an expired token (15 minutes), a token for another user or
-  endpoint, or a role that is not granted the user, the login fails with 1045, the error RDS sends. The proxy's
-  certificate is self-signed, so a client verifies nothing (`REQUIRED`, not `VERIFY_IDENTITY`).
+  endpoint, or a role that is not granted the user, the login fails with 1045, the error RDS sends.
+- **TLS** is served from the cluster's CA, `kind-aws <name> CA` (a services instance's own CA), for the endpoint name,
+  so a client that verifies the server (`--ssl-mode=VERIFY_IDENTITY`, go-sql-driver's `tls=<config with RootCAs>`)
+  changes only its CA bundle: its `ca.crt` is in the `<namespace>/rds-<id>-tls` Secret, and `kind-aws trust` makes
+  this machine trust it. AWS's certificates chain to the RDS CA bundle instead. cert-manager renews the certificate
+  in place and the proxy serves the renewal at the next connection, with no restart.
 - **The master user** logs in with its password on the same endpoint and port, TLS or not, for setup, as on AWS.
 - **Grants** come from `podIdentity:`: an association's `rds.connect` lists `rds-db:connect` resources as an IAM
   policy writes them, `arn:aws:rds-db:<region>:<account>:dbuser:<resource-id>/<db-user>`. The resource id is the
