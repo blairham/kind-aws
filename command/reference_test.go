@@ -31,6 +31,9 @@ var optionsOf = map[string]any{
 	cmdProxy:        ProxyOptions{},
 	cmdALB:          ALBOptions{},
 	cmdTrust:        TrustOptions{},
+	cmdSvcInstall:   ServicesInstallOptions{},
+	cmdSvcUninstall: ServicesOptions{},
+	cmdSvcStatus:    ServicesOptions{},
 }
 
 func command(t *testing.T, name string) cli.Command {
@@ -47,9 +50,14 @@ func command(t *testing.T, name string) cli.Command {
 }
 
 func TestHelpListsEveryOption(t *testing.T) {
-	check := func(name, help string, typ reflect.Type) {
+	var check func(name, help string, typ reflect.Type)
+	check = func(name, help string, typ reflect.Type) {
 		for i := range typ.NumField() {
 			f := typ.Field(i)
+			if f.Anonymous {
+				check(name, help, f.Type) // an embedded options struct's options are the command's too
+				continue
+			}
 			if long := f.Tag.Get("long"); long != "" && !strings.Contains(help, "-"+long) {
 				t.Errorf("%s: option -%s is not in its help", name, long)
 			}

@@ -20,6 +20,10 @@ Errors go to standard error and the exit code is 1.
 | [`s3`](#s3) | Work with the S3 stand-in (sync, env) |
 | [`s3 env`](#s3-env) | Print variables that point AWS tools at the S3 stand-in |
 | [`s3 sync`](#s3-sync) | Upload a local directory into an S3 stand-in bucket |
+| [`services`](#services) | Install the data services (RDS, ElastiCache, MSK) into any cluster |
+| [`services install`](#services-install) | Install or update the data services as an instance in a namespace |
+| [`services status`](#services-status) | Show a services instance's stand-ins and the names CoreDNS rewrites for it |
+| [`services uninstall`](#services-uninstall) | Remove a services instance, its data and its CoreDNS section |
 | [`status`](#status) | Check that each published port reaches the cluster from this machine |
 | [`trust`](#trust) | Trust the cluster's CA on this machine (the ACM stand-in's certificates) |
 | [`version`](#version) | Print the version |
@@ -361,6 +365,141 @@ Options:
 
   -workers=<n>
     Uploads at once. Default 16.
+```
+
+## services
+
+Install the data services (RDS, ElastiCache, MSK) into any cluster.
+
+```text
+Usage: kind-aws services <subcommand> [options]
+
+  The services layer: the RDS, ElastiCache and MSK stand-ins alone, at the
+  endpoint names kind-aws.yml declares, installed into any cluster (a plain
+  kind cluster, k3s, a namespace of a shared dev EKS cluster) as an instance
+  in a namespace. Its stand-ins, Secrets, Services and state live there,
+  and it owns its own section of the CoreDNS block, so instances in other
+  namespaces of the same cluster never clobber each other. Nodes, registry
+  mirrors, load balancers and Pod Identity are never touched.
+
+  The kube context is always named: the services commands never fall back
+  to your current context, and never change it. A kind-aws cluster's own
+  services are kind-aws install's, in its kind-aws namespace.
+```
+
+## services install
+
+Install or update the data services as an instance in a namespace.
+
+```text
+Usage: kind-aws services install -context <ctx> -namespace <ns> [options]
+
+  Install kind-aws.yml's rds, elasticache and msk sections into the
+  namespace as one instance, and wait for them to be ready: each stand-in
+  runs there, and CoreDNS answers each endpoint name the file declares with
+  it, in the instance's own section of the managed block. Only those names
+  are rewritten. A name another instance already rewrites is refused.
+
+  TLS (ElastiCache transit encryption, MSK's TLS listeners) comes from a CA
+  of the instance's own, a namespaced cert-manager Issuer. The cluster's
+  cert-manager is used when it has one; otherwise kind-aws installs its
+  own, which needs cluster-wide rights. docs/rbac.yaml is the role an
+  install needs otherwise.
+
+  Run it again at any time to update the instance. From this machine, reach
+  a stand-in through the API server: services status prints the
+  port-forwards.
+
+  When CoreDNS is EKS's managed add-on, install warns: an add-on update can
+  overwrite the Corefile.
+
+Options:
+
+  -f, -c, -config=<path>
+    The kind-aws.yml whose rds, elasticache and msk sections to install.
+    Defaults to ./kind-aws.yml. Its other sections must parse but are
+    ignored.
+
+  -context=<name>
+    The kube context of the cluster. Required.
+
+  -n, -namespace=<name>
+    The instance's namespace. Required. install creates it when missing.
+
+  -kubeconfig=<path>
+    The kubeconfig holding the context. Defaults to KUBECONFIG's files, else
+    ~/.kube/config, as kubectl reads them. It is only read.
+
+  -image-registry=<host[/path]>
+    Pull the stand-ins' Docker Hub images through this registry instead:
+    mysql:8.4 becomes <host[/path]>/library/mysql:8.4. For nodes that pull
+    only through a mirror, such as an ECR pull-through cache.
+
+  -storage-class=<name>
+    The stand-ins' volumes' StorageClass. Defaults to the cluster's
+    default class.
+
+  -node-selector=<key=value>
+    Run the stand-ins only on nodes with this label. Repeatable.
+
+  -toleration=<key[=value]:Effect>
+    Let the stand-ins run on nodes with this taint (key:Effect for any
+    value, key alone for any effect, * for every taint). Repeatable.
+```
+
+## services status
+
+Show a services instance's stand-ins and the names CoreDNS rewrites for it.
+
+```text
+Usage: kind-aws services status -context <ctx> -namespace <ns> [options]
+
+  Show the instance in the namespace: each stand-in and its readiness, the
+  endpoint names its CoreDNS section rewrites, and the port-forwards that
+  reach each stand-in from this machine through the API server. Works on a
+  kind-aws cluster's own instance too (-namespace kind-aws).
+
+  Exits 1 when a stand-in is not ready, or when a name the instance
+  installed is missing from its CoreDNS section (as after an EKS add-on
+  update overwrote the Corefile).
+
+Options:
+
+  -context=<name>
+    The kube context of the cluster. Required.
+
+  -n, -namespace=<name>
+    The instance's namespace. Required. install creates it when missing.
+
+  -kubeconfig=<path>
+    The kubeconfig holding the context. Defaults to KUBECONFIG's files, else
+    ~/.kube/config, as kubectl reads them. It is only read.
+```
+
+## services uninstall
+
+Remove a services instance, its data and its CoreDNS section.
+
+```text
+Usage: kind-aws services uninstall -context <ctx> -namespace <ns> [options]
+
+  Remove the instance in the namespace: its CoreDNS section first, so its
+  names stop resolving, then its stand-ins, their Secrets, Services,
+  certificates and volumes (their data goes with them), its CA and its
+  state. The namespace goes too when install created it. Other instances,
+  their sections, and anything else in the namespace are left alone.
+
+Options:
+
+  -context=<name>
+    The kube context of the cluster. Required.
+
+  -n, -namespace=<name>
+    The instance's namespace. Required. install creates it when missing.
+
+  -kubeconfig=<path>
+    The kubeconfig holding the context. Defaults to KUBECONFIG's files, else
+    ~/.kube/config, as kubectl reads them. It is only read.
 ```
 
 ## status

@@ -39,9 +39,9 @@ const (
 // elasticache runs each replication group's primary and read replicas,
 // with TLS from the kind-aws CA when transit encryption is on; coredns.go
 // makes its endpoint names resolve to them in the cluster.
-func elasticache(ctx context.Context, w io.Writer, c *kube.Client, f *config.File) error {
+func elasticache(ctx context.Context, w io.Writer, c *kube.Client, in Instance, f *config.File) error {
 	for _, e := range f.ElastiCache {
-		if err := c.Apply(ctx, w, elasticacheObjects(e)...); err != nil {
+		if err := c.Apply(ctx, w, elasticacheObjects(in, e)...); err != nil {
 			return err
 		}
 		if e.Replicas() > 0 {
@@ -49,7 +49,7 @@ func elasticache(ctx context.Context, w io.Writer, c *kube.Client, f *config.Fil
 		}
 		// Down to the primary alone: the replicas of an earlier install go,
 		// so the reader endpoint reaches the primary.
-		err := c.CS.AppsV1().Deployments(Namespace).Delete(ctx, e.ReaderServiceName(), metav1.DeleteOptions{})
+		err := c.CS.AppsV1().Deployments(in.Namespace).Delete(ctx, e.ReaderServiceName(), metav1.DeleteOptions{})
 		if err != nil && !apierrors.IsNotFound(err) {
 			return err
 		}
@@ -61,16 +61,16 @@ func elasticache(ctx context.Context, w io.Writer, c *kube.Client, f *config.Fil
 // transit encryption), Services and Deployments. The reader Service selects
 // the replicas, or the primary when there are none, as AWS's reader
 // endpoint does.
-func elasticacheObjects(e config.ElastiCache) []runtimeObject {
+func elasticacheObjects(in Instance, e config.ElastiCache) []runtimeObject {
 	n := e.ServiceName()
-	lbl := labels("elasticache")
+	lbl := labels(componentElastiCache)
 	lbl[cacheGroup] = e.ReplicationGroupID()
 	var objs []runtimeObject
 	if e.TransitEncryptionEnabled {
-		objs = append(objs, cacheCertificate(e))
+		objs = append(objs, cacheCertificate(in, e))
 	}
 	objs = append(objs, &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: n, Namespace: Namespace, Labels: lbl},
+		ObjectMeta: metav1.ObjectMeta{Name: n, Namespace: in.Namespace, Labels: lbl},
 		StringData: map[string]string{cacheTokenKey: e.AuthToken},
 	})
 	readerRole := rolePrimary
@@ -78,19 +78,19 @@ func elasticacheObjects(e config.ElastiCache) []runtimeObject {
 		readerRole = roleReplica
 	}
 	objs = append(objs,
-		cacheService(e, n, lbl, rolePrimary),
-		cacheService(e, e.ReaderServiceName(), lbl, readerRole),
-		cacheDeployment(e, n, lbl, rolePrimary, 1),
+		cacheService(in, e, n, lbl, rolePrimary),
+		cacheService(in, e, e.ReaderServiceName(), lbl, readerRole),
+		cacheDeployment(in, e, n, lbl, rolePrimary, 1),
 	)
 	if e.Replicas() > 0 {
-		objs = append(objs, cacheDeployment(e, e.ReaderServiceName(), lbl, roleReplica, int32(e.Replicas())))
+		objs = append(objs, cacheDeployment(in, e, e.ReaderServiceName(), lbl, roleReplica, int32(e.Replicas())))
 	}
 	return objs
 }
 
-func cacheService(e config.ElastiCache, n string, lbl map[string]string, role string) *corev1.Service {
+func cacheService(in Instance, e config.ElastiCache, n string, lbl map[string]string, role string) *corev1.Service {
 	return &corev1.Service{
-		ObjectMeta: metav1.ObjectMeta{Name: n, Namespace: Namespace, Labels: lbl},
+		ObjectMeta: metav1.ObjectMeta{Name: n, Namespace: in.Namespace, Labels: lbl},
 		Spec: corev1.ServiceSpec{
 			Selector: map[string]string{cacheGroup: e.ReplicationGroupID(), cacheRole: role},
 			Ports: []corev1.ServicePort{{
@@ -101,6 +101,7 @@ func cacheService(e config.ElastiCache, n string, lbl map[string]string, role st
 }
 
 func cacheDeployment(
+	in Instance,
 	e config.ElastiCache,
 	n string,
 	lbl map[string]string,
@@ -120,8 +121,8 @@ func cacheDeployment(
 	sum := sha256.Sum256([]byte(e.AuthToken))
 	c := corev1.Container{
 		Name:  e.Engine,
-		Image: e.Image(),
-		Args:  cacheServerArgs(e, role),
+		Image: in.image(e.Image()),
+		Args:  cacheServerArgs(in, e, role),
 		Ports: []corev1.ContainerPort{{Name: cachePortName, ContainerPort: e.Port}},
 		ReadinessProbe: &corev1.Probe{
 			ProbeHandler: corev1.ProbeHandler{Exec: &corev1.ExecAction{Command: []string{
@@ -152,8 +153,8 @@ func cacheDeployment(
 			}},
 		}}
 	}
-	return &appsv1.Deployment{
-		ObjectMeta: metav1.ObjectMeta{Name: n, Namespace: Namespace, Labels: lbl},
+	d := &appsv1.Deployment{
+		ObjectMeta: metav1.ObjectMeta{Name: n, Namespace: in.Namespace, Labels: lbl},
 		Spec: appsv1.DeploymentSpec{
 			Replicas: &replicas,
 			Selector: &metav1.LabelSelector{MatchLabels: sel},
@@ -166,12 +167,14 @@ func cacheDeployment(
 			},
 		},
 	}
+	in.pods(&d.Spec.Template.Spec)
+	return d
 }
 
 // cacheServerArgs are the server's options: where and how it listens, then
 // ElastiCache's defaults for what clients notice, then the cache parameter
 // group, which wins (the server takes the last of a repeated option).
-func cacheServerArgs(e config.ElastiCache, role string) []string {
+func cacheServerArgs(in Instance, e config.ElastiCache, role string) []string {
 	port := fmt.Sprint(e.Port)
 	args := []string{e.Server(), "--protected-mode", "no"}
 	if e.TransitEncryptionEnabled {
@@ -196,7 +199,7 @@ func cacheServerArgs(e config.ElastiCache, role string) []string {
 		if strings.HasPrefix(e.EngineVersion, "4.") {
 			replicaof = "--slaveof" // replicaof is Redis OSS 5.0's name for it
 		}
-		args = append(args, replicaof, e.ServiceName()+"."+Namespace+".svc.cluster.local", port)
+		args = append(args, replicaof, in.host(e.ServiceName()), port)
 		if e.AuthToken != "" {
 			args = append(args, "--masterauth", "$("+cacheTokenEnv+")")
 		}
@@ -238,13 +241,20 @@ func cacheTLSSecret(e config.ElastiCache) string { return e.ServiceName() + "-tl
 // CA, for the endpoint names (what clients verify) and the Services (what
 // the replicas verify). The servers read it once, at start, so it lasts as
 // long as the CA rather than being renewed under them.
-func cacheCertificate(e config.ElastiCache) *unstructured.Unstructured {
+func cacheCertificate(in Instance, e config.ElastiCache) *unstructured.Unstructured {
 	names := []any{e.PrimaryEndpoint}
 	if e.ReaderEndpoint != "" {
 		names = append(names, e.ReaderEndpoint)
 	}
 	for _, s := range []string{e.ServiceName(), e.ReaderServiceName()} {
-		names = append(names, s+"."+Namespace+".svc.cluster.local", s+"."+Namespace+".svc")
+		names = append(names, in.host(s), s+"."+in.Namespace+".svc")
 	}
-	return caCertificate(e.ServiceName(), cacheTLSSecret(e), names, map[string]any{"commonName": e.PrimaryEndpoint})
+	return caCertificate(
+		in,
+		"elasticache",
+		e.ServiceName(),
+		cacheTLSSecret(e),
+		names,
+		map[string]any{"commonName": e.PrimaryEndpoint},
+	)
 }

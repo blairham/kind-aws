@@ -5,13 +5,16 @@ package addons
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"regexp"
+	"sort"
 	"strings"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/util/retry"
 
 	"github.com/blairham/kind-aws/internal/config"
 	"github.com/blairham/kind-aws/internal/kube"
@@ -21,10 +24,16 @@ import (
 const (
 	corefileBegin = "    # kind-aws: begin (managed; edits here are replaced)"
 	corefileEnd   = "    # kind-aws: end"
+	// corefileSection starts an instance's section of the block; its
+	// namespace follows. Before sections, the block was one list of rules,
+	// all the kind-aws cluster's own (DefaultInstance's).
+	corefileSection = "    # kind-aws: instance "
+	nameRegex       = "        name regex "
 )
 
 // endpoint is a name a data service (RDS, ElastiCache, MSK, ...) answers to in
-// AWS, and the stand-in Service in Namespace that answers it here.
+// AWS, and the stand-in Service in the instance's namespace that answers it
+// here.
 type endpoint struct {
 	Name    string
 	Service string
@@ -52,75 +61,172 @@ func dataEndpoints(f *config.File) []endpoint {
 	return eps
 }
 
-// rewriteBlock is kind-aws's Corefile block for eps: one rewrite per name.
-func rewriteBlock(eps []endpoint) []string {
+// rewriteBlock is an instance's section of the Corefile block for eps: one
+// rewrite per name, to the Service in the instance's namespace.
+func rewriteBlock(in Instance, eps []endpoint) []string {
 	block := make([]string, 0, 4*len(eps))
 	for _, e := range eps {
-		block = append(block, rewriteRule(e.Name, e.Service+"."+Namespace+".svc.cluster.local")...)
+		block = append(block, rewriteRule(e.Name, in.host(e.Service))...)
 	}
 	return block
 }
 
-// corednsRewrite makes each data service endpoint resolve, inside the
-// cluster, to its stand-in Service, and answer under the endpoint's own
-// name, so clients connect to the hostname they were given.
-func corednsRewrite(ctx context.Context, w io.Writer, c *kube.Client, eps []endpoint) error {
-	cms := c.CS.CoreV1().ConfigMaps("kube-system")
-	cm, err := cms.Get(ctx, "coredns", metav1.GetOptions{})
-	if err != nil {
-		return fmt.Errorf("reading the coredns ConfigMap: %w", err)
-	}
-	updated, err := SetCorefileBlock(cm.Data["Corefile"], rewriteBlock(eps))
-	if err != nil {
+// corednsRewrite makes each of an instance's data service endpoints resolve,
+// inside the cluster, to its stand-in Service, and answer under the
+// endpoint's own name, so clients connect to the hostname they were given.
+// Only the instance's own section of the block changes; an empty eps
+// removes it.
+func corednsRewrite(ctx context.Context, w io.Writer, c *kube.Client, in Instance, eps []endpoint) error {
+	cms := c.CS.CoreV1().ConfigMaps(kubeSystem)
+	changed := false
+	// Instances share the ConfigMap: another one's edit in between is read
+	// again, never overwritten.
+	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		cm, err := cms.Get(ctx, coreDNS, metav1.GetOptions{})
+		if err != nil {
+			return fmt.Errorf("reading the coredns ConfigMap: %w", err)
+		}
+		updated, err := SetCorefileSection(cm.Data["Corefile"], in.Namespace, rewriteBlock(in, eps))
+		if err != nil || updated == cm.Data["Corefile"] {
+			return err
+		}
+		changed = true
+		cm.Data["Corefile"] = updated
+		_, err = cms.Update(ctx, cm, metav1.UpdateOptions{FieldManager: kube.FieldManager})
+		return err
+	})
+	if err != nil || !changed {
 		return err
 	}
-	if updated == cm.Data["Corefile"] {
-		return nil
+	if len(eps) == 0 {
+		output.Progress(w, "  coredns: %s's section removed", in.Namespace)
+	} else {
+		output.Progress(w, "  coredns: %d endpoint(s) rewritten for %s", len(eps), in.Namespace)
 	}
-	cm.Data["Corefile"] = updated
-	if _, err := cms.Update(ctx, cm, metav1.UpdateOptions{FieldManager: kube.FieldManager}); err != nil {
-		return err
-	}
-	output.Progress(w, "  coredns: %d endpoint(s) rewritten", len(eps))
 	return restartCoreDNS(ctx, c)
 }
 
+const (
+	kubeSystem = "kube-system"
+	coreDNS    = "coredns"
+)
+
 func rewriteRule(from, to string) []string {
-	q := func(s string) string { return "^" + regexp.QuoteMeta(s+".") + "$" }
 	return []string{
 		"    rewrite stop {",
-		"        name regex " + q(from) + " " + to + ".",
-		"        answer name " + q(to) + " " + from + ".",
+		nameRegex + anchored(from) + " " + to + ".",
+		"        answer name " + anchored(to) + " " + from + ".",
 		"    }",
 	}
 }
 
-// SetCorefileBlock replaces kind-aws's block in the root server block of a
-// Corefile (or removes it when lines is empty).
-func SetCorefileBlock(corefile string, lines []string) (string, error) {
-	var out []string
-	in := false
+// anchored is the regex matching exactly the name s, and nothing else.
+func anchored(s string) string { return "^" + regexp.QuoteMeta(s+".") + "$" }
+
+// corefileSections are the sections of kind-aws's block in corefile, by
+// namespace, and the Corefile with the block taken out. Rules before any
+// section marker are a block written before sections existed: they are
+// DefaultInstance's.
+func corefileSections(corefile string) (rest []string, sections map[string][]string) {
+	sections = map[string][]string{}
+	in, cur := false, Namespace
 	for l := range strings.SplitSeq(corefile, "\n") {
 		switch {
 		case l == corefileBegin:
-			in = true
+			in, cur = true, Namespace
 		case in && l == corefileEnd:
 			in = false
-		case !in:
-			out = append(out, l)
+		case in && strings.HasPrefix(l, corefileSection):
+			cur = strings.TrimPrefix(l, corefileSection)
+		case in:
+			sections[cur] = append(sections[cur], l)
+		default:
+			rest = append(rest, l)
 		}
 	}
-	if len(lines) == 0 {
-		return strings.Join(out, "\n"), nil
+	return rest, sections
+}
+
+// CorefileSection is an instance's section of kind-aws's block in corefile,
+// or nil.
+func CorefileSection(corefile, namespace string) []string {
+	_, sections := corefileSections(corefile)
+	return sections[namespace]
+}
+
+// SetCorefileSection replaces the namespace's section of kind-aws's block in
+// the root server block of a Corefile, or removes it when lines is empty,
+// leaving every other instance's section as it was. The block goes when its
+// last section does. A name another instance already rewrites is refused:
+// CoreDNS would answer it with whichever rule came first.
+func SetCorefileSection(corefile, namespace string, lines []string) (string, error) {
+	rest, sections := corefileSections(corefile)
+	if err := refuseShared(sections, namespace, lines); err != nil {
+		return "", err
 	}
-	for i, l := range out {
+	delete(sections, namespace)
+	if len(lines) > 0 {
+		sections[namespace] = lines
+	}
+	if len(sections) == 0 {
+		return strings.Join(rest, "\n"), nil
+	}
+	names := make([]string, 0, len(sections))
+	for ns := range sections {
+		names = append(names, ns)
+	}
+	sort.Strings(names)
+	block := []string{corefileBegin}
+	for _, ns := range names {
+		block = append(block, corefileSection+ns)
+		block = append(block, sections[ns]...)
+	}
+	block = append(block, corefileEnd)
+	for i, l := range rest {
 		if strings.HasPrefix(strings.TrimSpace(l), ".:53") {
-			block := append(append([]string{corefileBegin}, lines...), corefileEnd)
-			res := append(append(append([]string{}, out[:i+1]...), block...), out[i+1:]...)
+			res := append(append(append([]string{}, rest[:i+1]...), block...), rest[i+1:]...)
 			return strings.Join(res, "\n"), nil
 		}
 	}
-	return "", fmt.Errorf("the Corefile has no .:53 server block")
+	return "", errors.New("the Corefile has no .:53 server block")
+}
+
+// refuseShared is an error when lines rewrite a name another namespace's
+// section already does.
+func refuseShared(sections map[string][]string, namespace string, lines []string) error {
+	mine := map[string]bool{}
+	for _, n := range rewrittenNames(lines) {
+		mine[n] = true
+	}
+	for ns, ls := range sections {
+		if ns == namespace {
+			continue
+		}
+		for _, n := range rewrittenNames(ls) {
+			if mine[n] {
+				return fmt.Errorf("instance %s already rewrites the name %s; an endpoint name may "+
+					"belong to one instance per cluster", ns, n)
+			}
+		}
+	}
+	return nil
+}
+
+// rewrittenNames are the names a section's rules rewrite.
+func rewrittenNames(section []string) []string {
+	var names []string
+	for _, l := range section {
+		if f := strings.Fields(l); strings.HasPrefix(l, nameRegex) && len(f) > 2 {
+			names = append(names, regexName(f[2]))
+		}
+	}
+	return names
+}
+
+// regexName is the name an anchored regex matches.
+func regexName(re string) string {
+	re = strings.TrimSuffix(strings.TrimPrefix(re, "^"), "$")
+	return strings.TrimSuffix(strings.ReplaceAll(re, `\.`, "."), ".")
 }
 
 // restartCoreDNS rolls CoreDNS so the new Corefile takes effect now rather
@@ -128,7 +234,7 @@ func SetCorefileBlock(corefile string, lines []string) (string, error) {
 func restartCoreDNS(ctx context.Context, c *kube.Client) error {
 	patch := fmt.Sprintf(`{"spec":{"template":{"metadata":{"annotations":{"kind-aws/restarted":%q}}}}}`,
 		metav1.Now().UTC().Format("2006-01-02T15:04:05Z"))
-	_, err := c.CS.AppsV1().Deployments("kube-system").Patch(ctx, "coredns", types.StrategicMergePatchType,
+	_, err := c.CS.AppsV1().Deployments(kubeSystem).Patch(ctx, coreDNS, types.StrategicMergePatchType,
 		[]byte(patch), metav1.PatchOptions{FieldManager: kube.FieldManager})
 	return err
 }

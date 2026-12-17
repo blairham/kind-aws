@@ -42,6 +42,47 @@ kind-aws status                                                                 
 kind-aws delete
 ```
 
+## Services in any cluster
+
+The data services (RDS, ElastiCache, MSK) also install on their own into **any** cluster: a plain `kind create
+cluster`, a k3s container, or a namespace of a shared dev EKS cluster. The same AWS-shaped `kind-aws.yml` gives the
+same stand-ins at the same AWS endpoint names wherever it runs; only its `rds`, `elasticache` and `msk` sections are
+used, and nodes, registry mirrors, load balancers and Pod Identity are never touched.
+
+```sh
+kind-aws services install   -context kind-dev -namespace team-a -f kind-aws.yml   # run again to update
+kind-aws services status    -context kind-dev -namespace team-a                   # stand-ins, names, port-forwards
+kind-aws services uninstall -context kind-dev -namespace team-a
+```
+
+- **An install is an instance in a namespace.** Its stand-ins, Secrets, Services and state (the `kind-aws-services`
+  ConfigMap) live there. Each instance owns its own section of kind-aws's CoreDNS block, named for its namespace, so
+  instances side by side never clobber each other, and uninstall removes only its own objects and section (and the
+  namespace, when install created it). An endpoint name belongs to one instance per cluster: a second instance
+  declaring it is refused.
+- **Only the declared names are rewritten**, each by an anchored rule for exactly that name, so the real AWS names
+  around them (another RDS instance in the account, the AWS APIs) resolve as they always do.
+- **The context is always named** (`-context`), from `KUBECONFIG`'s files or `~/.kube/config` (or `-kubeconfig`);
+  the services commands never use or change your current context.
+- **TLS** comes from a CA of the instance's own, a namespaced cert-manager `Issuer`. A cluster that already runs
+  cert-manager keeps it; otherwise kind-aws installs its own (cluster-wide rights needed), and uninstall leaves it.
+- **Fitting the cluster:** `-image-registry` pulls the stand-ins' Docker Hub images through a mirror (an ECR
+  pull-through cache on locked-down nodes), `-storage-class` picks the volumes' class (default: the cluster's
+  default class), and `-node-selector` and `-toleration` place the stand-ins.
+- **From this machine**, reach a stand-in through the API server only: `kubectl port-forward` (status prints the
+  commands). Nothing is published on node ports.
+- [docs/rbac.yaml](docs/rbac.yaml) is the least a services install needs: a Role in the instance's namespace, plus
+  the `coredns` ConfigMap and Deployment in `kube-system`.
+- **EKS's managed CoreDNS add-on** can overwrite the Corefile on an add-on update. Install and status detect it (the
+  add-on applies as field manager `eks`) and say how to keep the sections: update the add-on with
+  `--resolve-conflicts PRESERVE`, and run `services install` again after an update that rewrote it (`services status`
+  exits 1 when a section is missing).
+
+A kind-aws cluster's own data services are simply the default instance, in its `kind-aws` namespace with the
+cluster's CA; `kind-aws install` manages it, and the services commands refuse that namespace for install and
+uninstall. A cluster made before instances had sections has a single block, which its next `install` turns into the
+default instance's section in place (the same rules, under a section header).
+
 ## Install
 
 ```sh

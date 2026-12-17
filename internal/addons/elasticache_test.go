@@ -38,7 +38,7 @@ type cacheObjs struct {
 func splitCacheObjects(t *testing.T, e config.ElastiCache) cacheObjs {
 	t.Helper()
 	o := cacheObjs{svcs: map[string]*corev1.Service{}, deps: map[string]*appsv1.Deployment{}}
-	for _, obj := range elasticacheObjects(e) {
+	for _, obj := range elasticacheObjects(DefaultInstance(), e) {
 		switch v := obj.(type) {
 		case *corev1.Service:
 			o.svcs[v.Name] = v
@@ -138,7 +138,7 @@ func TestCorefileElastiCacheEndpoints(t *testing.T) {
 		RDS:         []config.RDS{{Endpoint: "app-db.abc123.us-east-1.rds.amazonaws.com"}},
 		ElastiCache: []config.ElastiCache{testCache()},
 	}
-	got := strings.Join(rewriteBlock(dataEndpoints(f)), "\n")
+	got := strings.Join(rewriteBlock(DefaultInstance(), dataEndpoints(f)), "\n")
 	for _, want := range []string{
 		`name regex ^app-db\.abc123\.us-east-1\.rds\.amazonaws\.com\.$ rds-app-db.kind-aws.svc.cluster.local.`,
 		`name regex ^master\.my-redis\.abc123\.use1\.cache\.amazonaws\.com\.$ elasticache-my-redis.kind-aws.svc.cluster.local.`,

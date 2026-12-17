@@ -14,9 +14,11 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/discovery/cached/memory"
 	"k8s.io/client-go/dynamic"
@@ -46,6 +48,17 @@ func Config(kubeconfig string) (*rest.Config, error) {
 		return rest.InClusterConfig()
 	}
 	return clientcmd.BuildConfigFromFlags("", kubeconfig)
+}
+
+// ConfigForContext loads a REST config for a named context, from kubeconfig
+// or, when it is empty, from KUBECONFIG's files (else ~/.kube/config), as
+// kubectl does. It never writes a kubeconfig or reads its current context.
+func ConfigForContext(kubeconfig, kubeContext string) (*rest.Config, error) {
+	rules := clientcmd.NewDefaultClientConfigLoadingRules()
+	rules.ExplicitPath = kubeconfig
+	cfg := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(rules,
+		&clientcmd.ConfigOverrides{CurrentContext: kubeContext})
+	return cfg.ClientConfig()
 }
 
 // ConfigFromBytes loads a REST config from kubeconfig content.
@@ -101,6 +114,63 @@ func (c *Client) Apply(ctx context.Context, w io.Writer, objs ...runtime.Object)
 		}
 	}
 	return nil
+}
+
+// List lists the objects of apiVersion and kind in ns that match selector.
+// A kind the cluster does not serve (a CRD that is not installed) has none.
+func (c *Client) List(ctx context.Context, apiVersion, kind, ns, selector string) ([]unstructured.Unstructured, error) {
+	r, ok, err := c.resource(apiVersion, kind, ns)
+	if err != nil || !ok {
+		return nil, err
+	}
+	l, err := r.List(ctx, metav1.ListOptions{LabelSelector: selector})
+	if err != nil {
+		return nil, fmt.Errorf("listing %s: %w", kind, err)
+	}
+	return l.Items, nil
+}
+
+// DeleteAll deletes the objects List finds, returning their names.
+func (c *Client) DeleteAll(ctx context.Context, apiVersion, kind, ns, selector string) ([]string, error) {
+	items, err := c.List(ctx, apiVersion, kind, ns, selector)
+	if err != nil || len(items) == 0 {
+		return nil, err
+	}
+	r, _, err := c.resource(apiVersion, kind, ns)
+	if err != nil {
+		return nil, err
+	}
+	policy := metav1.DeletePropagationBackground
+	names := make([]string, 0, len(items))
+	for _, u := range items {
+		err := r.Delete(ctx, u.GetName(), metav1.DeleteOptions{PropagationPolicy: &policy})
+		if err != nil && !apierrors.IsNotFound(err) {
+			return names, fmt.Errorf("deleting %s %s: %w", kind, name(&u), err)
+		}
+		names = append(names, u.GetName())
+	}
+	return names, nil
+}
+
+// resource is the dynamic client for apiVersion and kind in ns, and false
+// when the cluster does not serve the kind.
+func (c *Client) resource(apiVersion, kind, ns string) (dynamic.ResourceInterface, bool, error) {
+	gvk := schema.FromAPIVersionAndKind(apiVersion, kind)
+	m, err := c.mapper.RESTMapping(gvk.GroupKind(), gvk.Version)
+	if err != nil {
+		c.mapper.Reset()
+		m, err = c.mapper.RESTMapping(gvk.GroupKind(), gvk.Version)
+	}
+	if meta.IsNoMatchError(err) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, fmt.Errorf("%s: %w", kind, err)
+	}
+	if ns == "" {
+		return c.dyn.Resource(m.Resource), true, nil
+	}
+	return c.dyn.Resource(m.Resource).Namespace(ns), true, nil
 }
 
 func name(u *unstructured.Unstructured) string {

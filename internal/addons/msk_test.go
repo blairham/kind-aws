@@ -50,8 +50,8 @@ func props(s string) map[string]string {
 // and only those; the first three are the KRaft quorum.
 func TestMSKProperties(t *testing.T) {
 	m := testMSK()
-	v := props(mskProperties(m, true))
-	b := props(mskProperties(m, false))
+	v := props(mskProperties(DefaultInstance(), m, true))
+	b := props(mskProperties(DefaultInstance(), m, false))
 	if v["process.roles"] != "broker,controller" || b["process.roles"] != "broker" {
 		t.Errorf("roles: voter %q broker %q", v["process.roles"], b["process.roles"])
 	}
@@ -78,7 +78,7 @@ func TestMSKProperties(t *testing.T) {
 	m.Brokers = testBrokers[:2]
 	m.ConfigurationInfo = nil
 	if got := props(
-		mskProperties(m, true),
+		mskProperties(DefaultInstance(), m, true),
 	); got["default.replication.factor"] != "2" ||
 		got["min.insync.replicas"] != "1" ||
 		got["offsets.topic.replication.factor"] != "2" {
@@ -110,7 +110,7 @@ func TestMSKObjects(t *testing.T) {
 		svcs := map[string]*corev1.Service{}
 		var sts *appsv1.StatefulSet
 		var cert *unstructured.Unstructured
-		for _, obj := range mskObjects(m, "7") {
+		for _, obj := range mskObjects(DefaultInstance(), m, "7") {
 			switch o := obj.(type) {
 			case *corev1.Service:
 				svcs[o.Name] = o
@@ -147,7 +147,7 @@ func TestMSKObjects(t *testing.T) {
 // The certificate covers the brokers' domain, as AWS's wildcard does, and
 // comes as the PKCS#12 keystore Kafka reads.
 func TestMSKCertificate(t *testing.T) {
-	c := mskCertificate(testMSK())
+	c := mskCertificate(DefaultInstance(), testMSK())
 	names, _, _ := unstructured.NestedStringSlice(c.Object, "spec", "dnsNames")
 	if names[0] != "*.orders.abc123.c2.kafka.us-east-1.amazonaws.com" || !slices.Contains(names, testBrokers[2]) {
 		t.Errorf("dnsNames %v", names)
@@ -165,7 +165,7 @@ func TestMSKEndpoints(t *testing.T) {
 	if len(eps) != 3 || eps[2] != (endpoint{Name: testBrokers[2], Service: "msk-orders-b-3"}) {
 		t.Errorf("endpoints %v", eps)
 	}
-	if got := mskSecret(testMSK()).StringData["users"]; got != "app app-secret\n" {
+	if got := mskSecret(DefaultInstance(), testMSK()).StringData["users"]; got != "app app-secret\n" {
 		t.Errorf("users file %q", got)
 	}
 }

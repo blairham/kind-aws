@@ -77,6 +77,10 @@ const (
 	cmdKubeconfig   = "kubeconfig"
 	cmdS3Sync       = "s3 sync"
 	cmdS3Env        = "s3 env"
+	cmdServices     = "services"
+	cmdSvcInstall   = "services install"
+	cmdSvcUninstall = "services uninstall"
+	cmdSvcStatus    = "services status"
 	cmdVersion      = "version"
 	cmdWebhook      = "webhook"
 	cmdAgent        = "agent"
@@ -101,6 +105,11 @@ func Commands(meta Meta) map[string]cli.CommandFactory {
 		cmdS3Sync:     func() (cli.Command, error) { return &S3SyncCommand{Meta: m()}, nil },
 		cmdS3Env:      func() (cli.Command, error) { return &S3EnvCommand{Meta: m()}, nil },
 		cmdVersion:    func() (cli.Command, error) { return &VersionCommand{Meta: m()}, nil },
+
+		cmdServices:     func() (cli.Command, error) { return &ServicesCommand{Meta: m()}, nil },
+		cmdSvcInstall:   func() (cli.Command, error) { return &ServicesInstallCommand{Meta: m()}, nil },
+		cmdSvcUninstall: func() (cli.Command, error) { return &ServicesUninstallCommand{Meta: m()}, nil },
+		cmdSvcStatus:    func() (cli.Command, error) { return &ServicesStatusCommand{Meta: m()}, nil },
 
 		cmdWebhook:      func() (cli.Command, error) { return &WebhookCommand{Meta: m()}, nil },
 		cmdAgent:        func() (cli.Command, error) { return &AgentCommand{Meta: m()}, nil },
