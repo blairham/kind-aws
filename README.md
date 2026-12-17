@@ -99,9 +99,13 @@ default instance's section in place (the same rules, under a section header).
 ## Install
 
 ```sh
-brew install blairham/tap/kind-eks   # until the first kind-aws release: the formula is still kind-eks
+brew install blairham/tap/kind-aws
 make install          # from a checkout, into $(go env GOPATH)/bin, with kind-eks beside it
 ```
+
+If you installed the old `kind-eks` formula, `brew upgrade kind-eks` moves you over: `kind-eks` is now a small
+formula that depends on `kind-aws` and only adds the `kind-eks` command, so both end up on your PATH. If that upgrade
+stops on a link conflict, run `brew uninstall kind-eks && brew install blairham/tap/kind-eks` once.
 
 Needs docker (colima, Docker Desktop, ...) and nothing else: kind is used as a library. A release pulls its own
 image, `ghcr.io/blairham/kind-aws:<version>`, the first time it needs it. A build from a checkout uses the locally
