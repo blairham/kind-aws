@@ -81,6 +81,10 @@ const (
 	cmdSvcInstall   = "services install"
 	cmdSvcUninstall = "services uninstall"
 	cmdSvcStatus    = "services status"
+	cmdPodIdentity  = "pod-identity"
+	cmdPICreate     = "pod-identity create"
+	cmdPIDelete     = "pod-identity delete"
+	cmdPIList       = "pod-identity list"
 	cmdVersion      = "version"
 	cmdWebhook      = "webhook"
 	cmdAgent        = "agent"
@@ -110,6 +114,11 @@ func Commands(meta Meta) map[string]cli.CommandFactory {
 		cmdSvcInstall:   func() (cli.Command, error) { return &ServicesInstallCommand{Meta: m()}, nil },
 		cmdSvcUninstall: func() (cli.Command, error) { return &ServicesUninstallCommand{Meta: m()}, nil },
 		cmdSvcStatus:    func() (cli.Command, error) { return &ServicesStatusCommand{Meta: m()}, nil },
+
+		cmdPodIdentity: func() (cli.Command, error) { return &PodIdentityCommand{Meta: m()}, nil },
+		cmdPICreate:    func() (cli.Command, error) { return &PodIdentityCreateCommand{Meta: m()}, nil },
+		cmdPIDelete:    func() (cli.Command, error) { return &PodIdentityDeleteCommand{Meta: m()}, nil },
+		cmdPIList:      func() (cli.Command, error) { return &PodIdentityListCommand{Meta: m()}, nil },
 
 		cmdWebhook:      func() (cli.Command, error) { return &WebhookCommand{Meta: m()}, nil },
 		cmdAgent:        func() (cli.Command, error) { return &AgentCommand{Meta: m()}, nil },

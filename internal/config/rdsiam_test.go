@@ -93,3 +93,21 @@ func TestRDSAccessIsValidated(t *testing.T) {
 		})
 	}
 }
+
+// A service account has one association, as on EKS: the webhook and the
+// agent would otherwise pick one of two roles silently.
+func TestAServiceAccountHasOneAssociation(t *testing.T) {
+	f := &File{Name: "t", PodIdentity: []Association{
+		{Namespace: "app", ServiceAccount: "api", RoleARN: "arn:aws:iam::1:role/a"},
+		{Namespace: "app", ServiceAccount: "api", RoleARN: "arn:aws:iam::1:role/b"},
+	}}
+	f.defaults()
+	err := f.Validate()
+	if err == nil || !strings.Contains(err.Error(), "app/api: the service account has two associations") {
+		t.Fatalf("Validate() = %v, want the second association refused", err)
+	}
+	f.PodIdentity[1].ServiceAccount = "worker"
+	if err := f.Validate(); err != nil {
+		t.Fatalf("two service accounts: %v", err)
+	}
+}

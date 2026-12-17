@@ -323,16 +323,30 @@ func (f *File) Validate() error {
 			}
 		}
 	}
+	errs = append(errs, f.validateAssociations()...)
+	errs = append(errs, f.validateRDSAccess()...)
+	return errors.Join(errs...)
+}
+
+// validateAssociations checks the podIdentity associations: each names a
+// service account and a role, a service account has one association (EKS
+// refuses a second), and S3 grants need the S3 stand-in.
+func (f *File) validateAssociations() []error {
+	var errs []error
+	seen := map[string]bool{}
 	for _, a := range f.PodIdentity {
 		if a.Namespace == "" || a.ServiceAccount == "" || a.RoleARN == "" {
 			errs = append(errs, fmt.Errorf("podIdentity: namespace, serviceAccount and roleArn are required (%s)", a.Key()))
 		}
+		if seen[a.Key()] {
+			errs = append(errs, fmt.Errorf("podIdentity %s: the service account has two associations; EKS allows one", a.Key()))
+		}
+		seen[a.Key()] = true
 		if a.S3 != nil && f.S3 == nil {
 			errs = append(errs, fmt.Errorf("podIdentity %s: grants S3 access but there is no s3: section", a.Key()))
 		}
 	}
-	errs = append(errs, f.validateRDSAccess()...)
-	return errors.Join(errs...)
+	return errs
 }
 
 // validateServices checks the services sections: RDS, ElastiCache and MSK.

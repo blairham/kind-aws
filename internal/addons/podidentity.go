@@ -51,7 +51,12 @@ func podIdentity(
 	o Options,
 ) error {
 	if len(f.PodIdentity) == 0 && f.S3 == nil {
-		return nil
+		// Once installed it stays, so that deleting the last association
+		// takes it out of the webhook's and agent's config too.
+		data, err := existingSecret(ctx, c, PodIdentitySecret)
+		if err != nil || len(data) == 0 {
+			return err
+		}
 	}
 	cfgJSON, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {

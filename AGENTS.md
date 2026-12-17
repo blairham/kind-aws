@@ -80,6 +80,12 @@ is always generated under `kind-aws`.
   instance, so config refuses two. `LocalIAMImage` is pinned.
 - `internal/podidentity` — the webhook (EKS's env, projected token with audience `pods.eks.amazonaws.com`, plus
   `AWS_ENDPOINT_URL_S3`) and the agent (TokenReview → association → keys).
+- **Runtime associations** (`internal/addons/associations.go`, `command/podidentity.go`): `kind-aws pod-identity
+  create|delete|list`, EKS-shaped. Their declarations live in the `pod-identity` Secret's config (`Runtime`), their
+  keys and ids in its `Associations` beside the declared ones. A change re-applies RDS, S3 and Pod Identity from the
+  file install last applied (`kind-aws-config` Secret, written by every install) plus the runtime declarations, so
+  every reader treats both kinds identically; install merges them the same way (`withRuntime`). Changes and installs
+  hold the `pod-identity-associations` Lease. Ids (`a-` + 17) are kept while an association stays of the same kind.
 - `internal/alb` — the ALB stand-in's router: Ingresses of class alb → listener rules in the AWS Load Balancer
   Controller's order (`Build`), served per port; it owns its LoadBalancer Service (`kind-aws/alb`, kind-aws's own
   class), whose ports follow the listeners, and writes the address into each served Ingress's status. HTTPS
