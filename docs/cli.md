@@ -86,6 +86,9 @@ Usage: kind-aws install [options]
                      per replication group at its real endpoint names, with
                      TLS from the cluster's CA and the AUTH token as AWS
                      serves them
+    msk              a Kafka broker pod per MSK broker (KRaft), each at its
+                     real broker name, on the ports MSK opens: 9092
+                     plaintext, 9094 TLS, 9096 SASL/SCRAM
     s3               an S3 API (SeaweedFS) with the buckets, published on
                      this machine; 'kind-aws s3 env' prints how to reach it
     ecr              a registry every node pulls the ECR registries' images
@@ -407,8 +410,8 @@ Trust the cluster's CA on this machine (the ACM stand-in's certificates).
 Usage: kind-aws trust [options]
 
   The ACM stand-in issues the certificates of the ALB stand-in's HTTPS
-  listeners, and of ElastiCache's transit encryption, from a CA of the
-  cluster's own. Until this machine trusts that CA, clients reject them:
+  listeners, and of ElastiCache's and MSK's TLS, from a CA of the cluster's
+  own. Until this machine trusts that CA, clients reject them:
   curl -k, or curl --cacert <(kind-aws trust -print).
 
   trust adds the CA to this machine's trust store. On macOS that is the login

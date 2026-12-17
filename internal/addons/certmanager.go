@@ -128,6 +128,24 @@ func certManagerObject(kind, name, ns string, spec map[string]any) *unstructured
 	}}
 }
 
+// caCertificate is a Certificate from the kind-aws CA for a data service's
+// names, written to secret: ECDSA, and lasting as long as the CA rather than
+// being renewed under servers that read it once, at start. extra adds to
+// its spec.
+func caCertificate(name, secret string, dnsNames []any, extra map[string]any) *unstructured.Unstructured {
+	spec := map[string]any{
+		specSecretName: secret,
+		"dnsNames":     dnsNames,
+		"duration":     "43800h",
+		"privateKey":   map[string]any{"algorithm": "ECDSA", "size": int64(256)},
+		"issuerRef":    clusterIssuerRef(CAIssuer),
+	}
+	for k, v := range extra {
+		spec[k] = v
+	}
+	return certManagerObject("Certificate", name, Namespace, spec)
+}
+
 // clusterIssuerRef is a Certificate's issuerRef for a ClusterIssuer.
 func clusterIssuerRef(name string) map[string]any {
 	return map[string]any{"name": name, "kind": "ClusterIssuer", "group": "cert-manager.io"}

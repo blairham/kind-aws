@@ -246,12 +246,5 @@ func cacheCertificate(e config.ElastiCache) *unstructured.Unstructured {
 	for _, s := range []string{e.ServiceName(), e.ReaderServiceName()} {
 		names = append(names, s+"."+Namespace+".svc.cluster.local", s+"."+Namespace+".svc")
 	}
-	return certManagerObject("Certificate", e.ServiceName(), Namespace, map[string]any{
-		specSecretName: cacheTLSSecret(e),
-		"commonName":   e.PrimaryEndpoint,
-		"dnsNames":     names,
-		"duration":     "43800h",
-		"privateKey":   map[string]any{"algorithm": "ECDSA", "size": int64(256)},
-		"issuerRef":    clusterIssuerRef(CAIssuer),
-	})
+	return caCertificate(e.ServiceName(), cacheTLSSecret(e), names, map[string]any{"commonName": e.PrimaryEndpoint})
 }

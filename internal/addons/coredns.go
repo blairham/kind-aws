@@ -23,7 +23,7 @@ const (
 	corefileEnd   = "    # kind-aws: end"
 )
 
-// endpoint is a name a data service (RDS, ElastiCache, ...) answers to in
+// endpoint is a name a data service (RDS, ElastiCache, MSK, ...) answers to in
 // AWS, and the stand-in Service in Namespace that answers it here.
 type endpoint struct {
 	Name    string
@@ -42,6 +42,11 @@ func dataEndpoints(f *config.File) []endpoint {
 		eps = append(eps, endpoint{Name: e.PrimaryEndpoint, Service: e.ServiceName()})
 		if e.ReaderEndpoint != "" {
 			eps = append(eps, endpoint{Name: e.ReaderEndpoint, Service: e.ReaderServiceName()})
+		}
+	}
+	for _, m := range f.MSK {
+		for i, b := range m.Brokers {
+			eps = append(eps, endpoint{Name: b, Service: m.BrokerServiceName(i)})
 		}
 	}
 	return eps
