@@ -19,13 +19,12 @@ import (
 	"github.com/blairham/kind-aws/internal/config"
 	"github.com/blairham/kind-aws/internal/kube"
 	"github.com/blairham/kind-aws/internal/output"
-	"github.com/blairham/kind-aws/internal/podidentity"
 )
 
 // The STS stand-in is localiam's (`localiam server -sts-listen`): it answers
-// GetCallerIdentity for the keys kind-aws issues, so `aws sts
+// GetCallerIdentity for the credentials kind-aws issues, so `aws sts
 // get-caller-identity` in a pod is answered here and never reaches AWS with
-// keys AWS did not issue. Like RDS IAM it is told the keys, never issues any.
+// keys AWS did not issue. Like RDS IAM it verifies credentials, never issues any.
 //
 // It is plain HTTP for the reason the S3 stand-in is: the endpoint is an
 // in-cluster Service name, which only a client that was pointed at it (the
@@ -49,42 +48,6 @@ const (
 // namespace: what AWS_ENDPOINT_URL_STS is set to.
 func STSEndpoint(namespace string) string {
 	return "http://" + stsName + "." + namespace + ".svc.cluster.local"
-}
-
-// maxSessionName is STS's limit on a role session name.
-const maxSessionName = 64
-
-// SessionName is the role session an association's keys answer
-// GetCallerIdentity with.
-//
-// EKS names a Pod Identity session eks-<cluster>-<pod>-<random UUID> (the
-// AssumeRoleForPodIdentity API reference). kind-aws's agent hands every pod of
-// an association the same keys, so the stand-in cannot tell which pod is
-// asking: the service account stands where the pod's name would, and the
-// association's id where the UUID would, which keeps the name unique per
-// association and stable across installs. The front is cut, never the id,
-// when the whole would pass STS's 64 characters.
-func SessionName(cluster, serviceAccount, associationID string) string {
-	tail := "-" + associationID
-	head := "eks-" + cluster + "-" + serviceAccount
-	if room := maxSessionName - len(tail); len(head) > room {
-		head = head[:room]
-	}
-	return head + tail
-}
-
-// stsPrincipals are the STS stand-in's principals on a kind-aws cluster:
-// every association's keys, as the role they stand for.
-func stsPrincipals(f *config.File, cfg *podidentity.Config) []localiamPrincipal {
-	out := make([]localiamPrincipal, 0, len(cfg.Associations))
-	for _, a := range cfg.Associations {
-		out = append(out, localiamPrincipal{
-			AccessKeyID: a.AccessKeyID, SecretKey: a.SecretAccessKey, ARN: a.RoleARN,
-			Service:     a.Namespace + "." + a.ServiceAccount,
-			SessionName: SessionName(f.ClusterName(), a.ServiceAccount, a.ID),
-		})
-	}
-	return out
 }
 
 // instanceSTSPrincipals are a services instance's: its static keys, which are
@@ -155,7 +118,7 @@ func deleteSTS(ctx context.Context, w io.Writer, c *kube.Client, ns string) erro
 // changes the Secret and nothing else: the pod keeps running, and
 // waitLocalIAM tells when it holds the change.
 func stsObjects(in Instance, principals []localiamPrincipal, sessionKey string) ([]runtimeObject, error) {
-	sort.Slice(principals, func(i, j int) bool { return principals[i].AccessKeyID < principals[j].AccessKeyID })
+	sort.Slice(principals, func(i, j int) bool { return principals[i].Service < principals[j].Service })
 	b, err := json.Marshal(principals)
 	if err != nil {
 		return nil, err

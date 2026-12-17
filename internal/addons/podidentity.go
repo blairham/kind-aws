@@ -78,8 +78,8 @@ func podIdentity(
 	if err := c.Apply(ctx, w, podIdentityObjects(o, cfgJSON, tls)...); err != nil {
 		return err
 	}
-	// The STS stand-in answers for the same keys the agent hands out.
-	if err := applySTS(ctx, w, c, DefaultInstance(), stsPrincipals(f, cfg), cfg.SessionKey); err != nil {
+	// The STS stand-in answers for the sessions the agent issues.
+	if err := applySTS(ctx, w, c, DefaultInstance(), servicePrincipals(f), cfg.SessionKey); err != nil {
 		return err
 	}
 	// The webhook configuration last, once its Service exists: with

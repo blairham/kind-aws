@@ -13,7 +13,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 
 	"github.com/blairham/kind-aws/internal/config"
-	"github.com/blairham/kind-aws/internal/podidentity"
 )
 
 const iamResource = "db-ABCDEFGHIJKLMNOPQRSTUVWXY1"
@@ -122,13 +121,19 @@ func TestInstanceWithoutIAMHasNoLocalIAM(t *testing.T) {
 	}
 }
 
-// The agent's keys are the ones localiam verifies with: one issuer.
-func TestLocalIAMUsesTheAgentsKeys(t *testing.T) {
-	keys := podIdentityKeys(&podidentity.Config{Associations: []podidentity.Association{{
-		Namespace: "app", ServiceAccount: "api",
-		Keys: podidentity.Keys{AccessKeyID: "ASIAKINDAWSX", SecretAccessKey: "s"},
-	}}})
-	if keys["app/api"].AccessKeyID != "ASIAKINDAWSX" {
-		t.Errorf("keys %v", keys)
+// On a kind-aws cluster (a session key) localiam is told every association's
+// service and no key, whatever keys it is given: a session is the only
+// credential an instance accepts.
+func TestAKindAWSInstanceHoldsServicesNotKeys(t *testing.T) {
+	f, r := iamTestFile()
+	data, specs, err := localiamData(f, r, iamTestKeys(), testSessionKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(data[principalsFile]), `[{"service":"app.api"},{"service":"app.s3-only"}]`; got != want {
+		t.Errorf("principals %s, want %s", got, want)
+	}
+	if len(specs) != 2 || string(data[sessionKeyFile]) != testSessionKey {
+		t.Errorf("specs %v, session key %q", specs, data[sessionKeyFile])
 	}
 }

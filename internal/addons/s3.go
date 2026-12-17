@@ -30,7 +30,7 @@ const SeaweedFSImage = "chrislusf/seaweedfs:4.57"
 const (
 	s3Name = "s3"
 	// PodIdentitySecret holds the webhook's and agent's shared config,
-	// including every identity's keys.
+	// including the session key and the S3 admin's keys.
 	PodIdentitySecret = "pod-identity"
 	s3ConfigSecret    = "s3-config"
 	s3InternalPort    = 8333
@@ -47,8 +47,9 @@ func HostS3Endpoint(f *config.File) string {
 	return fmt.Sprintf("http://%s:%d", f.LoadBalancer.Address, f.S3.Port)
 }
 
-// sharedConfig builds the pod identity config, keeping any keys and ids
-// already issued so a re-install does not invalidate credentials pods hold.
+// sharedConfig builds the pod identity config, keeping the session key, the
+// admin's keys and the ids already issued, so a re-install does not invalidate
+// credentials pods hold.
 // f's associations are kind-aws.yml's and the runtime ones together
 // (withRuntime); runtime says which are which.
 func sharedConfig(
@@ -83,11 +84,6 @@ func sharedConfig(
 			S3: a.S3,
 		}
 		old, ok := prev.Find(a.Namespace, a.ServiceAccount)
-		if ok && old.AccessKeyID != "" {
-			as.Keys = old.Keys
-		} else {
-			as.Keys = podidentity.Keys{AccessKeyID: "ASIAKINDAWS" + randomHex(5), SecretAccessKey: randomHex(20)}
-		}
 		// A deleted and re-created association is a new one, as on EKS: an
 		// id is kept only while the association stays of the same kind.
 		if ok && old.ID != "" && old.Runtime == as.Runtime {
@@ -128,8 +124,7 @@ type seaweedIdentity struct {
 // s3Identities is SeaweedFS's identity config: the admin only. Pods reach
 // S3 with their sessions (s3IAMConfig), so no association is an identity
 // here, and creating or deleting one leaves this config, and SeaweedFS,
-// untouched (kind-aws#61). Associations once had static identities here;
-// nothing hands a pod those keys since the agent issues sessions.
+// untouched (kind-aws#61).
 func s3Identities(cfg *podidentity.Config) ([]byte, error) {
 	ids := []seaweedIdentity{{
 		Name:        "kind-aws-admin",

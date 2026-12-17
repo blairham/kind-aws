@@ -32,8 +32,8 @@ const (
 	TokenVolume    = "eks-pod-identity-token"
 )
 
-// Config is what the webhook and the agent share: the associations with
-// their credentials, and the S3 endpoint. It is kept in a Secret, which both
+// Config is what the webhook and the agent share: the associations, the key
+// their sessions are signed with, and the S3 endpoint. It is kept in a Secret, which both
 // read per request (SecretConfig).
 type Config struct {
 	Region string `json:"region"`
@@ -42,7 +42,7 @@ type Config struct {
 	ClusterName string `json:"clusterName,omitempty"`
 	// SessionKey signs the per-pod session tokens the agent issues, and is
 	// what every verifier checks them with (session.go). Base64; kept across
-	// installs like the keys.
+	// installs.
 	SessionKey string `json:"sessionKey,omitempty"`
 	S3Endpoint string `json:"s3Endpoint,omitempty"`
 	// STSEndpoint is the STS stand-in's URL, which the webhook gives pods as
@@ -53,7 +53,7 @@ type Config struct {
 	Associations []Association `json:"associations"`
 	// Runtime are the associations made with kind-aws pod-identity create,
 	// as declared (their grants); kind-aws.yml's are in the file. Each is
-	// also in Associations, with its keys and id, like a declared one.
+	// also in Associations, with its id, like a declared one.
 	Runtime []config.Association `json:"runtime,omitempty"`
 }
 
@@ -63,9 +63,10 @@ type Keys struct {
 	SecretAccessKey string `json:"secretAccessKey"`
 }
 
-// Association is one service account's role and the keys it is given.
+// Association is one service account's role. It has no keys: every pod gets
+// its own credentials (Config.Session), and a config an older kind-aws wrote
+// loses its associations' static ones the next time it is (kind-aws#65).
 type Association struct {
-	Keys
 	// ID is the association's id, as EKS gives one (a-...): kept across
 	// installs for as long as the association exists.
 	ID             string `json:"associationId,omitempty"`

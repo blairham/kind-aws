@@ -100,12 +100,12 @@ func TestS3RunsWithTheIAMConfig(t *testing.T) {
 // The STS stand-in and RDS IAM's localiam verify sessions with the key; a
 // services instance (no key) is unchanged.
 func TestLocalIAMVerifiesSessions(t *testing.T) {
-	f, cfg := stsTestConfig()
-	with, err := stsObjects(DefaultInstance(), stsPrincipals(f, cfg), testSessionKey)
+	f, _ := iamTestFile()
+	with, err := stsObjects(DefaultInstance(), servicePrincipals(f), testSessionKey)
 	if err != nil {
 		t.Fatal(err)
 	}
-	without, err := stsObjects(DefaultInstance(), stsPrincipals(f, cfg), "")
+	without, err := stsObjects(DefaultInstance(), servicePrincipals(f), "")
 	if err != nil {
 		t.Fatal(err)
 	}
