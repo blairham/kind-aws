@@ -11,8 +11,8 @@ import (
 
 func TestParseListeners(t *testing.T) {
 	// A process with two sockets is listed once per file.
-	got := parseListeners("p42\ncssh\nf9\np7\nck5\nf3\nf4\n")
-	if got != "k5 (pid 7), ssh (pid 42)" {
+	got := parseListeners("p42\ncssh\nf9\np7\ncnginx\nf3\nf4\n")
+	if got != "nginx (pid 7), ssh (pid 42)" {
 		t.Errorf("parseListeners = %q", got)
 	}
 	if got := parseListeners(""); got != "" {
