@@ -8,6 +8,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Pre-stable releases (`v0.x.y`)
 make no API-stability promise.
 
+## [0.6.0](https://github.com/blairham/kind-aws/compare/v0.5.0...v0.6.0) (2026-12-17)
+
+
+### Added
+
+* Pod Identity associations have no static keys ([#75](https://github.com/blairham/kind-aws/issues/75)) ([313a9d7](https://github.com/blairham/kind-aws/commit/313a9d79497d617c8ee4640f5413cb01ee0eacda))
+
+
+### Fixed
+
+* a killed association change blocks the next for 15 seconds, not ten minutes ([#69](https://github.com/blairham/kind-aws/issues/69)) ([ea1941c](https://github.com/blairham/kind-aws/commit/ea1941c09b864090f4d0863e57ac93b299f58dd4))
+* quote what a request says in the webhook's and agent's logs ([#71](https://github.com/blairham/kind-aws/issues/71)) ([fb73790](https://github.com/blairham/kind-aws/commit/fb7379062c0d09c9d3af48cc74c0c42e6f572c14))
+
 ## [0.5.0](https://github.com/blairham/kind-aws/compare/v0.4.0...v0.5.0) (2026-12-17)
 
 
