@@ -58,7 +58,7 @@ func sharedConfig(
 	if err != nil {
 		return nil, err
 	}
-	cfg := &podidentity.Config{Region: f.Region, Runtime: runtime}
+	cfg := &podidentity.Config{Region: f.Region, Runtime: runtime, STSEndpoint: STSEndpoint(Namespace)}
 	if f.S3 != nil {
 		cfg.S3Endpoint = S3Endpoint(f)
 		cfg.Buckets = f.S3.Buckets

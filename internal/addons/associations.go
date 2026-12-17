@@ -169,11 +169,17 @@ func ChangeAssociations(ctx context.Context, w io.Writer, c *kube.Client, change
 	if err := c.WaitDeployment(ctx, Namespace, webhookName, timeout); err != nil {
 		return nil, err
 	}
+	// The STS stand-in too, so a created association's keys are answered and
+	// a deleted one's refused once this returns.
+	if err := c.WaitDeployment(ctx, Namespace, stsName, timeout); err != nil {
+		return nil, err
+	}
 	return shared, c.WaitDaemonSet(ctx, Namespace, agentName, timeout)
 }
 
 // applyAssociations applies every add-on that depends on the associations:
-// RDS IAM's localiam, the S3 identities, and Pod Identity itself.
+// RDS IAM's localiam, the S3 identities, and Pod Identity itself with the
+// STS stand-in.
 func applyAssociations(
 	ctx context.Context, w io.Writer, c *kube.Client, f *config.File, runtime []config.Association, o Options,
 ) (*podidentity.Config, error) {

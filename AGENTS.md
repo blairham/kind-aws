@@ -1,7 +1,7 @@
 # AGENTS.md — kind-aws
 
 A local AWS. Today: a kind cluster shaped like EKS (node groups, Pod Identity, ECR, ALB, ACM, metrics-server), with
-stand-ins for RDS, ElastiCache, MSK and S3; and the services layer, which installs the data services (RDS,
+stand-ins for RDS, ElastiCache, MSK, S3 and STS; and the services layer, which installs the data services (RDS,
 ElastiCache, MSK) into any cluster as a namespaced instance (`kind-aws services`). README.md describes what each
 stand-in does. The parent `AGENTS.md` (blairham) applies.
 
@@ -53,7 +53,7 @@ is always generated under `kind-aws`.
   kind-aws cluster's install is `DefaultInstance()` (namespace `kind-aws`, the `kind-aws-ca` ClusterIssuer) and must
   stay byte-identical (`TestDefaultInstanceIsUnchanged`: a changed volume claim template fails every existing
   cluster's next install). `services install` makes other instances, each with a namespaced CA Issuer and a
-  `kind-aws-services` state ConfigMap; uninstall deletes by the `app.kubernetes.io/component` labels (`rds`,
+  `kind-aws-services` state ConfigMap; uninstall deletes by the `app.kubernetes.io/component` labels (`rds`, `sts`,
   `elasticache`, `msk`, `ca`), so a new data service's objects carry its component label. The block has one section
   per instance (`# kind-aws: instance <namespace>`); rules before any section header are a pre-section block and
   belong to the default instance (`TestCorefileLegacyBlockMigrates`). A name may belong to one section only
@@ -79,13 +79,20 @@ is always generated under `kind-aws`.
   `podIdentity[].rds.connect`, rds-db:connect ARNs as IAM writes them; localiam's spec holds one db user per role and
   instance, so config refuses two. `LocalIAMImage` is pinned.
 - `internal/podidentity` — the webhook (EKS's env, projected token with audience `pods.eks.amazonaws.com`, plus
-  `AWS_ENDPOINT_URL_S3`) and the agent (TokenReview → association → keys).
+  `AWS_ENDPOINT_URL_S3` and `AWS_ENDPOINT_URL_STS`) and the agent (TokenReview → association → keys).
+- `internal/addons/sts.go` — the STS stand-in: localiam's `server -sts-listen` (`LocalIAMImage`), preloaded with the
+  agent's keys for every association as their roles, with session `eks-<cluster>-<serviceAccount>-<associationId>`
+  (`SessionName`); applied in `podIdentity`, so installs and runtime association changes reach it, and rolled by a
+  hash of its principals. Plain HTTP at `http://sts.<namespace>.svc.cluster.local`, never a CoreDNS rewrite of the
+  AWS names (pods do not trust kind-aws's CA). In a services instance with RDS IAM keys it runs in the instance's
+  namespace with those keys as IAM users; its component label `sts` is one of `serviceComponents`.
 - **Runtime associations** (`internal/addons/associations.go`, `command/podidentity.go`): `kind-aws pod-identity
   create|delete|list`, EKS-shaped. Their declarations live in the `pod-identity` Secret's config (`Runtime`), their
   keys and ids in its `Associations` beside the declared ones. A change re-applies RDS, S3 and Pod Identity from the
   file install last applied (`kind-aws-config` Secret, written by every install) plus the runtime declarations, so
   every reader treats both kinds identically; install merges them the same way (`withRuntime`). Changes and installs
   hold the `pod-identity-associations` Lease. Ids (`a-` + 17) are kept while an association stays of the same kind.
+  A change waits for the webhook, the agent and the STS stand-in to roll.
 - `internal/alb` — the ALB stand-in's router: Ingresses of class alb → listener rules in the AWS Load Balancer
   Controller's order (`Build`), served per port; it owns its LoadBalancer Service (`kind-aws/alb`, kind-aws's own
   class), whose ports follow the listeners, and writes the address into each served Ingress's status. HTTPS
@@ -132,7 +139,9 @@ Conventional Commits (CONTRIBUTING.md).
 
 Unit tests cover the CLI plumbing; the add-ons are tested against a real cluster. When changing one, prove it both
 ways: an associated service account reads its bucket and a `default` one gets no credentials; a read-only role's
-write is refused; the RDS endpoint name resolves in-cluster and logs in as the master user; with IAM database authentication, an associated
+write is refused; an associated pod's unchanged `aws sts get-caller-identity` answers its assumed role, with a
+tampered secret `SignatureDoesNotMatch`, a deleted runtime association's keys `InvalidClientTokenId`, and without
+the webhook's `AWS_ENDPOINT_URL_STS` the call reaching real AWS (the control); the RDS endpoint name resolves in-cluster and logs in as the master user; with IAM database authentication, an associated
 pod logs in with a token from the AWS SDK signer, and an expired token, a pod without the association and a db user
 the role is not granted are refused, while the master user still logs in; an ElastiCache primary
 endpoint takes a write by its AWS name, with transit encryption a plaintext client or a wrong token is refused, and the

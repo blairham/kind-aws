@@ -27,6 +27,7 @@ hostname, bucket name and Pod Identity association.
 | S3 | An S3 API (SeaweedFS) with the same bucket names, published on this machine |
 | ECR | A registry every node pulls the ECR registries' images from, by their ECR names, and nothing else: an image never pushed fails to pull, as one missing from ECR does. `kind-aws push` fills it from docker |
 | EKS Pod Identity | A webhook that gives pods running as an associated service account EKS's environment and token, and an agent at `169.254.170.23` that exchanges the token for the role's credentials, allowed exactly the buckets the association names |
+| STS (`GetCallerIdentity`) | localiam's STS stand-in, which the webhook points pods at (`AWS_ENDPOINT_URL_STS`): `aws sts get-caller-identity` answers the association's assumed role, and the keys never reach AWS |
 
 ## Use
 
@@ -85,7 +86,8 @@ kind-aws services uninstall -context kind-dev -namespace team-a
   `podIdentity:` association in the file becomes static keys, as an IAM user's are on AWS, kept in the instance's
   `kind-aws-iam` Secret (`<namespace>.<serviceAccount>.AWS_ACCESS_KEY_ID` and `.AWS_SECRET_ACCESS_KEY`). A client
   signs its token with them (give them to it as `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`), and the
-  association's `rds.connect` decides which db user it may connect as, exactly as on a kind-aws cluster.
+  association's `rds.connect` decides which db user it may connect as, exactly as on a kind-aws cluster. The
+  instance's [STS stand-in](#the-sts-stand-in) answers `GetCallerIdentity` for those keys as IAM users.
 - **EKS's managed CoreDNS add-on** can overwrite the Corefile on an add-on update. Install and status detect it (the
   add-on applies as field manager `eks`) and say how to keep the sections: update the add-on with
   `--resolve-conflicts PRESERVE`, and run `services install` again after an update that rewrote it (`services status`
@@ -216,7 +218,7 @@ podIdentity:
 ## How the pieces run
 
 One binary and one image (`ghcr.io/blairham/kind-aws`, distroless). In the cluster's `kind-aws` namespace: the webhook
-Deployment, the agent DaemonSet (host network, on every node), SeaweedFS, the registry, one MySQL StatefulSet per RDS
+Deployment, the agent DaemonSet (host network, on every node), the STS stand-in, SeaweedFS, the registry, one MySQL StatefulSet per RDS
 instance, a primary and a replica Deployment per ElastiCache replication group, and a StatefulSet (a pod per broker)
 per MSK cluster. Each node's containerd reads
 `/etc/containerd/certs.d`, where every ECR registry's `hosts.toml` names the registry's cluster IP as its server (a
@@ -244,7 +246,7 @@ kind-aws pod-identity delete -cluster dev -association-id a-0123456789abcdefg
 ```
 
 They take the same grants as a `podIdentity:` entry (`-s3-read`, `-s3-write`, `-rds-connect`) and are treated the
-same way: the webhook, the agent, the S3 identities and RDS IAM's localiam see both kinds, and `install` keeps the
+same way: the webhook, the agent, the S3 identities, the STS stand-in and RDS IAM's localiam see both kinds, and `install` keeps the
 runtime ones (it refuses a file that now declares one of them; delete it first). Each has an id, `a-` and 17
 characters as EKS's, kept for as long as it exists. A service account has one association, as on EKS. `create`
 returns once every add-on that reads associations has rolled to the change, so a pod created after it is matched.
@@ -292,6 +294,41 @@ Clients reject the certificates until this machine trusts the CA: `curl -k`, `cu
 or `kind-aws trust` once, which adds it to the login keychain on macOS (and prints the root commands elsewhere).
 `create` and `install` never change what this machine trusts. The CA is kept across `install`s; `kind-aws trust
 -remove` takes it out again.
+
+### The STS stand-in
+
+Every cluster with Pod Identity runs an STS stand-in, [localiam](https://github.com/blairham/localiam)'s
+(`localiam server -sts-listen`, the same pinned image as RDS IAM), as the `sts` Deployment and Service in `kind-aws`.
+The webhook sets `AWS_ENDPOINT_URL_STS=http://sts.kind-aws.svc.cluster.local` on every pod it mutates, so the
+unchanged `aws sts get-caller-identity` (or any SDK's `GetCallerIdentity`) is answered in the cluster, and the keys
+the agent hands out never reach AWS:
+
+```console
+$ kubectl -n app exec pod/api -- aws sts get-caller-identity
+{
+    "UserId": "AROAKZLBEZXOLWZZOVAY5:eks-dev-api-a-x7qo1a852zj4e20lt",
+    "Account": "111122223333",
+    "Arn": "arn:aws:sts::111122223333:assumed-role/api/eks-dev-api-a-x7qo1a852zj4e20lt"
+}
+```
+
+- **It answers for exactly the agent's keys**, every association's, declared and runtime: the principals are
+  re-applied through the same path as the S3 identities and RDS IAM, and `pod-identity create` and `delete` return
+  once it has rolled, so a deleted association's keys get `InvalidClientTokenId` from then on. A wrong secret gets
+  `SignatureDoesNotMatch`, and every action but `GetCallerIdentity` (`AssumeRole` included) `InvalidAction`.
+- **The session name** is `eks-<cluster>-<serviceAccount>-<associationId>`. EKS names a Pod Identity session
+  `eks-<cluster>-<pod>-<random UUID>`; kind-aws's agent gives every pod of an association the same keys, so the
+  stand-in cannot tell pods apart, and the service account and the association id stand where the pod and the UUID
+  would. Over STS's 64 characters, the front is cut. The `AROA...` id is derived from the role ARN, so it is stable.
+- **Only a pod that is pointed at it reaches it.** It is plain HTTP at an in-cluster name, for the reason the S3
+  stand-in is: pods do not trust kind-aws's CA, so a stand-in at `sts.amazonaws.com` (a CoreDNS rewrite) could only
+  answer a TLS client with a certificate the pod rejects, and those names are not rewritten. A pod the webhook did
+  not mutate, or a container that sets its own `AWS_ENDPOINT_URL_STS`, talks to whatever it names.
+- **In a services instance** (no Pod Identity), an instance with RDS IAM authentication has static keys in its
+  `kind-aws-iam` Secret, and the same stand-in runs in the instance's namespace, answering for them as the IAM users
+  they stand for: `arn:aws:iam::<role's account>:user/<namespace>.<serviceAccount>`. Point a client at it with
+  `AWS_ENDPOINT_URL_STS=http://sts.<namespace>.svc.cluster.local`, beside the keys; from this machine,
+  `services status` prints its port-forward. Uninstall removes it, and so does an install with no keys left.
 
 ### RDS IAM database authentication
 
