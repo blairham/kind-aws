@@ -98,7 +98,11 @@ func corednsRewrite(ctx context.Context, w io.Writer, c *kube.Client, in Instanc
 	if err != nil || !changed {
 		return err
 	}
-	output.Progress(w, "  coredns: %d endpoint(s) rewritten for %s", len(eps), in.Namespace)
+	if len(eps) == 0 {
+		output.Progress(w, "  coredns: %s's section removed", in.Namespace)
+	} else {
+		output.Progress(w, "  coredns: %d endpoint(s) rewritten for %s", len(eps), in.Namespace)
+	}
 	return restartCoreDNS(ctx, c)
 }
 

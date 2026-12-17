@@ -1,0 +1,53 @@
+# The least a services install needs: kind-aws services install, uninstall and
+# status with -namespace team-a. Bind the two Roles to whoever runs it (a user,
+# a group, or a CI service account); rename team-a to the instance's namespace.
+#
+# Not covered, deliberately:
+# - Creating the namespace. Create it beforehand (install then leaves it in
+#   place on uninstall), or add a ClusterRole with create on namespaces.
+# - Installing cert-manager. Only an instance with TLS (ElastiCache transit
+#   encryption, an MSK TLS listener) needs it, and only when the cluster has
+#   none: installing it takes cluster-admin. With cert-manager already there,
+#   the namespaced Issuers below suffice.
+# Discovery (to see whether cert-manager is there) is open to every
+# authenticated user by default.
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: kind-aws-services
+  namespace: team-a
+rules:
+  - apiGroups: [""]
+    resources: [configmaps, secrets, services, persistentvolumeclaims]
+    verbs: [get, list, create, update, patch, delete]
+  - apiGroups: [apps]
+    resources: [statefulsets, deployments]
+    verbs: [get, list, create, update, patch, delete]
+  - apiGroups: [cert-manager.io]
+    resources: [certificates, issuers]
+    verbs: [get, list, create, update, patch, delete]
+  # Reaching a stand-in from your machine: kubectl port-forward.
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list]
+  - apiGroups: [""]
+    resources: [pods/portforward]
+    verbs: [create]
+---
+# The instance's own section of the CoreDNS block, and rolling CoreDNS so it
+# takes effect at once.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: kind-aws-services-coredns
+  namespace: kube-system
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [coredns]
+    verbs: [get, update]
+  - apiGroups: [apps]
+    resources: [deployments]
+    resourceNames: [coredns]
+    verbs: [get, patch]

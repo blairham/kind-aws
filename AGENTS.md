@@ -1,8 +1,9 @@
 # AGENTS.md — kind-aws
 
 A local AWS. Today: a kind cluster shaped like EKS (node groups, Pod Identity, ECR, ALB, ACM, metrics-server), with
-stand-ins for RDS, ElastiCache, MSK and S3; an AWS services layer that installs into any cluster is planned. README.md
-describes what each stand-in does. The parent `AGENTS.md` (blairham) applies.
+stand-ins for RDS, ElastiCache, MSK and S3; and the services layer, which installs the data services (RDS,
+ElastiCache, MSK) into any cluster as a namespaced instance (`kind-aws services`). README.md describes what each
+stand-in does. The parent `AGENTS.md` (blairham) applies.
 
 The repository is `blairham/kind-aws`, public, renamed from `blairham/kind-eks` (#28; GitHub redirects the old URLs).
 It is governed by the `blairham/.github` baseline like the other public Go tools: `make sync REPO=kind-aws` there
@@ -47,6 +48,17 @@ is always generated under `kind-aws`.
 - `internal/addons` — every add-on's objects, applied with server-side apply (field manager `kind-aws`). Every data
   service's endpoint names (RDS, ElastiCache, MSK's brokers, ...) reach CoreDNS through `dataEndpoints` →
   `corednsRewrite`, one managed block; add a new data service there rather than writing a second block.
+- **The services layer** (`internal/addons/instance.go`, `services.go`; `command/services.go`): the data services take
+  an `Instance` (namespace, issuer, image registry, storage class, scheduling), never the `Namespace` constant. A
+  kind-aws cluster's install is `DefaultInstance()` (namespace `kind-aws`, the `kind-aws-ca` ClusterIssuer) and must
+  stay byte-identical (`TestDefaultInstanceIsUnchanged`: a changed volume claim template fails every existing
+  cluster's next install). `services install` makes other instances, each with a namespaced CA Issuer and a
+  `kind-aws-services` state ConfigMap; uninstall deletes by the `app.kubernetes.io/component` labels (`rds`,
+  `elasticache`, `msk`, `ca`), so a new data service's objects carry its component label. The block has one section
+  per instance (`# kind-aws: instance <namespace>`); rules before any section header are a pre-section block and
+  belong to the default instance (`TestCorefileLegacyBlockMigrates`). A name may belong to one section only
+  (`refuseShared`). Names in the shared code (Instance, endpoints, sections, CA, state) stay cloud-neutral for a
+  later kind-gcp or kind-azure; AWS-specific things are named as AWS.
 - `internal/config/elasticache.go` — the ElastiCache stand-in's config: `aws_elasticache_replication_group`'s
   arguments in camelCase (README maps each one, for a future `kind-aws import` from `terraform show -json`), AWS's
   rules (cited in the code), and `cacheVersions`, the engine versions ElastiCache offers, each with its pinned image.
@@ -72,6 +84,9 @@ is always generated under `kind-aws`.
 
 ## Conventions
 
+- **The services commands take an explicit `-context`** and build their client with `kube.ConfigForContext`: they
+  never read the current context, never write a kubeconfig, and never call `ensureContext` (the cluster is not
+  kind-aws's).
 - **Never change the user's current context.** Every command that reaches a running cluster calls `Meta.ensureContext`
   (→ `Cluster.EnsureContext`), which merges `kind-<name>` into the user's kubeconfig (KUBECONFIG's, else
   `~/.kube/config`) with `exportContext`'s semantics: same-name entries replaced, everything else and the current
@@ -106,4 +121,7 @@ endpoint takes a write by its AWS name, with transit encryption a plaintext clie
 reader endpoint refuses a write; a pod produces to and consumes from an MSK cluster through the bootstrap string of
 its AWS broker names, metadata returns those names, with `clientBroker: TLS` a plaintext client is refused and with
 SCRAM a wrong password is; a pushed ECR image runs, an unpushed one fails with NotFound, and with the mirror
-removed the pushed one fails against AWS (the control).
+removed the pushed one fails against AWS (the control). For the services layer: on a plain `kind create cluster`
+cluster, two instances in two namespaces, each reachable by its AWS names, an undeclared name not rewritten, and
+uninstalling one leaving the other (and its section) intact; on a cluster made by the previous release, `install`
+migrating the block in place with the data services unchanged.
