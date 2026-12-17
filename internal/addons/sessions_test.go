@@ -46,21 +46,14 @@ func TestSharedConfigKeepsTheSessionKey(t *testing.T) {
 	}
 }
 
-// SeaweedFS verifies the agent's sessions with the cluster's key, and each
-// association's S3 grants are the policy its sessions name; read-only grants
-// no write, and an association without S3 grants has no policy (deny).
-func TestS3IAMConfigGrantsEachAssociationsBuckets(t *testing.T) {
-	f := &config.File{Name: "dev", S3: &config.S3{Buckets: []string{"logs", "data"}}, PodIdentity: []config.Association{
-		{Namespace: "app", ServiceAccount: "reader", RoleARN: role("r"), S3: &config.S3Access{Read: []string{"logs"}}},
-		{Namespace: "app", ServiceAccount: "writer", RoleARN: role("w"), S3: &config.S3Access{Write: []string{"data"}}},
-		{Namespace: "app", ServiceAccount: "none", RoleARN: role("n")},
-	}}
+// SeaweedFS verifies the agent's sessions with the cluster's key and holds one
+// policy, the base every session names; the grants are each session's own
+// session policy. So its config names no association at all.
+func TestS3IAMConfigHoldsNoAssociation(t *testing.T) {
 	cfg := &podidentity.Config{SessionKey: testSessionKey, Associations: []podidentity.Association{
-		{ID: "a-reader", Namespace: "app", ServiceAccount: "reader"},
-		{ID: "a-writer", Namespace: "app", ServiceAccount: "writer"},
-		{ID: "a-none", Namespace: "app", ServiceAccount: "none"},
+		{ID: "a-reader", Namespace: "app", ServiceAccount: "reader", S3: &config.S3Access{Read: []string{"logs"}}},
 	}}
-	b, err := s3IAMConfig(f, cfg)
+	b, err := s3IAMConfig(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,10 +66,7 @@ func TestS3IAMConfigGrantsEachAssociationsBuckets(t *testing.T) {
 			DefaultEffect string `json:"defaultEffect"`
 		} `json:"policy"`
 		Policies []struct {
-			Name     string `json:"name"`
-			Document struct {
-				Statement []seaweedStatement `json:"Statement"`
-			} `json:"document"`
+			Name string `json:"name"`
 		} `json:"policies"`
 	}
 	if err := json.Unmarshal(b, &got); err != nil {
@@ -86,33 +76,20 @@ func TestS3IAMConfigGrantsEachAssociationsBuckets(t *testing.T) {
 		got.Policy.DefaultEffect != "Deny" {
 		t.Errorf("sts %+v policy %+v", got.STS, got.Policy)
 	}
-	actions := map[string][]string{}
-	resources := map[string][]string{}
-	for _, p := range got.Policies {
-		for _, s := range p.Document.Statement {
-			actions[p.Name] = append(actions[p.Name], s.Action...)
-			resources[p.Name] = append(resources[p.Name], s.Resource...)
-		}
+	if len(got.Policies) != 1 || got.Policies[0].Name != podidentity.BasePolicy {
+		t.Errorf("policies %+v, want only the base policy", got.Policies)
 	}
-	if len(got.Policies) != 2 || actions["kind-aws-a-none"] != nil {
-		t.Errorf("policies %+v: one per association with S3 grants", got.Policies)
+	cfg.Associations = nil
+	without, err := s3IAMConfig(cfg)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if r := actions["kind-aws-a-reader"]; slices.Contains(r, "s3:PutObject*") || !slices.Contains(r, "s3:GetObject*") {
-		t.Errorf("reader actions %v", r)
-	}
-	if !slices.Equal(resources["kind-aws-a-reader"], []string{"arn:aws:s3:::logs", "arn:aws:s3:::logs/*"}) {
-		t.Errorf("reader resources %v", resources["kind-aws-a-reader"])
-	}
-	if w := actions["kind-aws-a-writer"]; !slices.Contains(w, "s3:PutObject*") || !slices.Contains(w, "s3:GetObject*") {
-		t.Errorf("writer actions %v", w)
-	}
-	if slices.Contains(resources["kind-aws-a-writer"], "arn:aws:s3:::logs/*") {
-		t.Errorf("writer reaches another bucket: %v", resources["kind-aws-a-writer"])
+	if string(without) != string(b) {
+		t.Error("the IAM config changes with the associations: SeaweedFS would roll")
 	}
 }
 
-// The S3 stand-in runs with the IAM config, and rolls when it changes (a new
-// association's policy).
+// The S3 stand-in runs with the IAM config.
 func TestS3RunsWithTheIAMConfig(t *testing.T) {
 	d := s3Deployment(map[string]string{}, map[string]string{}, "h")
 	if !slices.Contains(d.Spec.Template.Spec.Containers[0].Args, "-s3.iam.config=/etc/seaweedfs/iam.json") {
@@ -120,8 +97,8 @@ func TestS3RunsWithTheIAMConfig(t *testing.T) {
 	}
 }
 
-// The STS stand-in and RDS IAM's localiam verify sessions with the key, which
-// rolls them when it changes; a services instance (no key) is unchanged.
+// The STS stand-in and RDS IAM's localiam verify sessions with the key; a
+// services instance (no key) is unchanged.
 func TestLocalIAMVerifiesSessions(t *testing.T) {
 	f, cfg := stsTestConfig()
 	with, err := stsObjects(DefaultInstance(), stsPrincipals(f, cfg), testSessionKey)
@@ -141,9 +118,6 @@ func TestLocalIAMVerifiesSessions(t *testing.T) {
 	}
 	if slices.Contains(d0.Spec.Template.Spec.Containers[0].Args, sessionFlags[0]) || s0.Data[sessionKeyFile] != nil {
 		t.Error("without a key the stand-in still verifies sessions")
-	}
-	if d.Spec.Template.Annotations[stsHashKey] == d0.Spec.Template.Annotations[stsHashKey] {
-		t.Error("the session key does not roll the stand-in")
 	}
 
 	fr, r := iamTestFile()

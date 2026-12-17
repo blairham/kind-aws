@@ -12,8 +12,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
+
+	"github.com/blairham/kind-aws/internal/config"
 )
 
 // Per-pod credentials, as EKS's AssumeRoleForPodIdentity issues them: each
@@ -54,9 +57,60 @@ func NewSessionKey() string {
 	return base64.StdEncoding.EncodeToString(b)
 }
 
-// PolicyName is an association's S3 policy in SeaweedFS's IAM config, which a
-// session names in its pol claim.
-func PolicyName(associationID string) string { return "kind-aws-" + associationID }
+// BasePolicy is the one policy in SeaweedFS's IAM config, which every session
+// names in its pol claim: every S3 action on every bucket. What a session may
+// actually do is its session policy (spol), the association's grants, which
+// SeaweedFS requires to allow as well, as STS does with a session policy
+// passed to AssumeRole. Nothing per association is configured in SeaweedFS, so
+// creating or deleting one changes nothing there (kind-aws#61). Every session
+// carries a session policy: one without would be granted all of BasePolicy.
+const BasePolicy = "kind-aws-pod-identity"
+
+// SessionPolicy is the IAM policy document a session of an association with
+// these S3 grants carries: read lets it get and list, write also put and
+// delete, each on the buckets named. No grants is an explicit deny.
+func SessionPolicy(grants *config.S3Access) (string, error) {
+	var stmts []policyStatement
+	if grants != nil {
+		if read := slices.Concat(grants.Read, grants.Write); len(read) > 0 {
+			stmts = append(stmts, policyStatement{
+				Effect: "Allow", Action: []string{"s3:GetObject*", "s3:ListBucket*"}, Resource: bucketARNs(read, true),
+			})
+		}
+		if len(grants.Write) > 0 {
+			stmts = append(stmts, policyStatement{
+				Effect:   "Allow",
+				Action:   []string{"s3:PutObject*", "s3:DeleteObject*", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"},
+				Resource: bucketARNs(grants.Write, false),
+			})
+		}
+	}
+	if len(stmts) == 0 {
+		stmts = []policyStatement{{Effect: "Deny", Action: []string{"s3:*"}, Resource: []string{"*"}}}
+	}
+	b, err := json.Marshal(map[string]any{"Version": "2012-10-17", "Statement": stmts})
+	return string(b), err
+}
+
+// policyStatement is one statement of an IAM policy document.
+type policyStatement struct {
+	Effect   string   `json:"Effect"`
+	Action   []string `json:"Action"`
+	Resource []string `json:"Resource"`
+}
+
+// bucketARNs are the buckets' object ARNs, and the buckets' own when
+// withBuckets (listing is a bucket action).
+func bucketARNs(buckets []string, withBuckets bool) []string {
+	var out []string
+	for _, b := range slices.Compact(slices.Sorted(slices.Values(buckets))) {
+		if withBuckets {
+			out = append(out, "arn:aws:s3:::"+b)
+		}
+		out = append(out, "arn:aws:s3:::"+b+"/*")
+	}
+	return out
+}
 
 // maxSessionName is STS's limit on a role session name.
 const maxSessionName = 64
@@ -81,8 +135,8 @@ func sessionCredentials(key []byte, sid string) (accessKeyID, secret string) {
 	return "ASIA" + hex.EncodeToString(sum[:8]), base64.StdEncoding.EncodeToString(mac.Sum(nil))
 }
 
-// sessionClaims are the token's claims: SeaweedFS's (role, principal and pol
-// are what it authorizes with), plus svc, localiam's service for the
+// sessionClaims are the token's claims: SeaweedFS's (role, principal, pol and
+// spol are what it authorizes with), plus svc, localiam's service for the
 // association (its RDS spec's name).
 type sessionClaims struct {
 	Issuer      string   `json:"iss"`
@@ -97,8 +151,10 @@ type sessionClaims struct {
 	IDP         string   `json:"idp"`
 	Service     string   `json:"svc"`
 	Policies    []string `json:"pol"`
-	IssuedAt    int64    `json:"iat"`
-	Expires     int64    `json:"exp"`
+	// SessionPolicy is the association's S3 grants (SessionPolicy).
+	SessionPolicy string `json:"spol"`
+	IssuedAt      int64  `json:"iat"`
+	Expires       int64  `json:"exp"`
 }
 
 // Session mints a pod's credentials for an association, valid for lifetime.
@@ -115,11 +171,16 @@ func (c *Config) Session(a *Association, pod string, now time.Time, lifetime tim
 	name := SessionName(c.ClusterName, pod, uuid(id))
 	assumed := assumedRoleARN(a.RoleARN, name)
 	exp := now.Add(lifetime)
+	spol, err := SessionPolicy(a.S3)
+	if err != nil {
+		return Credentials{}, err
+	}
 	token, err := signSession(key, sessionClaims{
 		Issuer: SessionIssuer, Subject: sid, ID: sid, SessionID: sid, SessionName: name, Type: "session",
 		Role: a.RoleARN, Assumed: assumed, Principal: assumed, IDP: SessionIssuer,
-		Service: a.Namespace + "." + a.ServiceAccount, Policies: []string{PolicyName(a.ID)},
-		IssuedAt: now.Unix(), Expires: exp.Unix(),
+		Service: a.Namespace + "." + a.ServiceAccount, Policies: []string{BasePolicy},
+		SessionPolicy: spol,
+		IssuedAt:      now.Unix(), Expires: exp.Unix(),
 	})
 	if err != nil {
 		return Credentials{}, err

@@ -102,7 +102,12 @@ func Install(ctx context.Context, w io.Writer, c *kube.Client, f *config.File, o
 	if err := albAddon(ctx, w, c, f, o); err != nil {
 		return err
 	}
-	return wait(ctx, w, c, f)
+	if err := wait(ctx, w, c, f); err != nil {
+		return err
+	}
+	// An install that changed only associations rolled nothing; localiam
+	// takes them up from its files.
+	return waitLocalIAM(ctx, w, c, f, 3*time.Minute)
 }
 
 func wait(ctx context.Context, w io.Writer, c *kube.Client, f *config.File) error {

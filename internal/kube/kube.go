@@ -36,7 +36,10 @@ const FieldManager = "kind-aws"
 
 // Client is a typed and a dynamic client for one cluster.
 type Client struct {
-	CS     kubernetes.Interface
+	CS kubernetes.Interface
+	// Rest is the config the client was made from (nil for a fake), which
+	// port forwarding needs.
+	Rest   *rest.Config
 	dyn    dynamic.Interface
 	mapper *restmapper.DeferredDiscoveryRESTMapper
 }
@@ -77,7 +80,7 @@ func New(cfg *rest.Config) (*Client, error) {
 		return nil, err
 	}
 	mapper := restmapper.NewDeferredDiscoveryRESTMapper(memory.NewMemCacheClient(cs.Discovery()))
-	return &Client{CS: cs, dyn: dyn, mapper: mapper}, nil
+	return &Client{CS: cs, Rest: cfg, dyn: dyn, mapper: mapper}, nil
 }
 
 // Apply server-side applies typed objects in order, forcing kind-aws's

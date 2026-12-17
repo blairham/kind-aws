@@ -132,8 +132,8 @@ type Change func(now *podidentity.Config, runtime []config.Association) ([]confi
 
 // ChangeAssociations applies a change to the runtime associations as
 // install applies kind-aws.yml's, and waits until every add-on that reads
-// them has rolled to the result, so a pod created once it returns is
-// matched. It returns the associations after the change.
+// them holds the result, so a pod created once it returns is matched and its
+// credentials are accepted everywhere. It restarts nothing (kind-aws#61). It returns the associations after the change.
 func ChangeAssociations(ctx context.Context, w io.Writer, c *kube.Client, change Change) (*podidentity.Config, error) {
 	f, o, err := loadClusterConfig(ctx, c)
 	if err != nil {
@@ -163,18 +163,14 @@ func ChangeAssociations(ctx context.Context, w io.Writer, c *kube.Client, change
 	if err := wait(ctx, w, c, merged); err != nil {
 		return nil, err
 	}
-	// wait skips Pod Identity when nothing is declared any more, but it is
-	// still installed and rolling to a config without the association.
-	const timeout = 5 * time.Minute
-	if err := c.WaitDeployment(ctx, Namespace, webhookName, timeout); err != nil {
+	// Nothing rolls for an association: the webhook and the agent read it per
+	// request from the Secret applyAssociations wrote, SeaweedFS holds none
+	// (sessions carry their grants), and localiam reloads its files. What is
+	// left to wait for is localiam taking the change up.
+	if err := waitLocalIAM(ctx, w, c, merged, 3*time.Minute); err != nil {
 		return nil, err
 	}
-	// The STS stand-in too, so a created association's keys are answered and
-	// a deleted one's refused once this returns.
-	if err := c.WaitDeployment(ctx, Namespace, stsName, timeout); err != nil {
-		return nil, err
-	}
-	return shared, c.WaitDaemonSet(ctx, Namespace, agentName, timeout)
+	return shared, nil
 }
 
 // applyAssociations applies every add-on that depends on the associations:

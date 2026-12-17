@@ -20,6 +20,7 @@ import (
 	admissionregv1 "k8s.io/api/admissionregistration/v1"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	policyv1 "k8s.io/api/policy/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
@@ -35,10 +36,18 @@ const (
 	webhookTLSSecret = "pod-identity-webhook-tls"
 	webhookPort      = 8443
 	configMount      = "/etc/kind-aws"
-	// ConfigPath is the shared config's path in the webhook and agent pods.
-	ConfigPath = configMount + "/config/config.json"
+	// ConfigSecret is where the webhook and the agent read the shared config,
+	// through the API server, per request (podidentity.SecretConfig).
+	ConfigSecret = Namespace + "/" + PodIdentitySecret
 	// TLSDir holds the webhook's serving certificate.
 	TLSDir = configMount + "/tls"
+	// webhookReplicas keeps one webhook serving while another rolls: with
+	// failurePolicy Ignore, a pod admitted while none answers gets no identity
+	// (kind-aws#64).
+	webhookReplicas = 2
+	// webhookDrainSeconds is how long a terminating webhook keeps serving, so
+	// the API server stops routing to it before it stops answering.
+	webhookDrainSeconds = 5
 )
 
 // podIdentity installs the webhook and the agent, with their shared config.
@@ -66,8 +75,26 @@ func podIdentity(
 	if err != nil {
 		return err
 	}
+	if err := c.Apply(ctx, w, podIdentityObjects(o, cfgJSON, tls)...); err != nil {
+		return err
+	}
+	// The STS stand-in answers for the same keys the agent hands out.
+	if err := applySTS(ctx, w, c, DefaultInstance(), stsPrincipals(f, cfg), cfg.SessionKey); err != nil {
+		return err
+	}
+	// The webhook configuration last, once its Service exists: with
+	// failurePolicy Ignore, pods created before it is ready get no identity.
+	if err := c.WaitDeployment(ctx, Namespace, webhookName, 3*time.Minute); err != nil {
+		return err
+	}
+	return c.Apply(ctx, w, mutatingWebhook(tls[corev1.ServiceAccountRootCAKey]))
+}
+
+// podIdentityObjects are the webhook's and the agent's objects, with their
+// shared config.
+func podIdentityObjects(o Options, cfgJSON []byte, tls map[string][]byte) []runtimeObject {
 	lbl := labels("pod-identity")
-	objs := []runtimeObject{
+	return []runtimeObject{
 		&corev1.Secret{
 			ObjectMeta: metav1.ObjectMeta{Name: PodIdentitySecret, Namespace: Namespace, Labels: lbl},
 			Data:       map[string][]byte{"config.json": cfgJSON},
@@ -94,7 +121,24 @@ func podIdentity(
 			},
 			Subjects: []rbacv1.Subject{{Kind: "ServiceAccount", Name: agentName, Namespace: Namespace}},
 		},
-		webhookDeployment(o, cfgJSON),
+		// Both read the config Secret per request, and only it.
+		&rbacv1.Role{
+			ObjectMeta: metav1.ObjectMeta{Name: configReader, Namespace: Namespace, Labels: lbl},
+			Rules: []rbacv1.PolicyRule{{
+				APIGroups: []string{""}, Resources: []string{"secrets"}, Verbs: []string{verbGet},
+				ResourceNames: []string{PodIdentitySecret},
+			}},
+		},
+		&rbacv1.RoleBinding{
+			ObjectMeta: metav1.ObjectMeta{Name: configReader, Namespace: Namespace, Labels: lbl},
+			RoleRef:    rbacv1.RoleRef{APIGroup: "rbac.authorization.k8s.io", Kind: "Role", Name: configReader},
+			Subjects: []rbacv1.Subject{
+				{Kind: "ServiceAccount", Name: webhookName, Namespace: Namespace},
+				{Kind: "ServiceAccount", Name: agentName, Namespace: Namespace},
+			},
+		},
+		webhookDeployment(o),
+		webhookPDB(),
 		&corev1.Service{
 			ObjectMeta: metav1.ObjectMeta{Name: webhookName, Namespace: Namespace, Labels: lbl},
 			Spec: corev1.ServiceSpec{
@@ -102,66 +146,71 @@ func podIdentity(
 				Ports:    []corev1.ServicePort{{Name: "https", Port: 443, TargetPort: intstr.FromInt32(webhookPort)}},
 			},
 		},
-		agentDaemonSet(o, cfgJSON),
+		agentDaemonSet(o),
 	}
-	if err := c.Apply(ctx, w, objs...); err != nil {
-		return err
-	}
-	// The STS stand-in answers for the same keys the agent hands out.
-	if err := applySTS(ctx, w, c, DefaultInstance(), stsPrincipals(f, cfg), cfg.SessionKey); err != nil {
-		return err
-	}
-	// The webhook configuration last, once its Service exists: with
-	// failurePolicy Ignore, pods created before it is ready get no identity.
-	if err := c.WaitDeployment(ctx, Namespace, webhookName, 3*time.Minute); err != nil {
-		return err
-	}
-	return c.Apply(ctx, w, mutatingWebhook(tls[corev1.ServiceAccountRootCAKey]))
 }
 
-func podTemplateAnnotations(o Options, cfgJSON []byte) map[string]string {
-	return map[string]string{"kind-aws/image-id": o.ImageID, "kind-aws/config": shortHash(cfgJSON)}
+// verbGet is RBAC's get.
+const verbGet = "get"
+
+// configReader is the Role that lets the webhook and the agent read their
+// config Secret.
+const configReader = "pod-identity-config-reader"
+
+// podTemplateAnnotations roll the webhook and the agent when their image
+// changes. Never the associations: both read those per request, so a change
+// to them rolls nothing (kind-aws#61).
+func podTemplateAnnotations(o Options) map[string]string {
+	return map[string]string{"kind-aws/image-id": o.ImageID}
 }
 
-func shortHash(b []byte) string {
-	h := fnv(b)
-	return fmt.Sprintf("%016x", h)
-}
-
-// fnv is FNV-1a 64: enough to roll pods when the config changes.
-func fnv(b []byte) uint64 {
-	h := uint64(14695981039346656037)
-	for _, c := range b {
-		h ^= uint64(c)
-		h *= 1099511628211
-	}
-	return h
-}
-
-func webhookDeployment(o Options, cfgJSON []byte) *appsv1.Deployment {
+func webhookDeployment(o Options) *appsv1.Deployment {
 	sel := map[string]string{appLabel: webhookName}
 	lbl := labels("pod-identity")
 	for k, v := range sel {
 		lbl[k] = v
 	}
-	one := int32(1)
+	replicas := int32(webhookReplicas)
+	zero, one := intstr.FromInt32(0), intstr.FromInt32(1)
 	return &appsv1.Deployment{
 		ObjectMeta: metav1.ObjectMeta{Name: webhookName, Namespace: Namespace, Labels: lbl},
 		Spec: appsv1.DeploymentSpec{
-			Replicas: &one,
+			Replicas: &replicas,
 			Selector: &metav1.LabelSelector{MatchLabels: sel},
+			// A new webhook is ready before an old one stops: a roll (a new
+			// image) never leaves fewer than webhookReplicas answering.
+			Strategy: appsv1.DeploymentStrategy{
+				Type:          appsv1.RollingUpdateDeploymentStrategyType,
+				RollingUpdate: &appsv1.RollingUpdateDeployment{MaxUnavailable: &zero, MaxSurge: &one},
+			},
 			Template: corev1.PodTemplateSpec{
-				ObjectMeta: metav1.ObjectMeta{Labels: lbl, Annotations: podTemplateAnnotations(o, cfgJSON)},
+				ObjectMeta: metav1.ObjectMeta{Labels: lbl, Annotations: podTemplateAnnotations(o)},
 				Spec: corev1.PodSpec{
 					ServiceAccountName: webhookName,
+					// Spread when there are nodes to spread over.
+					Affinity: &corev1.Affinity{PodAntiAffinity: &corev1.PodAntiAffinity{
+						PreferredDuringSchedulingIgnoredDuringExecution: []corev1.WeightedPodAffinityTerm{{
+							Weight: 100,
+							PodAffinityTerm: corev1.PodAffinityTerm{
+								LabelSelector: &metav1.LabelSelector{MatchLabels: sel},
+								TopologyKey:   corev1.LabelHostname,
+							},
+						}},
+					}},
 					Containers: []corev1.Container{{
 						Name:            "webhook",
 						Image:           o.Image,
 						ImagePullPolicy: corev1.PullIfNotPresent,
 						Args: []string{
-							"webhook", "-config=" + ConfigPath, "-tls-dir=" + TLSDir,
+							"webhook", "-config-secret=" + ConfigSecret, "-tls-dir=" + TLSDir,
 							fmt.Sprintf("-listen=:%d", webhookPort),
 						},
+						// Terminating, it keeps serving while the endpoint
+						// removal reaches the API server, then drains (the
+						// server shuts down gracefully on SIGTERM).
+						Lifecycle: &corev1.Lifecycle{PreStop: &corev1.LifecycleHandler{
+							Sleep: &corev1.SleepAction{Seconds: webhookDrainSeconds},
+						}},
 						Ports: []corev1.ContainerPort{{Name: "https", ContainerPort: webhookPort}},
 						ReadinessProbe: &corev1.Probe{
 							ProbeHandler: corev1.ProbeHandler{HTTPGet: &corev1.HTTPGetAction{
@@ -170,15 +219,10 @@ func webhookDeployment(o Options, cfgJSON []byte) *appsv1.Deployment {
 							PeriodSeconds: 3,
 						},
 						VolumeMounts: []corev1.VolumeMount{
-							{Name: volConfig, MountPath: configMount + "/config", ReadOnly: true},
 							{Name: "tls", MountPath: TLSDir, ReadOnly: true},
 						},
 					}},
 					Volumes: []corev1.Volume{
-						{
-							Name:         volConfig,
-							VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{SecretName: PodIdentitySecret}},
-						},
 						{
 							Name:         "tls",
 							VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{SecretName: webhookTLSSecret}},
@@ -190,7 +234,20 @@ func webhookDeployment(o Options, cfgJSON []byte) *appsv1.Deployment {
 	}
 }
 
-func agentDaemonSet(o Options, cfgJSON []byte) *appsv1.DaemonSet {
+// webhookPDB keeps a drain (a node upgrade, kind-aws's own maintenance) from
+// taking both webhooks at once.
+func webhookPDB() *policyv1.PodDisruptionBudget {
+	one := intstr.FromInt32(1)
+	return &policyv1.PodDisruptionBudget{
+		ObjectMeta: metav1.ObjectMeta{Name: webhookName, Namespace: Namespace, Labels: labels("pod-identity")},
+		Spec: policyv1.PodDisruptionBudgetSpec{
+			MinAvailable: &one,
+			Selector:     &metav1.LabelSelector{MatchLabels: map[string]string{appLabel: webhookName}},
+		},
+	}
+}
+
+func agentDaemonSet(o Options) *appsv1.DaemonSet {
 	sel := map[string]string{appLabel: agentName}
 	lbl := labels("pod-identity")
 	for k, v := range sel {
@@ -202,7 +259,7 @@ func agentDaemonSet(o Options, cfgJSON []byte) *appsv1.DaemonSet {
 		Spec: appsv1.DaemonSetSpec{
 			Selector: &metav1.LabelSelector{MatchLabels: sel},
 			Template: corev1.PodTemplateSpec{
-				ObjectMeta: metav1.ObjectMeta{Labels: lbl, Annotations: podTemplateAnnotations(o, cfgJSON)},
+				ObjectMeta: metav1.ObjectMeta{Labels: lbl, Annotations: podTemplateAnnotations(o)},
 				Spec: corev1.PodSpec{
 					ServiceAccountName: agentName,
 					HostNetwork:        true,
@@ -213,7 +270,7 @@ func agentDaemonSet(o Options, cfgJSON []byte) *appsv1.DaemonSet {
 						Name:            "agent",
 						Image:           o.Image,
 						ImagePullPolicy: corev1.PullIfNotPresent,
-						Args:            []string{"agent", "-config=" + ConfigPath},
+						Args:            []string{"agent", "-config-secret=" + ConfigSecret},
 						SecurityContext: &corev1.SecurityContext{
 							RunAsUser: &root,
 							Capabilities: &corev1.Capabilities{
@@ -226,16 +283,7 @@ func agentDaemonSet(o Options, cfgJSON []byte) *appsv1.DaemonSet {
 							}},
 							PeriodSeconds: 3,
 						},
-						VolumeMounts: []corev1.VolumeMount{
-							{Name: volConfig, MountPath: configMount + "/config", ReadOnly: true},
-						},
 					}},
-					Volumes: []corev1.Volume{
-						{
-							Name:         volConfig,
-							VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{SecretName: PodIdentitySecret}},
-						},
-					},
 				},
 			},
 		},
