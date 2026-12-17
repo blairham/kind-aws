@@ -105,9 +105,16 @@ brew install blairham/tap/kind-aws
 make install          # from a checkout, into $(go env GOPATH)/bin, with kind-eks beside it
 ```
 
-If you installed the old `kind-eks` formula, `brew upgrade kind-eks` moves you over: `kind-eks` is now a small
-formula that depends on `kind-aws` and only adds the `kind-eks` command, so both end up on your PATH. If that upgrade
-stops on a link conflict, run `brew uninstall kind-eks && brew install blairham/tap/kind-eks` once.
+If you installed the old `kind-eks` formula, this moves you over, and also adds the `kind-eks` command to a new install:
+
+```sh
+brew install blairham/tap/kind-aws blairham/tap/kind-eks
+```
+
+`kind-eks` is now a small formula that depends on `kind-aws` and only adds the `kind-eks` command. Name both: Homebrew
+trusts the formulae you name, not what they depend on, so `brew upgrade kind-eks` alone stops with "Refusing to load
+formula blairham/tap/kind-aws from untrusted tap" unless you have run `brew trust blairham/tap`. If it stops on a link
+conflict, run `brew uninstall kind-eks` and then the command again.
 
 Needs docker (colima, Docker Desktop, ...) and nothing else: kind is used as a library. A release pulls its own
 image, `ghcr.io/blairham/kind-aws:<version>`, the first time it needs it. A build from a checkout uses the locally
