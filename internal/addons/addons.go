@@ -59,13 +59,13 @@ func Install(ctx context.Context, w io.Writer, c *kube.Client, f *config.File, o
 	// The data services are the default instance: kind-aws's namespace and
 	// the cluster's CA.
 	in := DefaultInstance()
-	if err := rds(ctx, w, c, in, f); err != nil {
-		return err
-	}
-	// Built once: the S3 identities and the pod identity config must carry
-	// the same keys.
+	// Built once: the S3 identities, the pod identity config and the RDS
+	// stand-ins' localiam must carry the same keys.
 	shared, err := sharedConfig(ctx, c, f)
 	if err != nil {
+		return err
+	}
+	if err := rds(ctx, w, c, in, f, podIdentityKeys(shared)); err != nil {
 		return err
 	}
 	if err := s3(ctx, w, c, f, shared); err != nil {

@@ -126,7 +126,17 @@ type RDS struct {
 	// are expanded when the file is read, so the secret stays out of it.
 	MasterPassword string `json:"masterPassword"`
 	Storage        string `json:"storage,omitempty"`
-	Port           int32  `json:"port,omitempty"`
+	// ResourceID is the instance's resource id (aws_db_instance's
+	// resource_id, db-...), which IAM names it by in rds-db:connect ARNs. AWS
+	// assigns it, so it is given, never derived; without one the instance is
+	// granted only through a * in that place.
+	ResourceID string `json:"resourceId,omitempty"`
+	Port       int32  `json:"port,omitempty"`
+	// IAMDatabaseAuthenticationEnabled is aws_db_instance's
+	// iam_database_authentication_enabled: localiam's proxy fronts the
+	// instance and takes RDS IAM auth tokens beside the master user's
+	// password (rdsiam.go).
+	IAMDatabaseAuthenticationEnabled bool `json:"iamDatabaseAuthenticationEnabled,omitempty"`
 }
 
 // S3 is the S3 stand-in.
@@ -180,10 +190,11 @@ func (f *File) MirroredHosts() []string {
 // Association is an EKS Pod Identity association: pods running as the
 // service account get the role's credentials.
 type Association struct {
-	S3             *S3Access `json:"s3,omitempty"`
-	Namespace      string    `json:"namespace"`
-	ServiceAccount string    `json:"serviceAccount"`
-	RoleARN        string    `json:"roleArn"`
+	S3             *S3Access  `json:"s3,omitempty"`
+	RDS            *RDSAccess `json:"rds,omitempty"`
+	Namespace      string     `json:"namespace"`
+	ServiceAccount string     `json:"serviceAccount"`
+	RoleARN        string     `json:"roleArn"`
 }
 
 // S3Access is what the role may do in the S3 stand-in.
@@ -320,6 +331,7 @@ func (f *File) Validate() error {
 			errs = append(errs, fmt.Errorf("podIdentity %s: grants S3 access but there is no s3: section", a.Key()))
 		}
 	}
+	errs = append(errs, f.validateRDSAccess()...)
 	return errors.Join(errs...)
 }
 
@@ -334,6 +346,7 @@ func (f *File) validateServices() []error {
 			errs = append(errs, fmt.Errorf("rds %q: endpoint, version and masterUsername are required", r.Endpoint))
 		}
 	}
+	errs = append(errs, f.validateRDSIAM()...)
 	errs = append(errs, f.validateElastiCache()...)
 	return append(errs, f.validateMSK()...)
 }
@@ -360,7 +373,7 @@ func LoadServices(path string) (*File, error) {
 	}
 	f.Path, f.Dir = abs, filepath.Dir(abs)
 	f.defaults()
-	if err := errors.Join(f.validateServices()...); err != nil {
+	if err := errors.Join(append(f.validateServices(), f.validateRDSAccess()...)...); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	if !f.HasServices() {

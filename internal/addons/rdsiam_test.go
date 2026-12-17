@@ -1,0 +1,131 @@
+// SPDX-FileCopyrightText: 2026 Blair Hamilton
+// SPDX-License-Identifier: Apache-2.0
+
+package addons
+
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
+
+	"github.com/blairham/kind-aws/internal/config"
+	"github.com/blairham/kind-aws/internal/podidentity"
+)
+
+const iamResource = "db-ABCDEFGHIJKLMNOPQRSTUVWXY1"
+
+func iamTestFile() (*config.File, config.RDS) {
+	r := testRDS()
+	r.IAMDatabaseAuthenticationEnabled, r.ResourceID = true, iamResource
+	f := &config.File{
+		Region: "us-east-1", RDS: []config.RDS{r},
+		PodIdentity: []config.Association{
+			{
+				Namespace: "app", ServiceAccount: "api", RoleARN: "arn:aws:iam::111122223333:role/api",
+				RDS: &config.RDSAccess{Connect: []string{
+					"arn:aws:rds-db:us-east-1:111122223333:dbuser:" + iamResource + "/app_user",
+				}},
+			},
+			{Namespace: "app", ServiceAccount: "s3-only", RoleARN: "arn:aws:iam::111122223333:role/s3"},
+		},
+	}
+	return f, r
+}
+
+func iamTestKeys() iamKeys {
+	return iamKeys{
+		"app/api":     {AccessKeyID: "ASIAKINDAWSAPI", SecretAccessKey: "api-secret"},
+		"app/s3-only": {AccessKeyID: "ASIAKINDAWSS3", SecretAccessKey: "s3-secret"},
+	}
+}
+
+// With IAM database authentication, localiam's proxy takes the instance's
+// port and mysqld moves to loopback, so the proxy is the only way in; the
+// proxy verifies tokens signed against the endpoint name and lets the master
+// user in by password.
+func TestIAMInstanceIsFrontedByLocalIAM(t *testing.T) {
+	f, r := iamTestFile()
+	objs, err := withLocalIAM(DefaultInstance(), f, r, iamTestKeys(), rdsObjects(DefaultInstance(), r))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sts *appsv1.StatefulSet
+	var secret *corev1.Secret
+	for _, o := range objs {
+		switch v := o.(type) {
+		case *appsv1.StatefulSet:
+			sts = v
+		case *corev1.Secret:
+			if v.Name == r.ServiceName()+"-localiam" {
+				secret = v
+			}
+		}
+	}
+	if sts == nil || secret == nil {
+		t.Fatal("missing the StatefulSet or the localiam Secret")
+	}
+	cs := map[string]corev1.Container{}
+	for _, c := range sts.Spec.Template.Spec.Containers {
+		cs[c.Name] = c
+	}
+	my, proxy := cs["mysql"], cs["localiam-proxy"]
+	if !slices.Contains(my.Args, "--bind-address=127.0.0.1") || !slices.Contains(my.Args, "--port=3307") {
+		t.Errorf("mysqld args %v: not on loopback 3307", my.Args)
+	}
+	if len(my.Ports) != 0 || len(proxy.Ports) != 1 || proxy.Ports[0].ContainerPort != 3306 {
+		t.Errorf("ports: mysql %v proxy %v", my.Ports, proxy.Ports)
+	}
+	for _, want := range []string{
+		"-mysql-host=" + r.Endpoint, "-mysql-port=3306", "-mysql-backend=127.0.0.1:3307",
+		"-mysql-backend-user=admin", "-mysql-backend-user-password-login",
+	} {
+		if !slices.Contains(proxy.Args, want) {
+			t.Errorf("proxy args %v lack %s", proxy.Args, want)
+		}
+	}
+	if proxy.Image != LocalIAMImage || cs["localiam-server"].Image != LocalIAMImage {
+		t.Errorf("images %s %s", proxy.Image, cs["localiam-server"].Image)
+	}
+
+	// Every association's keys, so a role without the grant is refused by
+	// policy rather than as an unknown key.
+	var ps []localiamPrincipal
+	if err := json.Unmarshal(secret.Data[principalsFile], &ps); err != nil {
+		t.Fatal(err)
+	}
+	if len(ps) != 2 || ps[0].AccessKeyID != "ASIAKINDAWSAPI" || ps[0].Service != "app.api" {
+		t.Errorf("principals %+v", ps)
+	}
+	if got := string(secret.Data[specPrefix+"app.api.yaml"]); !strings.Contains(got, `"dbUser":"app_user"`) {
+		t.Errorf("api spec %s does not grant app_user", got)
+	}
+	// Present but empty: localiam reads an absent permissions block as its
+	// shared role, which grants everything.
+	if got := string(secret.Data[specPrefix+"app.s3-only.yaml"]); !strings.Contains(got, `"permissions":{`) ||
+		strings.Contains(got, "rds") {
+		t.Errorf("s3-only spec %s", got)
+	}
+}
+
+// Without the flag nothing changes: no localiam, mysqld on the port.
+func TestInstanceWithoutIAMHasNoLocalIAM(t *testing.T) {
+	s := rdsStatefulSet(t, DefaultInstance())
+	if n := len(s.Spec.Template.Spec.Containers); n != 1 {
+		t.Errorf("%d containers, want mysqld alone", n)
+	}
+}
+
+// The agent's keys are the ones localiam verifies with: one issuer.
+func TestLocalIAMUsesTheAgentsKeys(t *testing.T) {
+	keys := podIdentityKeys(&podidentity.Config{Associations: []podidentity.Association{{
+		Namespace: "app", ServiceAccount: "api",
+		Keys: podidentity.Keys{AccessKeyID: "ASIAKINDAWSX", SecretAccessKey: "s"},
+	}}})
+	if keys["app/api"].AccessKeyID != "ASIAKINDAWSX" {
+		t.Errorf("keys %v", keys)
+	}
+}

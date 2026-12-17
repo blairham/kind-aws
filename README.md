@@ -21,7 +21,7 @@ hostname, bucket name and Pod Identity association.
 | AWS Load Balancer Controller (`service.k8s.aws/nlb`) | A controller beside the nodes that publishes each LoadBalancer Service's ports on this machine and writes the address to its status |
 | AWS Load Balancer Controller, ALB (`ingressClassName: alb`) | With `loadBalancer.alb`, a router in the cluster serves every alb Ingress's HTTP listeners (`listen-ports`) on this machine, in the controller's rule order, and writes the address to its status |
 | ACM (certificates on an ALB's HTTPS listeners) | With `loadBalancer.alb`, cert-manager and a CA of the cluster's own: an Ingress's `certificate-arn` (or its hosts, as ACM's discovery) gets a certificate for its hosts, served on its HTTPS listeners. `kind-aws trust` makes this machine trust the CA |
-| RDS (MySQL) | A MySQL per instance with RDS's master user; CoreDNS answers the **real endpoint name** with it, so `DB_HOST` is unchanged |
+| RDS (MySQL) | A MySQL per instance with RDS's master user; CoreDNS answers the **real endpoint name** with it, so `DB_HOST` is unchanged; with `iamDatabaseAuthenticationEnabled`, RDS IAM auth tokens through localiam |
 | ElastiCache (Valkey, Redis OSS; cluster mode disabled) | A primary and `numCacheClusters - 1` read replicas per replication group; CoreDNS answers the **real primary and reader endpoint names**, transit encryption serves TLS on the same port from the cluster's CA, and the AUTH token is required as AWS requires it |
 | MSK (provisioned) | A Kafka broker pod per broker (KRaft, the official `apache/kafka` image), each advertising its **real broker name**, which CoreDNS answers, on the ports MSK opens: 9092 plaintext, 9094 TLS, 9096 SASL/SCRAM, as `clientBroker` and `clientAuthentication` decide. TLS from the cluster's CA |
 | S3 | An S3 API (SeaweedFS) with the same bucket names, published on this machine |
@@ -81,6 +81,11 @@ kind-aws services uninstall -context kind-dev -namespace team-a
 - **A vcluster** runs its CoreDNS unprivileged, with the root server block on `.:1053`: the section goes in whichever
   port the root block (`.`) is served on, so an instance installed through a vcluster's context lands in the
   vcluster's own CoreDNS, never the host's.
+- **RDS IAM database authentication** works in an instance too, with no Pod Identity to issue credentials: each
+  `podIdentity:` association in the file becomes static keys, as an IAM user's are on AWS, kept in the instance's
+  `kind-aws-iam` Secret (`<namespace>.<serviceAccount>.AWS_ACCESS_KEY_ID` and `.AWS_SECRET_ACCESS_KEY`). A client
+  signs its token with them (give them to it as `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`), and the
+  association's `rds.connect` decides which db user it may connect as, exactly as on a kind-aws cluster.
 - **EKS's managed CoreDNS add-on** can overwrite the Corefile on an add-on update. Install and status detect it (the
   add-on applies as field manager `eks`) and say how to keep the sections: update the add-on with
   `--resolve-conflicts PRESERVE`, and run `services install` again after an update that rewrote it (`services status`
@@ -154,6 +159,8 @@ rds:
     masterPassword: ${RDS_PASSWORD}     # expanded from the environment at install
     parameters:                         # the DB parameter group, as mysqld options
       log_bin_trust_function_creators: "1"
+    iamDatabaseAuthenticationEnabled: true   # localiam fronts it and takes RDS IAM auth tokens
+    resourceId: db-ABCDEFGHIJKLMNOPQRSTUVWXY1   # aws_db_instance.resource_id, as IAM names it
 elasticache:                            # aws_elasticache_replication_group's names and AWS's rules
   - replicationGroupId: my-redis        # optional; must be the group the endpoint names
     primaryEndpoint: master.my-redis.abc123.use1.cache.amazonaws.com
@@ -198,6 +205,8 @@ podIdentity:
     serviceAccount: data-sync
     roleArn: arn:aws:iam::000000000000:role/data-sync
     s3: { read: [my-bucket] }
+    rds:                        # rds-db:connect, the resources as the role's IAM policy writes them
+      connect: [arn:aws:rds-db:us-east-1:000000000000:dbuser:db-ABCDEFGHIJKLMNOPQRSTUVWXY1/data_sync]
 ```
 
 ## How the pieces run
@@ -246,6 +255,33 @@ Clients reject the certificates until this machine trusts the CA: `curl -k`, `cu
 or `kind-aws trust` once, which adds it to the login keychain on macOS (and prints the root commands elsewhere).
 `create` and `install` never change what this machine trusts. The CA is kept across `install`s; `kind-aws trust
 -remove` takes it out again.
+
+### RDS IAM database authentication
+
+An `rds:` instance with `iamDatabaseAuthenticationEnabled: true` (`aws_db_instance`'s
+`iam_database_authentication_enabled`) takes RDS IAM auth tokens, as AWS does; without it nothing changes and no
+localiam runs. [localiam](https://github.com/blairham/localiam)'s proxy (`ghcr.io/blairham/localiam`, pinned) then
+holds the instance's port, and mysqld listens on loopback inside the pod behind it, so the proxy is the only way in:
+
+- **IAM users** log in with a token from the unchanged SDK signer (`aws rds generate-db-auth-token`, aws-sdk-go-v2's
+  `feature/rds/auth`, ...) signed for the endpoint name and port, through `mysql_clear_password` over TLS, which they
+  must ask for as they do on AWS (`--ssl-mode=REQUIRED --enable-cleartext-plugin`, or go-sql-driver's `tls=true`
+  with `allowCleartextPasswords=true`). Without TLS, with an expired token (15 minutes), a token for another user or
+  endpoint, or a role that is not granted the user, the login fails with 1045, the error RDS sends. The proxy's
+  certificate is self-signed, so a client verifies nothing (`REQUIRED`, not `VERIFY_IDENTITY`).
+- **The master user** logs in with its password on the same endpoint and port, TLS or not, for setup, as on AWS.
+- **Grants** come from `podIdentity:`: an association's `rds.connect` lists `rds-db:connect` resources as an IAM
+  policy writes them, `arn:aws:rds-db:<region>:<account>:dbuser:<resource-id>/<db-user>`. The resource id is the
+  instance's `resourceId` (`aws_db_instance.resource_id`, which AWS assigns), or `*` for every instance; the user is a
+  name or `*`. A role is granted one db user per instance (or `*`): a policy naming two is refused (localiam's policy
+  holds one). `region` must be the cluster's, or `*`.
+- **One credential source:** the Pod Identity agent stays the only issuer. Its keys for every association are
+  preloaded into the instance's localiam server (beside the proxy, on loopback), which verifies signatures with them
+  and applies each association's grant, so the credentials a pod's SDK gets from the agent are the ones its token is
+  signed with. Changing the associations rolls the instance's pod.
+- **What differs from RDS:** the proxy logs in to MySQL as the master user, so an IAM session has the master user's
+  privileges, and `CREATE USER ... IDENTIFIED WITH AWSAuthenticationPlugin AS 'RDS'` is not needed (and fails: the
+  stand-in has no such plugin). Postgres is not a stand-in engine yet.
 
 ### The ElastiCache stand-in
 
