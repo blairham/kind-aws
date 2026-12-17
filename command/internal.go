@@ -137,6 +137,9 @@ func ensureBuckets(ctx context.Context, logger *log.Logger, path string) {
 // AgentOptions are the agent's options.
 type AgentOptions struct {
 	Config string `long:"config" required:"true"`
+	// Lifetime is how long a pod's credentials last (EKS's 6h by default);
+	// shorter only to watch expiry and refresh happen.
+	Lifetime time.Duration `long:"credential-lifetime"`
 }
 
 // AgentCommand runs the pod identity agent (on every node).
@@ -149,7 +152,9 @@ type AgentCommand struct {
 func (c *AgentCommand) Synopsis() string { return "Run the pod identity agent (kind-aws's own pods)" }
 
 // Help implements cli.Command.
-func (c *AgentCommand) Help() string { return "Usage: kind-aws agent -config=<path>" }
+func (c *AgentCommand) Help() string {
+	return "Usage: kind-aws agent -config=<path> [-credential-lifetime=<duration>]"
+}
 
 // Run implements cli.Command.
 func (c *AgentCommand) Run(args []string) int {
@@ -172,7 +177,9 @@ func (c *AgentCommand) Run(args []string) int {
 	}
 	mux := http.NewServeMux()
 	healthz(mux)
-	mux.Handle("/v1/credentials", &podidentity.Agent{Log: logger, CS: kc.CS, ConfigPath: c.opts.Config})
+	mux.Handle("/v1/credentials", &podidentity.Agent{
+		Log: logger, CS: kc.CS, ConfigPath: c.opts.Config, Lifetime: c.opts.Lifetime,
+	})
 	addr := net.JoinHostPort(podidentity.AgentAddress, "80")
 	var lc net.ListenConfig
 	ln, err := lc.Listen(ctx, "tcp", addr)

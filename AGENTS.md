@@ -79,11 +79,18 @@ is always generated under `kind-aws`.
   `podIdentity[].rds.connect`, rds-db:connect ARNs as IAM writes them; localiam's spec holds one db user per role and
   instance, so config refuses two. `LocalIAMImage` is pinned.
 - `internal/podidentity` — the webhook (EKS's env, projected token with audience `pods.eks.amazonaws.com`, plus
-  `AWS_ENDPOINT_URL_S3` and `AWS_ENDPOINT_URL_STS`) and the agent (TokenReview → association → keys).
+  `AWS_ENDPOINT_URL_S3` and `AWS_ENDPOINT_URL_STS`) and the agent (TokenReview → association → the pod's own
+  credentials). **Per-pod credentials are stateless** (`session.go`): the session token is SeaweedFS's STS session
+  JWT, signed with the cluster's session key (`Config.SessionKey`, kept in the `pod-identity` Secret), and the key
+  and secret derive from its session id, so the verifiers (SeaweedFS's `-s3.iam.config`, localiam's
+  `-session-key-file` in the STS stand-in and each IAM RDS instance) need no registration. Never change the
+  derivation without both: it is pinned to a session SeaweedFS minted. localiam binds a session to its
+  association's static principal (`svc` claim), which is why those principals stay preloaded.
 - `internal/addons/sts.go` — the STS stand-in: localiam's `server -sts-listen` (`LocalIAMImage`), preloaded with the
-  agent's keys for every association as their roles, with session `eks-<cluster>-<serviceAccount>-<associationId>`
-  (`SessionName`); applied in `podIdentity`, so installs and runtime association changes reach it, and rolled by a
-  hash of its principals. Plain HTTP at `http://sts.<namespace>.svc.cluster.local`, never a CoreDNS rewrite of the
+  associations' static keys and the session key; a pod's session answers as `eks-<cluster>-<pod>-<uuid>`
+  (`podidentity.SessionName`), a static key as `eks-<cluster>-<serviceAccount>-<associationId>` (`SessionName`);
+  applied in `podIdentity`, so installs and runtime association changes reach it, and rolled by a hash of its
+  principals and the key. Plain HTTP at `http://sts.<namespace>.svc.cluster.local`, never a CoreDNS rewrite of the
   AWS names (pods do not trust kind-aws's CA). In a services instance with RDS IAM keys it runs in the instance's
   namespace with those keys as IAM users; its component label `sts` is one of `serviceComponents`.
 - **Runtime associations** (`internal/addons/associations.go`, `command/podidentity.go`): `kind-aws pod-identity

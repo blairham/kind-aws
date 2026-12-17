@@ -38,12 +38,18 @@ const (
 // coredns.go makes the instance's real endpoint resolve to it in the cluster.
 // An instance with IAM database authentication gets localiam in front,
 // verifying tokens signed with keys (rdsiam.go).
-func rds(ctx context.Context, w io.Writer, c *kube.Client, in Instance, f *config.File, keys iamKeys) error {
+//
+// sessionKey, on a kind-aws cluster, is the Pod Identity session key, with
+// which localiam verifies the agent's per-pod credentials; a services
+// instance has none.
+func rds(
+	ctx context.Context, w io.Writer, c *kube.Client, in Instance, f *config.File, keys iamKeys, sessionKey string,
+) error {
 	for _, r := range f.RDS {
 		objs := rdsObjects(in, r)
 		if r.IAMDatabaseAuthenticationEnabled {
 			var err error
-			if objs, err = withLocalIAM(in, f, r, keys, objs); err != nil {
+			if objs, err = withLocalIAM(in, f, r, keys, sessionKey, objs); err != nil {
 				return err
 			}
 		}

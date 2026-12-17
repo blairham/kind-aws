@@ -120,8 +120,13 @@ func arnPart(arn string, i int) string {
 
 // applySTS applies the STS stand-in with these principals in an instance's
 // namespace.
-func applySTS(ctx context.Context, w io.Writer, c *kube.Client, in Instance, principals []localiamPrincipal) error {
-	objs, err := stsObjects(in, principals)
+//
+// sessionKey, on a kind-aws cluster, lets it answer the agent's per-pod
+// credentials; a services instance has none.
+func applySTS(
+	ctx context.Context, w io.Writer, c *kube.Client, in Instance, principals []localiamPrincipal, sessionKey string,
+) error {
+	objs, err := stsObjects(in, principals, sessionKey)
 	if err != nil {
 		return err
 	}
@@ -150,13 +155,17 @@ func deleteSTS(ctx context.Context, w io.Writer, c *kube.Client, ns string) erro
 // serving STS (its verification API on loopback, which nothing uses), and the
 // Service the endpoint names. The Deployment rolls when the principals
 // change, so an association created or deleted is answered once it is ready.
-func stsObjects(in Instance, principals []localiamPrincipal) ([]runtimeObject, error) {
+func stsObjects(in Instance, principals []localiamPrincipal, sessionKey string) ([]runtimeObject, error) {
 	sort.Slice(principals, func(i, j int) bool { return principals[i].AccessKeyID < principals[j].AccessKeyID })
 	b, err := json.Marshal(principals)
 	if err != nil {
 		return nil, err
 	}
-	sum := sha256.Sum256(b)
+	data := map[string][]byte{principalsFile: b}
+	if sessionKey != "" {
+		data[sessionKeyFile] = []byte(sessionKey)
+	}
+	sum := sha256.Sum256(append(b, sessionKey...))
 	hash := hex.EncodeToString(sum[:])
 	lbl := labels(componentSTS)
 	sel := map[string]string{appLabel: stsName}
@@ -175,11 +184,11 @@ func stsObjects(in Instance, principals []localiamPrincipal) ([]runtimeObject, e
 					Containers: []corev1.Container{{
 						Name:  "localiam",
 						Image: in.image(LocalIAMImage),
-						Args: []string{
+						Args: append([]string{
 							localiamServer, "-listen=" + localiamAPI, fmt.Sprintf("-sts-listen=:%d", stsPort),
 							// Guards only the loopback API, which nothing registers through.
 							"-token=" + hash, "-principals=" + localiamDir + "/" + principalsFile,
-						},
+						}, sessionArgs(sessionKey != "")...),
 						Ports: []corev1.ContainerPort{{Name: stsName, ContainerPort: stsPort}},
 						ReadinessProbe: &corev1.Probe{
 							ProbeHandler:  corev1.ProbeHandler{TCPSocket: &corev1.TCPSocketAction{Port: intstr.FromInt32(stsPort)}},
@@ -199,7 +208,7 @@ func stsObjects(in Instance, principals []localiamPrincipal) ([]runtimeObject, e
 	return []runtimeObject{
 		&corev1.Secret{
 			ObjectMeta: metav1.ObjectMeta{Name: stsName, Namespace: in.Namespace, Labels: lbl},
-			Data:       map[string][]byte{principalsFile: b},
+			Data:       data,
 		},
 		&corev1.Service{
 			ObjectMeta: metav1.ObjectMeta{Name: stsName, Namespace: in.Namespace, Labels: lbl},

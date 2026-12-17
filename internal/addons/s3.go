@@ -58,7 +58,13 @@ func sharedConfig(
 	if err != nil {
 		return nil, err
 	}
-	cfg := &podidentity.Config{Region: f.Region, Runtime: runtime, STSEndpoint: STSEndpoint(Namespace)}
+	cfg := &podidentity.Config{
+		Region: f.Region, ClusterName: f.ClusterName(), Runtime: runtime, STSEndpoint: STSEndpoint(Namespace),
+		SessionKey: prev.SessionKey,
+	}
+	if cfg.SessionKey == "" {
+		cfg.SessionKey = podidentity.NewSessionKey()
+	}
 	if f.S3 != nil {
 		cfg.S3Endpoint = S3Endpoint(f)
 		cfg.Buckets = f.S3.Buckets
@@ -148,6 +154,76 @@ func s3Identities(f *config.File, cfg *podidentity.Config) ([]byte, error) {
 	return json.MarshalIndent(map[string]any{"identities": ids}, "", "  ")
 }
 
+// seaweedStatement is one statement of an IAM policy document.
+type seaweedStatement struct {
+	Effect   string   `json:"Effect"`
+	Action   []string `json:"Action"`
+	Resource []string `json:"Resource"`
+}
+
+// seaweedPolicy is a named policy in SeaweedFS's IAM config.
+type seaweedPolicy struct {
+	Document map[string]any `json:"document"`
+	Name     string         `json:"name"`
+}
+
+// s3IAMConfig is SeaweedFS's advanced IAM config (-s3.iam.config): its STS
+// verifies the per-pod sessions the agent issues with the cluster's session
+// key, and each association's grants are a policy the sessions name (pol).
+// Default deny: a session whose association grants nothing here reads
+// nothing. The static identities (s3Identities) are untouched by it.
+func s3IAMConfig(f *config.File, cfg *podidentity.Config) ([]byte, error) {
+	policies := []seaweedPolicy{}
+	for _, a := range f.PodIdentity {
+		if a.S3 == nil {
+			continue
+		}
+		as, ok := cfg.Find(a.Namespace, a.ServiceAccount)
+		if !ok {
+			continue
+		}
+		var stmts []seaweedStatement
+		if read := slices.Concat(a.S3.Read, a.S3.Write); len(read) > 0 {
+			stmts = append(stmts, seaweedStatement{
+				Effect: "Allow", Action: []string{"s3:GetObject*", "s3:ListBucket*"}, Resource: bucketARNs(read, true),
+			})
+		}
+		if len(a.S3.Write) > 0 {
+			stmts = append(stmts, seaweedStatement{
+				Effect:   "Allow",
+				Action:   []string{"s3:PutObject*", "s3:DeleteObject*", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"},
+				Resource: bucketARNs(a.S3.Write, false),
+			})
+		}
+		policies = append(policies, seaweedPolicy{
+			Name:     podidentity.PolicyName(as.ID),
+			Document: map[string]any{"Version": "2012-10-17", "Statement": stmts},
+		})
+	}
+	return json.MarshalIndent(map[string]any{
+		"sts": map[string]any{
+			"issuer": podidentity.SessionIssuer, "signingKey": cfg.SessionKey,
+			"tokenDuration": "1h", "maxSessionLength": "12h",
+		},
+		"policy":   map[string]any{"defaultEffect": "Deny"},
+		"policies": policies,
+		"roles":    []any{},
+	}, "", "  ")
+}
+
+// bucketARNs are the buckets' object ARNs, and the buckets' own when
+// withBuckets (listing is a bucket action).
+func bucketARNs(buckets []string, withBuckets bool) []string {
+	var out []string
+	for _, b := range slices.Compact(slices.Sorted(slices.Values(buckets))) {
+		if withBuckets {
+			out = append(out, "arn:aws:s3:::"+b)
+		}
+		out = append(out, "arn:aws:s3:::"+b+"/*")
+	}
+	return out
+}
+
 // s3 runs SeaweedFS's S3 API with the identities, published on this machine
 // through kind-aws's own load balancer class.
 func s3(ctx context.Context, w io.Writer, c *kube.Client, f *config.File, cfg *podidentity.Config) error {
@@ -158,7 +234,11 @@ func s3(ctx context.Context, w io.Writer, c *kube.Client, f *config.File, cfg *p
 	if err != nil {
 		return err
 	}
-	sum := sha256.Sum256(ids)
+	iam, err := s3IAMConfig(f, cfg)
+	if err != nil {
+		return err
+	}
+	sum := sha256.Sum256(slices.Concat(ids, iam))
 	lbl := labels(s3Name)
 	sel := map[string]string{appLabel: s3Name}
 	for k, v := range sel {
@@ -168,7 +248,7 @@ func s3(ctx context.Context, w io.Writer, c *kube.Client, f *config.File, cfg *p
 	objs := []runtimeObject{
 		&corev1.Secret{
 			ObjectMeta: metav1.ObjectMeta{Name: s3ConfigSecret, Namespace: Namespace, Labels: lbl},
-			Data:       map[string][]byte{"s3.json": ids},
+			Data:       map[string][]byte{"s3.json": ids, "iam.json": iam},
 		},
 		&corev1.PersistentVolumeClaim{
 			ObjectMeta: metav1.ObjectMeta{Name: s3Name + "-data", Namespace: Namespace, Labels: lbl},
@@ -216,6 +296,7 @@ func s3Deployment(lbl, sel map[string]string, identities string) *appsv1.Deploym
 						Image: SeaweedFSImage,
 						Args: []string{
 							"server", "-dir=/data", "-s3", "-s3.config=/etc/seaweedfs/s3.json",
+							"-s3.iam.config=/etc/seaweedfs/iam.json",
 							fmt.Sprintf("-s3.port=%d", s3InternalPort), "-volume.max=0",
 						},
 						Ports: []corev1.ContainerPort{{Name: "s3", ContainerPort: s3InternalPort}},

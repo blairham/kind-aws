@@ -189,7 +189,7 @@ func applyAssociations(
 	if err != nil {
 		return nil, err
 	}
-	if err := rds(ctx, w, c, DefaultInstance(), f, podIdentityKeys(shared)); err != nil {
+	if err := rds(ctx, w, c, DefaultInstance(), f, podIdentityKeys(shared), shared.SessionKey); err != nil {
 		return nil, err
 	}
 	if err := s3(ctx, w, c, f, shared); err != nil {

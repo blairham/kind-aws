@@ -295,6 +295,23 @@ or `kind-aws trust` once, which adds it to the login keychain on macOS (and prin
 `create` and `install` never change what this machine trusts. The CA is kept across `install`s; `kind-aws trust
 -remove` takes it out again.
 
+### Per-pod credentials
+
+As EKS's `AssumeRoleForPodIdentity` does, the agent issues each pod it TokenReviews its own temporary credentials:
+an `ASIA...` access key, a secret, a session token, and an expiration six hours out, which the SDKs refresh through
+the agent as they do on EKS. Two pods of one association have two keys and two role sessions, and each key stops
+working when it expires (deleting the pod does not revoke it, as on AWS).
+
+Nothing is registered anywhere: the session token is [SeaweedFS's stateless STS
+session](https://github.com/seaweedfs/seaweedfs/tree/master/weed/iam/sts) (an HS256 JWT signed with a cluster
+session key, from whose session id the key and secret are derived), so every verifier given that key checks a
+credential on its own from its first request, with no race against the agent and nothing lost when it restarts.
+The key is made on the first install and kept in the `pod-identity` Secret. The S3 stand-in verifies sessions with
+SeaweedFS's own STS (`-s3.iam.config`, with one policy per association for its bucket grants, default deny); the
+STS stand-in and RDS IAM's localiam with `-session-key-file`, binding each session to its association, so deleting
+the association refuses its sessions at once. The associations' older long-lived keys stay accepted, so pods that
+held them across an upgrade keep working until they refresh; the agent no longer hands them out.
+
 ### The STS stand-in
 
 Every cluster with Pod Identity runs an STS stand-in, [localiam](https://github.com/blairham/localiam)'s
@@ -304,22 +321,21 @@ unchanged `aws sts get-caller-identity` (or any SDK's `GetCallerIdentity`) is an
 the agent hands out never reach AWS:
 
 ```console
-$ kubectl -n app exec pod/api -- aws sts get-caller-identity
+$ kubectl -n app exec pod/api-7d9f-x2x8l -- aws sts get-caller-identity
 {
-    "UserId": "AROAKZLBEZXOLWZZOVAY5:eks-dev-api-a-x7qo1a852zj4e20lt",
+    "UserId": "AROAKZLBEZXOLWZZOVAY5:eks-dev-api-7d9f-x2x8l-1b4e28ba-2fa1-41d2-883f-0016d3cca427",
     "Account": "111122223333",
-    "Arn": "arn:aws:sts::111122223333:assumed-role/api/eks-dev-api-a-x7qo1a852zj4e20lt"
+    "Arn": "arn:aws:sts::111122223333:assumed-role/api/eks-dev-api-7d9f-x2x8l-1b4e28ba-2fa1-41d2-883f-0016d3cca427"
 }
 ```
 
-- **It answers for exactly the agent's keys**, every association's, declared and runtime: the principals are
-  re-applied through the same path as the S3 identities and RDS IAM, and `pod-identity create` and `delete` return
-  once it has rolled, so a deleted association's keys get `InvalidClientTokenId` from then on. A wrong secret gets
-  `SignatureDoesNotMatch`, and every action but `GetCallerIdentity` (`AssumeRole` included) `InvalidAction`.
-- **The session name** is `eks-<cluster>-<serviceAccount>-<associationId>`. EKS names a Pod Identity session
-  `eks-<cluster>-<pod>-<random UUID>`; kind-aws's agent gives every pod of an association the same keys, so the
-  stand-in cannot tell pods apart, and the service account and the association id stand where the pod and the UUID
-  would. Over STS's 64 characters, the front is cut. The `AROA...` id is derived from the role ARN, so it is stable.
+- **It answers for every pod's own credentials** (see [Per-pod credentials](#per-pod-credentials)), every
+  association's, declared and runtime, with the pod's role session: `eks-<cluster>-<pod>-<uuid>`, as EKS names it,
+  the cluster and pod part cut to keep STS's 64 characters. `pod-identity create` and `delete` return once it has
+  rolled, so a deleted association's credentials get `InvalidClientTokenId` from then on, before they expire. An
+  expired credential gets `ExpiredToken`, a wrong secret `SignatureDoesNotMatch`, and every action but
+  `GetCallerIdentity` (`AssumeRole` included) `InvalidAction`. The `AROA...` id is derived from the role ARN, so it
+  is stable.
 - **Only a pod that is pointed at it reaches it.** It is plain HTTP at an in-cluster name, for the reason the S3
   stand-in is: pods do not trust kind-aws's CA, so a stand-in at `sts.amazonaws.com` (a CoreDNS rewrite) could only
   answer a TLS client with a certificate the pod rejects, and those names are not rewritten. A pod the webhook did
@@ -349,10 +365,10 @@ holds the instance's port, and mysqld listens on loopback inside the pod behind 
   instance's `resourceId` (`aws_db_instance.resource_id`, which AWS assigns), or `*` for every instance; the user is a
   name or `*`. A role is granted one db user per instance (or `*`): a policy naming two is refused (localiam's policy
   holds one). `region` must be the cluster's, or `*`.
-- **One credential source:** the Pod Identity agent stays the only issuer. Its keys for every association are
-  preloaded into the instance's localiam server (beside the proxy, on loopback), which verifies signatures with them
-  and applies each association's grant, so the credentials a pod's SDK gets from the agent are the ones its token is
-  signed with. Changing the associations rolls the instance's pod.
+- **One credential source:** the Pod Identity agent stays the only issuer. The instance's localiam server (beside
+  the proxy, on loopback) holds the cluster's session key and every association's service, so it verifies each
+  pod's own credentials ([Per-pod credentials](#per-pod-credentials)) and applies the association's grant. Changing
+  the associations rolls the instance's pod.
 - **What differs from RDS:** the proxy logs in to MySQL as the master user, so an IAM session has the master user's
   privileges, and `CREATE USER ... IDENTIFIED WITH AWSAuthenticationPlugin AS 'RDS'` is not needed (and fails: the
   stand-in has no such plugin). Postgres is not a stand-in engine yet.
@@ -494,5 +510,4 @@ delete the StatefulSet, its volumes and Services and install again), and the con
 security groups decide that; here the broker name's Service has no such port, so the client gets no answer.
 
 Not emulated: ECR authentication and image digests (`kind-aws push` re-serializes the manifest, so pin tags, not
-digests), IAM policy beyond bucket read/write, security groups, IRSA, and credential expiry
-(issued credentials state a six-hour expiry; the keys behind them are long-lived).
+digests), IAM policy beyond bucket read/write, security groups and IRSA.
