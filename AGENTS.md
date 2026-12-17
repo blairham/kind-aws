@@ -71,6 +71,13 @@ is always generated under `kind-aws`.
   its end-of-support date). Broker names are given, never derived: AWS picks their cluster id and cell.
   `internal/addons/msk.go` runs a StatefulSet per cluster (KRaft, a pod per broker advertising its AWS name, a Service
   per broker name) and `msk-start.sh`, the brokers' entrypoint (embedded). IAM (9098) is reserved for localiam (#15).
+- `internal/addons/rdsiam.go` (config: `internal/config/rdsiam.go`) — RDS IAM database authentication, only for an
+  instance with `iamDatabaseAuthenticationEnabled`: localiam's proxy takes the port (mysqld on loopback 3307), a
+  localiam server beside it on loopback is preloaded with the keys and one spec per association. **localiam never
+  issues credentials here**: on a kind-aws cluster the keys are the Pod Identity agent's (`podIdentityKeys`, from the
+  same `sharedConfig`), on a services instance static keys in its `kind-aws-iam` Secret. Grants are
+  `podIdentity[].rds.connect`, rds-db:connect ARNs as IAM writes them; localiam's spec holds one db user per role and
+  instance, so config refuses two. `LocalIAMImage` is pinned.
 - `internal/podidentity` — the webhook (EKS's env, projected token with audience `pods.eks.amazonaws.com`, plus
   `AWS_ENDPOINT_URL_S3`) and the agent (TokenReview → association → keys).
 - `internal/alb` — the ALB stand-in's router: Ingresses of class alb → listener rules in the AWS Load Balancer
@@ -119,7 +126,9 @@ Conventional Commits (CONTRIBUTING.md).
 
 Unit tests cover the CLI plumbing; the add-ons are tested against a real cluster. When changing one, prove it both
 ways: an associated service account reads its bucket and a `default` one gets no credentials; a read-only role's
-write is refused; the RDS endpoint name resolves in-cluster and logs in as the master user; an ElastiCache primary
+write is refused; the RDS endpoint name resolves in-cluster and logs in as the master user; with IAM database authentication, an associated
+pod logs in with a token from the AWS SDK signer, and an expired token, a pod without the association and a db user
+the role is not granted are refused, while the master user still logs in; an ElastiCache primary
 endpoint takes a write by its AWS name, with transit encryption a plaintext client or a wrong token is refused, and the
 reader endpoint refuses a write; a pod produces to and consumes from an MSK cluster through the bootstrap string of
 its AWS broker names, metadata returns those names, with `clientBroker: TLS` a plaintext client is refused and with

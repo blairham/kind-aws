@@ -36,9 +36,18 @@ const (
 
 // rds runs one MySQL per instance, with the master user RDS creates, and
 // coredns.go makes the instance's real endpoint resolve to it in the cluster.
-func rds(ctx context.Context, w io.Writer, c *kube.Client, in Instance, f *config.File) error {
+// An instance with IAM database authentication gets localiam in front,
+// verifying tokens signed with keys (rdsiam.go).
+func rds(ctx context.Context, w io.Writer, c *kube.Client, in Instance, f *config.File, keys iamKeys) error {
 	for _, r := range f.RDS {
-		if err := c.Apply(ctx, w, rdsObjects(in, r)...); err != nil {
+		objs := rdsObjects(in, r)
+		if r.IAMDatabaseAuthenticationEnabled {
+			var err error
+			if objs, err = withLocalIAM(in, f, r, keys, objs); err != nil {
+				return err
+			}
+		}
+		if err := c.Apply(ctx, w, objs...); err != nil {
 			return err
 		}
 	}

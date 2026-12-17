@@ -106,7 +106,11 @@ func applyServices(ctx context.Context, w io.Writer, c *kube.Client, in Instance
 			return err
 		}
 	}
-	if err := rds(ctx, w, c, in, f); err != nil {
+	keys, err := instanceIAMKeys(ctx, w, c, in, f)
+	if err != nil {
+		return err
+	}
+	if err := rds(ctx, w, c, in, f, keys); err != nil {
 		return err
 	}
 	if err := elasticache(ctx, w, c, in, f); err != nil {
