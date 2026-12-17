@@ -393,7 +393,10 @@ An `rds:` instance with `iamDatabaseAuthenticationEnabled: true` (`aws_db_instan
 localiam runs. [localiam](https://github.com/blairham/localiam)'s proxy (`ghcr.io/blairham/localiam`, pinned) then
 holds the instance's port, and mysqld listens on loopback inside the pod behind it, so the proxy is the only way in:
 
-- **IAM users** log in with a token from the unchanged SDK signer (`aws rds generate-db-auth-token`, aws-sdk-go-v2's
+- **IAM users** are created as on RDS, by the master user, with AWS's own statements:
+  `CREATE USER jane IDENTIFIED WITH AWSAuthenticationPlugin AS 'RDS'` (and `ALTER USER 'jane'@'%' REQUIRE SSL` if you
+  like), then `GRANT`s. A session runs as that user with its grants only (`CURRENT_USER()` is `jane@%`), and a user
+  that was never created is refused, as on RDS. They log in with a token from the unchanged SDK signer (`aws rds generate-db-auth-token`, aws-sdk-go-v2's
   `feature/rds/auth`, ...) signed for the endpoint name and port, through `mysql_clear_password` over TLS, which they
   must ask for as they do on AWS (`--ssl-mode=REQUIRED --enable-cleartext-plugin`, or go-sql-driver's `tls=true`
   with `allowCleartextPasswords=true`). Without TLS, with an expired token (15 minutes), a token for another user or
@@ -403,20 +406,27 @@ holds the instance's port, and mysqld listens on loopback inside the pod behind 
   changes only its CA bundle: its `ca.crt` is in the `<namespace>/rds-<id>-tls` Secret, and `kind-aws trust` makes
   this machine trust it. AWS's certificates chain to the RDS CA bundle instead. cert-manager renews the certificate
   in place and the proxy serves the renewal at the next connection, with no restart.
-- **The master user** logs in with its password on the same endpoint and port, TLS or not, for setup, as on AWS.
+- **The master user**, and any other user with a password, logs in with it on the same endpoint and port, TLS or not,
+  as on AWS.
 - **Grants** come from `podIdentity:`: an association's `rds.connect` lists `rds-db:connect` resources as an IAM
   policy writes them, `arn:aws:rds-db:<region>:<account>:dbuser:<resource-id>/<db-user>`. The resource id is the
   instance's `resourceId` (`aws_db_instance.resource_id`, which AWS assigns), or `*` for every instance; the user is a
-  name or `*`. A role is granted one db user per instance (or `*`): a policy naming two is refused (localiam's policy
-  holds one). `region` must be the cluster's, or `*`.
+  name or `*`. A role may be granted several users on one instance. `region` must be the cluster's, or `*`.
 - **One credential source:** the Pod Identity agent stays the only issuer. The instance's localiam server (beside
   the proxy, on loopback) holds the cluster's session key and every association's service, so it verifies each
   pod's own credentials ([Per-pod credentials](#per-pod-credentials)) and applies the association's grant. Changing
   the associations restarts nothing: localiam re-reads its files (`-reload-interval`), and `pod-identity create`
   and `delete` return once it reports holding them.
-- **What differs from RDS:** the proxy logs in to MySQL as the master user, so an IAM session has the master user's
-  privileges, and `CREATE USER ... IDENTIFIED WITH AWSAuthenticationPlugin AS 'RDS'` is not needed (and fails: the
-  stand-in has no such plugin). Postgres is not a stand-in engine yet.
+- **How:** a stock MySQL has no `AWSAuthenticationPlugin`, so the proxy rewrites that clause of `CREATE USER` and
+  `ALTER USER` to MySQL's own `auth_socket` plugin, `IDENTIFIED WITH auth_socket AS 'mysql'`: no password, and only
+  a process running as mysqld's `mysql` user on its Unix socket may log in as the account. The proxy is that process
+  (it runs as uid 999 and shares the socket's directory), and it logs in as the user only after the token verifies.
+  Password logins are relayed to MySQL, so the proxy holds no password. See kind-aws#53 for the measurements.
+- **What differs from RDS:** `SHOW CREATE USER` and `mysql.user.plugin` say `auth_socket`, not
+  `AWSAuthenticationPlugin` (so a Terraform `mysql_user` with `auth_plugin = "AWSAuthenticationPlugin"` shows a
+  diff); the clause is not rewritten inside `PREPARE ... FROM` or a stored routine; `USER()` and access-denied
+  messages name `localhost` rather than the client's address; and `COM_CHANGE_USER` over TLS is refused and closes
+  the connection (`COM_RESET_CONNECTION`, which pools use, works). Postgres is not a stand-in engine yet.
 
 ### The ElastiCache stand-in
 

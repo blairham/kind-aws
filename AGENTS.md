@@ -82,11 +82,15 @@ is always generated under `kind-aws`.
   instance with `iamDatabaseAuthenticationEnabled`: localiam's proxy takes the port (mysqld on loopback 3307), a
   localiam server beside it on loopback is preloaded with the principals (`<instance>-localiam` Secret) and one spec per
   association (`<instance>-localiam-specs`, mounted whole: an items list would change the pod template per
-  association), re-read live. **localiam never issues credentials here**: on a kind-aws cluster pods sign with the Pod
+  association), re-read live. IAM users are MySQL `auth_socket` accounts the proxy (uid 999, mysqld's socket
+  directory shared, `--plugin-load-add=auth_socket.so`) logs in as once a token verifies; localiam rewrites RDS's
+  `CREATE USER ... IDENTIFIED WITH AWSAuthenticationPlugin AS 'RDS'` into one and relays password logins, holding no
+  password (#53). mysqld serves TLS on the socket from a certificate `localiam gen-certs` makes at pod start
+  (`mysqld-certs`), and the proxy serves clients one from the instance's CA (#54). **localiam never issues credentials here**: on a kind-aws cluster pods sign with the Pod
   Identity agent's sessions and the principals are services without keys, on a services instance they are the static
   keys in its `kind-aws-iam` Secret. Grants are
-  `podIdentity[].rds.connect`, rds-db:connect ARNs as IAM writes them; localiam's spec holds one db user per role and
-  instance, so config refuses two. `LocalIAMImage` is pinned.
+  `podIdentity[].rds.connect`, rds-db:connect ARNs as IAM writes them, any number of db users per role and instance
+  (localiam's `rds.dbUsers`). `LocalIAMImage` is pinned.
 - `internal/podidentity` — the webhook (EKS's env, projected token with audience `pods.eks.amazonaws.com`, plus
   `AWS_ENDPOINT_URL_S3` and `AWS_ENDPOINT_URL_STS`) and the agent (TokenReview → association → the pod's own
   credentials). **Per-pod credentials are stateless** (`session.go`): the session token is SeaweedFS's STS session
@@ -167,9 +171,11 @@ Unit tests cover the CLI plumbing; the add-ons are tested against a real cluster
 ways: an associated service account reads its bucket and a `default` one gets no credentials; a read-only role's
 write is refused; an associated pod's unchanged `aws sts get-caller-identity` answers its assumed role, with a
 tampered secret `SignatureDoesNotMatch`, a deleted runtime association's session `InvalidClientTokenId`, and without
-the webhook's `AWS_ENDPOINT_URL_STS` the call reaching real AWS (the control); the RDS endpoint name resolves in-cluster and logs in as the master user; with IAM database authentication, an associated
-pod logs in with a token from the AWS SDK signer, and an expired token, a pod without the association and a db user
-the role is not granted are refused, while the master user still logs in; an ElastiCache primary
+the webhook's `AWS_ENDPOINT_URL_STS` the call reaching real AWS (the control); the RDS endpoint name resolves in-cluster and logs in as the master user; with IAM database authentication, a user the master
+user created with `IDENTIFIED WITH AWSAuthenticationPlugin AS 'RDS'` logs in from an associated pod with a token from
+the AWS SDK signer, as itself (`CURRENT_USER()`) with its grants only, and an expired token, a pod without the
+association, a db user the role is not granted and one never created are refused, while the master user still logs
+in with its password; a client verifying the CA (`VERIFY_IDENTITY`) connects by the endpoint name; an ElastiCache primary
 endpoint takes a write by its AWS name, with transit encryption a plaintext client or a wrong token is refused, and the
 reader endpoint refuses a write; a pod produces to and consumes from an MSK cluster through the bootstrap string of
 its AWS broker names, metadata returns those names, with `clientBroker: TLS` a plaintext client is refused and with
