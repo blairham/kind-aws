@@ -149,13 +149,13 @@ func (m *Meta) printJSON(v any) int {
 // PodIdentityCreateOptions are pod-identity create's options.
 type PodIdentityCreateOptions struct {
 	PodIdentityTarget
-	File           string   `short:"f"`
-	Namespace      string   `short:"n" long:"namespace"`
-	ServiceAccount string   `          long:"service-account"`
-	RoleARN        string   `          long:"role-arn"`
-	S3Read         []string `          long:"s3-read"`
-	S3Write        []string `          long:"s3-write"`
-	RDSConnect     []string `          long:"rds-connect"`
+	File           string   `long:"file"            short:"f"`
+	Namespace      string   `long:"namespace"       short:"n"`
+	ServiceAccount string   `long:"service-account"`
+	RoleARN        string   `long:"role-arn"`
+	S3Read         []string `long:"s3-read"`
+	S3Write        []string `long:"s3-write"`
+	RDSConnect     []string `long:"rds-connect"`
 }
 
 // association is the association the options declare.
@@ -235,7 +235,7 @@ Options:
     arn:aws:rds-db:<region>:<account>:dbuser:<resource-id>/<db-user>.
     Repeatable.
 
-  -f=<path>
+  -f, -file=<path>
     A YAML file with one association, as kind-aws.yml's podIdentity:
     entries are written (namespace, serviceAccount, roleArn, s3, rds).
 `)

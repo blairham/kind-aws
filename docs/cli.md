@@ -372,7 +372,7 @@ Options:
     arn:aws:rds-db:<region>:<account>:dbuser:<resource-id>/<db-user>.
     Repeatable.
 
-  -f=<path>
+  -f, -file=<path>
     A YAML file with one association, as kind-aws.yml's podIdentity:
     entries are written (namespace, serviceAccount, roleArn, s3, rds).
 ```

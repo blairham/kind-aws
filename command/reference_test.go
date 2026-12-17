@@ -34,6 +34,9 @@ var optionsOf = map[string]any{
 	cmdSvcInstall:   ServicesInstallOptions{},
 	cmdSvcUninstall: ServicesOptions{},
 	cmdSvcStatus:    ServicesOptions{},
+	cmdPICreate:     PodIdentityCreateOptions{},
+	cmdPIDelete:     PodIdentityDeleteOptions{},
+	cmdPIList:       PodIdentityListOptions{},
 }
 
 func command(t *testing.T, name string) cli.Command {
