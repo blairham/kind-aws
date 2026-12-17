@@ -18,10 +18,14 @@ import (
 type fakeCluster struct {
 	err   error
 	calls int
+	user  int
 }
 
-func (f *fakeCluster) EnsureContext(_ context.Context, w io.Writer) error {
+func (f *fakeCluster) EnsureContext(_ context.Context, w io.Writer, user bool) error {
 	f.calls++
+	if user {
+		f.user++
+	}
 	if f.err != nil {
 		return f.err
 	}
@@ -29,10 +33,12 @@ func (f *fakeCluster) EnsureContext(_ context.Context, w io.Writer) error {
 	return err
 }
 
+// The opt-out is about the user's kubeconfig only: kind-aws's own is still
+// refreshed, so EnsureContext runs either way, with user unset.
 func TestEnsureContextHonorsTheOptOut(t *testing.T) {
 	for _, tc := range []struct {
-		args  []string
-		calls int
+		args []string
+		user int
 	}{
 		{nil, 1},
 		{[]string{"-no-merge-context"}, 0},
@@ -47,13 +53,16 @@ func TestEnsureContextHonorsTheOptOut(t *testing.T) {
 		if err := m.ensureContext(t.Context(), fc); err != nil {
 			t.Fatal(err)
 		}
-		if fc.calls != tc.calls {
-			t.Errorf("%v: EnsureContext ran %d times, want %d", tc.args, fc.calls, tc.calls)
+		if fc.calls != 1 {
+			t.Errorf("%v: EnsureContext ran %d times, want 1 (kind-aws's own kubeconfig)", tc.args, fc.calls)
+		}
+		if fc.user != tc.user {
+			t.Errorf("%v: asked to merge into the user's kubeconfig %d times, want %d", tc.args, fc.user, tc.user)
 		}
 		if out.Len() != 0 {
 			t.Errorf("%v: wrote %q to stdout; it belongs on stderr", tc.args, out.String())
 		}
-		if tc.calls == 1 && !strings.Contains(errOut.String(), "kind-x") {
+		if !strings.Contains(errOut.String(), "kind-x") {
 			t.Errorf("%v: stderr = %q", tc.args, errOut.String())
 		}
 	}

@@ -75,7 +75,9 @@ Every command that finds the cluster running and reachable (`create`, `install`,
 server moved to another port) is updated, with a line on stderr; when it is already right nothing is written or
 printed. Nothing else in your kubeconfig changes, and kind-aws never changes your current context. `delete` removes
 the context. `-no-merge-context` leaves your kubeconfig alone for that one command. kind-aws also keeps its own copy
-in `$XDG_STATE_HOME/kind-aws/<name>/kubeconfig` (or wherever `-kubeconfig` says).
+in `$XDG_STATE_HOME/kind-aws/<name>/kubeconfig` (or wherever `-kubeconfig` says), which `status`, `load`, `s3` and
+`trust` connect through; the same commands keep its `kind-<name>` entry current too, whatever `-no-merge-context`
+says, so they follow the API server to its new port after docker restarts without re-running `install`.
 
 ## kind-aws.yml
 

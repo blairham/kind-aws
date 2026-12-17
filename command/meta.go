@@ -57,7 +57,8 @@ func generalOptionsUsage() string {
     (KUBECONFIG's, else ~/.kube/config) has its context, kind-<name>: a
     missing one is added and a stale one (an old API server port) updated,
     saying so on stderr only then. Nothing else in it changes, and never
-    your current context. delete always removes the context.`
+    your current context. delete always removes the context. kind-aws's
+    own kubeconfig (-kubeconfig) is kept current either way.`
 }
 
 // Parse reads the general options (when general is set) and the command's
@@ -116,18 +117,17 @@ func (m *Meta) load() (*config.File, *cluster.Cluster, error) {
 
 // contextEnsurer is what ensureContext needs of a cluster.
 type contextEnsurer interface {
-	EnsureContext(ctx context.Context, w io.Writer) error
+	EnsureContext(ctx context.Context, w io.Writer, user bool) error
 }
 
-// ensureContext makes sure the user's kubeconfig holds the cluster's context
-// (cluster.EnsureContext), unless -no-merge-context was given. It reports on
-// stderr, so a command whose stdout is captured ($(kind-aws kubeconfig),
-// eval "$(kind-aws s3 env)") is unaffected.
+// ensureContext keeps the cluster's context current in kind-aws's own
+// kubeconfig and, unless -no-merge-context was given, in the user's
+// (cluster.EnsureContext). It runs before a command builds its client, so a
+// moved API server port is followed. It reports on stderr, so a command
+// whose stdout is captured ($(kind-aws kubeconfig), eval "$(kind-aws s3
+// env)") is unaffected.
 func (m *Meta) ensureContext(ctx context.Context, cl contextEnsurer) error {
-	if m.general.NoMerge {
-		return nil
-	}
-	return cl.EnsureContext(ctx, m.Err)
+	return cl.EnsureContext(ctx, m.Err, !m.general.NoMerge)
 }
 
 // keepContext is ensureContext for a command that does not depend on it:

@@ -55,7 +55,8 @@ General Options:
     (KUBECONFIG's, else ~/.kube/config) has its context, kind-<name>: a
     missing one is added and a stale one (an old API server port) updated,
     saying so on stderr only then. Nothing else in it changes, and never
-    your current context. delete always removes the context.
+    your current context. delete always removes the context. kind-aws's
+    own kubeconfig (-kubeconfig) is kept current either way.
 
 Options:
 
@@ -115,7 +116,8 @@ General Options:
     (KUBECONFIG's, else ~/.kube/config) has its context, kind-<name>: a
     missing one is added and a stale one (an old API server port) updated,
     saying so on stderr only then. Nothing else in it changes, and never
-    your current context. delete always removes the context.
+    your current context. delete always removes the context. kind-aws's
+    own kubeconfig (-kubeconfig) is kept current either way.
 
 Options:
 
@@ -154,7 +156,8 @@ General Options:
     (KUBECONFIG's, else ~/.kube/config) has its context, kind-<name>: a
     missing one is added and a stale one (an old API server port) updated,
     saying so on stderr only then. Nothing else in it changes, and never
-    your current context. delete always removes the context.
+    your current context. delete always removes the context. kind-aws's
+    own kubeconfig (-kubeconfig) is kept current either way.
 ```
 
 ## push
@@ -193,7 +196,8 @@ General Options:
     (KUBECONFIG's, else ~/.kube/config) has its context, kind-<name>: a
     missing one is added and a stale one (an old API server port) updated,
     saying so on stderr only then. Nothing else in it changes, and never
-    your current context. delete always removes the context.
+    your current context. delete always removes the context. kind-aws's
+    own kubeconfig (-kubeconfig) is kept current either way.
 ```
 
 ## load
@@ -227,7 +231,8 @@ General Options:
     (KUBECONFIG's, else ~/.kube/config) has its context, kind-<name>: a
     missing one is added and a stale one (an old API server port) updated,
     saying so on stderr only then. Nothing else in it changes, and never
-    your current context. delete always removes the context.
+    your current context. delete always removes the context. kind-aws's
+    own kubeconfig (-kubeconfig) is kept current either way.
 
 Options:
 
@@ -265,7 +270,8 @@ General Options:
     (KUBECONFIG's, else ~/.kube/config) has its context, kind-<name>: a
     missing one is added and a stale one (an old API server port) updated,
     saying so on stderr only then. Nothing else in it changes, and never
-    your current context. delete always removes the context.
+    your current context. delete always removes the context. kind-aws's
+    own kubeconfig (-kubeconfig) is kept current either way.
 ```
 
 ## s3
@@ -311,7 +317,8 @@ General Options:
     (KUBECONFIG's, else ~/.kube/config) has its context, kind-<name>: a
     missing one is added and a stale one (an old API server port) updated,
     saying so on stderr only then. Nothing else in it changes, and never
-    your current context. delete always removes the context.
+    your current context. delete always removes the context. kind-aws's
+    own kubeconfig (-kubeconfig) is kept current either way.
 ```
 
 ## s3 sync
@@ -344,7 +351,8 @@ General Options:
     (KUBECONFIG's, else ~/.kube/config) has its context, kind-<name>: a
     missing one is added and a stale one (an old API server port) updated,
     saying so on stderr only then. Nothing else in it changes, and never
-    your current context. delete always removes the context.
+    your current context. delete always removes the context. kind-aws's
+    own kubeconfig (-kubeconfig) is kept current either way.
 
 Options:
 
@@ -387,7 +395,8 @@ General Options:
     (KUBECONFIG's, else ~/.kube/config) has its context, kind-<name>: a
     missing one is added and a stale one (an old API server port) updated,
     saying so on stderr only then. Nothing else in it changes, and never
-    your current context. delete always removes the context.
+    your current context. delete always removes the context. kind-aws's
+    own kubeconfig (-kubeconfig) is kept current either way.
 ```
 
 ## trust
@@ -431,7 +440,8 @@ General Options:
     (KUBECONFIG's, else ~/.kube/config) has its context, kind-<name>: a
     missing one is added and a stale one (an old API server port) updated,
     saying so on stderr only then. Nothing else in it changes, and never
-    your current context. delete always removes the context.
+    your current context. delete always removes the context. kind-aws's
+    own kubeconfig (-kubeconfig) is kept current either way.
 ```
 
 ## version

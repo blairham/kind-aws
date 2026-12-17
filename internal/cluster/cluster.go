@@ -92,20 +92,34 @@ func (c *Cluster) Create(w io.Writer) error {
 // reachWait bounds the check that the cluster's API server answers.
 const reachWait = 5 * time.Second
 
-// EnsureContext makes sure the user's kubeconfig (KUBECONFIG's, else
-// ~/.kube/config) holds the cluster's context, as kind reports it now, when
-// the cluster exists and its API server answers. Entries of the same names
-// are replaced and the current context is left as it was. It writes to w
-// only when it added or updated something, so every command that reaches the
-// cluster can call it: a context that went missing comes back, and one left
-// pointing at an old port (docker restarted) is corrected.
-func (c *Cluster) EnsureContext(ctx context.Context, w io.Writer) error {
+// EnsureContext keeps the cluster's context current, as kind reports it now,
+// when the cluster exists and its API server answers: in kind-aws's own
+// kubeconfig (the one status, load, s3 and trust connect through) always,
+// and in the user's kubeconfig (KUBECONFIG's, else ~/.kube/config) when user
+// is set. Entries of the same names are replaced and the current context is
+// left as it was. It writes to w only when it added or updated something, so
+// every command that reaches the cluster can call it, before it builds a
+// client: a context that went missing comes back, and one left pointing at
+// an old port (docker restarted) is corrected.
+func (c *Cluster) EnsureContext(ctx context.Context, w io.Writer, user bool) error {
 	ok, err := c.Exists()
 	if err != nil || !ok {
 		return err
 	}
 	raw, ok := c.reachable(ctx)
 	if !ok {
+		return nil
+	}
+	return c.refresh(w, raw, user)
+}
+
+// refresh writes raw's context into kind-aws's own kubeconfig, and into the
+// user's when user is set.
+func (c *Cluster) refresh(w io.Writer, raw []byte, user bool) error {
+	if err := refreshOwn(w, raw, c.kubeconfig); err != nil {
+		return err
+	}
+	if !user {
 		return nil
 	}
 	return mergeContext(w, raw, userKubeconfig())

@@ -5,6 +5,7 @@ package cluster
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -280,5 +281,99 @@ func TestEnsureLeavesAnUnsetCurrentContextUnset(t *testing.T) {
 	if got := load(t, dest); got.CurrentContext != "" || got.Contexts["kind-k8s"] == nil {
 		t.Errorf("current context = %q, kind-k8s = %v; want unset and added", got.CurrentContext,
 			got.Contexts["kind-k8s"])
+	}
+}
+
+// refreshInto sets up kind-aws's own kubeconfig with content and a user
+// kubeconfig (KUBECONFIG) holding only prod, and returns both paths.
+func refreshInto(t *testing.T, own string) (*Cluster, string, string) {
+	t.Helper()
+	user := ensureInto(t, userConfig)
+	path := filepath.Join(t.TempDir(), "kind-aws", "k8s", "kubeconfig")
+	if own != "" {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(own), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return &Cluster{kubeconfig: path}, path, user
+}
+
+// userWithKind stands for a user-supplied -kubeconfig here: prod, current,
+// plus kind-k8s at a port docker no longer publishes.
+func TestRefreshCorrectsAStaleServerInTheOwnKubeconfig(t *testing.T) {
+	c, own, _ := refreshInto(t, userWithKind)
+	var w bytes.Buffer
+	if err := c.refresh(&w, []byte(kindKubeconfig), false); err != nil {
+		t.Fatal(err)
+	}
+	got := load(t, own)
+	if s := got.Clusters["kind-k8s"].Server; s != "https://127.0.0.1:41234" {
+		t.Errorf("server = %s; the stale port was not corrected", s)
+	}
+	if !strings.Contains(w.String(), own) {
+		t.Errorf("correcting it said %q; it must name the file", w.String())
+	}
+	assertProdUntouched(t, got)
+}
+
+func TestRefreshLeavesAnUpToDateOwnKubeconfigUnwritten(t *testing.T) {
+	c, own, _ := refreshInto(t, kindKubeconfig)
+	fi, err := os.Stat(own)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var w bytes.Buffer
+	if err = c.refresh(&w, []byte(kindKubeconfig), false); err != nil {
+		t.Fatal(err)
+	}
+	if w.Len() != 0 {
+		t.Errorf("refresh said %q; it must be quiet when nothing changed", w.String())
+	}
+	fi2, err := os.Stat(own)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !os.SameFile(fi, fi2) || !fi.ModTime().Equal(fi2.ModTime()) {
+		t.Error("the up-to-date kubeconfig was rewritten")
+	}
+}
+
+func TestRefreshWritesAMissingOwnKubeconfig(t *testing.T) {
+	c, own, _ := refreshInto(t, "")
+	if err := c.refresh(io.Discard, []byte(kindKubeconfig), false); err != nil {
+		t.Fatal(err)
+	}
+	if got := load(t, own); got.CurrentContext != "kind-k8s" || got.Clusters["kind-k8s"] == nil {
+		t.Errorf("current context = %q; want kind-k8s, written", got.CurrentContext)
+	}
+}
+
+// -no-merge-context (user unset) leaves the user's kubeconfig alone; without
+// it the user's gets the context too.
+func TestRefreshTouchesTheUserKubeconfigOnlyWhenAsked(t *testing.T) {
+	for _, user := range []bool{false, true} {
+		c, _, dest := refreshInto(t, userWithKind)
+		before, err := os.ReadFile(dest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = c.refresh(io.Discard, []byte(kindKubeconfig), user); err != nil {
+			t.Fatal(err)
+		}
+		after, err := os.ReadFile(dest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := load(t, dest)
+		if merged := got.Contexts["kind-k8s"] != nil; merged != user {
+			t.Errorf("user=%v: kind-k8s in the user's kubeconfig = %v", user, merged)
+		}
+		if !user && !bytes.Equal(before, after) {
+			t.Error("user=false: the user's kubeconfig changed")
+		}
+		assertProdUntouched(t, got)
 	}
 }

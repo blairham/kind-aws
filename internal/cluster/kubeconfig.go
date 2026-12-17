@@ -112,6 +112,20 @@ func mergeContext(w io.Writer, raw []byte, dest string) error {
 	return nil
 }
 
+// refreshOwn brings raw's context up to date in kind-aws's own kubeconfig,
+// dest, and says so on w only when dest changed. It is exportContext, so a
+// user-supplied -kubeconfig keeps every other entry and its current context.
+func refreshOwn(w io.Writer, raw []byte, dest string) error {
+	name, changed, err := exportContext(raw, dest)
+	if err != nil {
+		return fmt.Errorf("refreshing the cluster's kubeconfig %s: %w", dest, err)
+	}
+	if changed {
+		output.Progress(w, "updated context %s in %s", name, dest)
+	}
+	return nil
+}
+
 // writeAtomic replaces path with b, mode 0600, through a temporary file in
 // the same directory and a rename, so a concurrent reader never sees it
 // half-written.
