@@ -474,7 +474,8 @@ bootstraps from the names and follows the metadata reaches each broker by its re
 name with a Service of its own (`msk-<cluster>-b-<n>`) exposing just the open ports; a port MSK keeps closed is not
 on it, and the broker does not listen on it either. The first three brokers are also the KRaft controllers (MSK runs
 its controllers out of sight); brokers reach each other and the controllers on ports MSK gives clients nothing on
-(19092, 19093), in plaintext. Each broker keeps its data on a 1Gi local-path volume.
+(19092, 19093), in plaintext. Each broker keeps its data on a 1Gi volume of the default
+storage class (local-path on kind).
 
 The TLS listeners serve a certificate for `*.<the brokers' domain>` (as AWS's does) and each broker name, from the
 cluster's CA, `kind-aws <name> CA`. Clients that verify it need that CA: its `ca.crt` is in the
