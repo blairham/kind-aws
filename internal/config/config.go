@@ -366,7 +366,7 @@ func (f *File) validateServices() []error {
 }
 
 // LoadServices reads the services sections of kind-aws.yml (rds,
-// elasticache, msk) for an install into any cluster: the rest of the file
+// elasticache, msk, s3, and podIdentity's grants) for an install into any cluster: the rest of the file
 // must parse but is neither checked nor used, so the file a kind-aws cluster
 // is made from serves as it is.
 func LoadServices(path string) (*File, error) {
@@ -387,17 +387,38 @@ func LoadServices(path string) (*File, error) {
 	}
 	f.Path, f.Dir = abs, filepath.Dir(abs)
 	f.defaults()
-	if err := errors.Join(append(f.validateServices(), f.validateRDSAccess()...)...); err != nil {
+	errs := append(f.validateServices(), f.validateRDSAccess()...)
+	if err := errors.Join(append(errs, f.validateInstanceS3()...)...); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	if !f.HasServices() {
-		return nil, fmt.Errorf("%s: no rds, elasticache or msk section", path)
+		return nil, fmt.Errorf("%s: no rds, elasticache, msk or s3 section", path)
 	}
 	return &f, nil
 }
 
+// validateInstanceS3 checks what a services instance with S3 needs of the
+// file. An S3 grant without an s3: section is not an error here, as it is for
+// a kind-aws cluster: the file's associations may be another cluster's, where
+// the buckets are.
+func (f *File) validateInstanceS3() []error {
+	if f.S3 == nil {
+		return nil
+	}
+	var errs []error
+	seen := map[string]bool{}
+	for _, a := range f.PodIdentity {
+		// One identity each, as EKS allows one association.
+		if seen[a.Key()] {
+			errs = append(errs, fmt.Errorf("podIdentity %s: the service account has two associations; EKS allows one", a.Key()))
+		}
+		seen[a.Key()] = true
+	}
+	return errs
+}
+
 // HasServices reports whether f asks for any data service.
-func (f *File) HasServices() bool { return len(f.RDS)+len(f.ElastiCache)+len(f.MSK) > 0 }
+func (f *File) HasServices() bool { return len(f.RDS)+len(f.ElastiCache)+len(f.MSK) > 0 || f.S3 != nil }
 
 func (f *File) validateECR() []error {
 	if f.ECR == nil {

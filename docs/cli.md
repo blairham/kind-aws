@@ -24,7 +24,7 @@ Errors go to standard error and the exit code is 1.
 | [`s3`](#s3) | Work with the S3 stand-in (sync, env) |
 | [`s3 env`](#s3-env) | Print variables that point AWS tools at the S3 stand-in |
 | [`s3 sync`](#s3-sync) | Upload a local directory into an S3 stand-in bucket |
-| [`services`](#services) | Install the data services (RDS, ElastiCache, MSK) into any cluster |
+| [`services`](#services) | Install the data services (RDS, ElastiCache, MSK, S3) into any cluster |
 | [`services install`](#services-install) | Install or update the data services as an instance in a namespace |
 | [`services status`](#services-status) | Show a services instance's stand-ins and the names CoreDNS rewrites for it |
 | [`services uninstall`](#services-uninstall) | Remove a services instance, its data and its CoreDNS section |
@@ -482,8 +482,9 @@ Work with the S3 stand-in (sync, env).
 ```text
 Usage: kind-aws s3 <subcommand> [options] [args]
 
-  The S3 stand-in, reached on this machine through the load balancer
-  controller, with its admin keys.
+  The S3 stand-in, with its admin keys: a kind-aws cluster's, reached on
+  this machine through the load balancer controller, or with -context and
+  -namespace a services instance's, reached through a port forward.
 ```
 
 ## s3 env
@@ -502,39 +503,11 @@ Usage: kind-aws s3 env [options]
   They replace your AWS credentials in that shell, so open a new one (or
   unset them) before talking to AWS again.
 
-General Options:
+  A services instance is not published on this machine: the lines are for a
+  port forward, and the kubectl command that opens it is printed on stderr.
+  Keep it running for as long as you use them:
 
-  -c, -config=<path>
-    The kind-aws.yml describing the cluster. Defaults to ./kind-aws.yml.
-
-  -kubeconfig=<path>
-    Where the cluster's kubeconfig is written and read. Defaults to
-    $XDG_STATE_HOME/kind-aws/<name>/kubeconfig (~/.local/state/...).
-
-  -no-merge-context
-    Leave your kubeconfig alone this time. By default every command that
-    finds the cluster running and reachable (create, install, status,
-    load, push, s3, trust, kubeconfig) makes sure your kubeconfig
-    (KUBECONFIG's, else ~/.kube/config) has its context, kind-<name>: a
-    missing one is added and a stale one (an old API server port) updated,
-    saying so on stderr only then. Nothing else in it changes, and never
-    your current context. delete always removes the context. kind-aws's
-    own kubeconfig (-kubeconfig) is kept current either way.
-```
-
-## s3 sync
-
-Upload a local directory into an S3 stand-in bucket.
-
-```text
-Usage: kind-aws s3 sync [options] <dir> s3://<bucket>/<prefix>
-
-  Upload every file under dir to the bucket in the S3 stand-in (never to
-  AWS), skipping files already there at the same size. Use it to seed a
-  bucket with a copy of real data, downloaded first:
-
-    aws s3 sync s3://<real-bucket>/data/ ./data/
-    kind-aws s3 sync ./data s3://<bucket>/data
+    eval "$(kind-aws s3 env -context <ctx> -namespace <ns>)"
 
 General Options:
 
@@ -557,21 +530,85 @@ General Options:
 
 Options:
 
+  -context=<name>
+    Work on a services instance (kind-aws services install) in the cluster
+    of this kube context, in the kubeconfig -kubeconfig names (default:
+    KUBECONFIG's files, else ~/.kube/config), which is only read. Needs
+    -namespace, and takes no kind-aws.yml.
+
+  -n, -namespace=<name>
+    The instance's namespace. Needs -context.
+
+  -local-port=<port>
+    The local port the instance's port forward listens on. Defaults to the
+    stand-in's own port (s3.port).
+```
+
+## s3 sync
+
+Upload a local directory into an S3 stand-in bucket.
+
+```text
+Usage: kind-aws s3 sync [options] <dir> s3://<bucket>/<prefix>
+
+  Upload every file under dir to the bucket in the S3 stand-in (never to
+  AWS), skipping files already there at the same size. Use it to seed a
+  bucket with a copy of real data, downloaded first:
+
+    aws s3 sync s3://<real-bucket>/data/ ./data/
+    kind-aws s3 sync ./data s3://<bucket>/data
+
+  For a services instance, name it; the upload goes through a port forward
+  opened for it:
+
+    kind-aws s3 sync -context <ctx> -namespace <ns> ./data s3://<bucket>/data
+
+General Options:
+
+  -c, -config=<path>
+    The kind-aws.yml describing the cluster. Defaults to ./kind-aws.yml.
+
+  -kubeconfig=<path>
+    Where the cluster's kubeconfig is written and read. Defaults to
+    $XDG_STATE_HOME/kind-aws/<name>/kubeconfig (~/.local/state/...).
+
+  -no-merge-context
+    Leave your kubeconfig alone this time. By default every command that
+    finds the cluster running and reachable (create, install, status,
+    load, push, s3, trust, kubeconfig) makes sure your kubeconfig
+    (KUBECONFIG's, else ~/.kube/config) has its context, kind-<name>: a
+    missing one is added and a stale one (an old API server port) updated,
+    saying so on stderr only then. Nothing else in it changes, and never
+    your current context. delete always removes the context. kind-aws's
+    own kubeconfig (-kubeconfig) is kept current either way.
+
+Options:
+
+  -context=<name>
+    Work on a services instance (kind-aws services install) in the cluster
+    of this kube context, in the kubeconfig -kubeconfig names (default:
+    KUBECONFIG's files, else ~/.kube/config), which is only read. Needs
+    -namespace, and takes no kind-aws.yml.
+
+  -n, -namespace=<name>
+    The instance's namespace. Needs -context.
+
   -workers=<n>
     Uploads at once. Default 16.
 ```
 
 ## services
 
-Install the data services (RDS, ElastiCache, MSK) into any cluster.
+Install the data services (RDS, ElastiCache, MSK, S3) into any cluster.
 
 ```text
 Usage: kind-aws services <subcommand> [options]
 
-  The services layer: the RDS, ElastiCache and MSK stand-ins alone, at the
-  endpoint names kind-aws.yml declares, installed into any cluster (a plain
-  kind cluster, k3s, a namespace of a shared dev EKS cluster) as an instance
-  in a namespace. Its stand-ins, Secrets, Services and state live there,
+  The services layer: the RDS, ElastiCache, MSK and S3 stand-ins alone,
+  installed into any cluster (a plain kind cluster, k3s, a namespace of a
+  shared dev EKS cluster) as an instance in a namespace. The first three
+  answer at the endpoint names kind-aws.yml declares; S3 is reached at an
+  endpoint URL of the instance's own, which services status prints. Its stand-ins, Secrets, Services and state live there,
   and it owns its own section of the CoreDNS block, so instances in other
   namespaces of the same cluster never clobber each other. Nodes, registry
   mirrors, load balancers and Pod Identity are never touched.
@@ -588,11 +625,18 @@ Install or update the data services as an instance in a namespace.
 ```text
 Usage: kind-aws services install -context <ctx> -namespace <ns> [options]
 
-  Install kind-aws.yml's rds, elasticache and msk sections into the
+  Install kind-aws.yml's rds, elasticache, msk and s3 sections into the
   namespace as one instance, and wait for them to be ready: each stand-in
   runs there, and CoreDNS answers each endpoint name the file declares with
   it, in the instance's own section of the managed block. Only those names
   are rewritten. A name another instance already rewrites is refused.
+
+  S3 is not rewritten: a pod is pointed at it with AWS_ENDPOINT_URL_S3
+  (services status prints the URL) and path-style addressing. Without Pod
+  Identity, each podIdentity entry gets static keys in the kind-aws-iam
+  Secret (<namespace>.<serviceAccount>.AWS_ACCESS_KEY_ID and
+  .AWS_SECRET_ACCESS_KEY), with the entry's s3 and rds grants. The buckets
+  are created through a port forward.
 
   TLS (ElastiCache transit encryption, MSK's TLS listeners) comes from a CA
   of the instance's own, a namespaced cert-manager Issuer. The cluster's
@@ -613,7 +657,8 @@ Usage: kind-aws services install -context <ctx> -namespace <ns> [options]
 Options:
 
   -f, -c, -config=<path>
-    The kind-aws.yml whose rds, elasticache and msk sections to install.
+    The kind-aws.yml whose rds, elasticache, msk and s3 sections to
+    install, and whose podIdentity entries get static keys (below).
     Defaults to ./kind-aws.yml. Its other sections must parse but are
     ignored.
 
@@ -652,7 +697,8 @@ Show a services instance's stand-ins and the names CoreDNS rewrites for it.
 Usage: kind-aws services status -context <ctx> -namespace <ns> [options]
 
   Show the instance in the namespace: each stand-in and its readiness, the
-  endpoint names its CoreDNS section rewrites, and the port-forwards that
+  endpoint names its CoreDNS section rewrites, the S3 stand-in's endpoint
+  and buckets, and the port-forwards that
   reach each stand-in from this machine through the API server. Works on a
   kind-aws cluster's own instance too (-namespace kind-aws).
 

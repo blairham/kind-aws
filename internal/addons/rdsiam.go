@@ -31,7 +31,8 @@ const LocalIAMImage = "ghcr.io/blairham/localiam:0.1.0"
 
 // IAMKeysSecret holds a services instance's static IAM keys, one pair per
 // podIdentity association: on a cluster without Pod Identity they are what a
-// client signs RDS auth tokens with, as an IAM user's keys would be on AWS.
+// client signs RDS auth tokens and S3 requests with, as an IAM user's keys
+// would be on AWS.
 const IAMKeysSecret = "kind-aws-iam"
 
 const (
@@ -75,7 +76,7 @@ type iamKeys map[string]podidentity.Keys
 // instanceIAMKeys are a services instance's static keys, generated once and
 // kept in IAMKeysSecret: there is no agent to issue any.
 func instanceIAMKeys(ctx context.Context, w io.Writer, c *kube.Client, in Instance, f *config.File) (iamKeys, error) {
-	if len(f.IAMInstances()) == 0 || len(f.PodIdentity) == 0 {
+	if !f.NeedsIAMKeys() {
 		return iamKeys{}, nil
 	}
 	prev := map[string][]byte{}
@@ -100,7 +101,7 @@ func instanceIAMKeys(ctx context.Context, w io.Writer, c *kube.Client, in Instan
 		data[id], data[secret] = []byte(k.AccessKeyID), []byte(k.SecretAccessKey)
 	}
 	err = c.Apply(ctx, w, &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: IAMKeysSecret, Namespace: in.Namespace, Labels: labels(componentRDS)},
+		ObjectMeta: metav1.ObjectMeta{Name: IAMKeysSecret, Namespace: in.Namespace, Labels: labels(componentIAM)},
 		Data:       data,
 	})
 	return keys, err

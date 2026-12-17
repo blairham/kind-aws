@@ -70,3 +70,24 @@ func TestServicesInstallOptions(t *testing.T) {
 		t.Errorf("instance %+v", in)
 	}
 }
+
+// s3 sync and s3 env reach a services instance only when it is named in
+// full, and never with a kind-aws.yml as well.
+func TestS3InstanceOptions(t *testing.T) {
+	t.Setenv("KUBECONFIG", filepath.Join(t.TempDir(), "none"))
+	for _, c := range []struct {
+		want string
+		args []string
+	}{
+		{"-context is required", []string{"s3", "env", "-namespace", "team-a"}},
+		{"-namespace is required", []string{"s3", "env", "-context", "x"}},
+		{"not both", []string{"s3", "env", "-c", "kind-aws.yml", "-context", "x", "-n", "team-a"}},
+		{"-context is required", []string{"s3", "sync", "-n", "team-a", ".", "s3://b/p"}},
+		{"-local-port is for a services instance", []string{"s3", "env", "-local-port", "9000"}},
+	} {
+		var errOut bytes.Buffer
+		if code := RunCustom(c.args, nil, &bytes.Buffer{}, &errOut); code != 1 || !strings.Contains(errOut.String(), c.want) {
+			t.Errorf("%v: code %d, %s", c.args, code, errOut.String())
+		}
+	}
+}

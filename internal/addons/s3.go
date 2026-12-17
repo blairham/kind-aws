@@ -34,11 +34,17 @@ const (
 	PodIdentitySecret = "pod-identity"
 	s3ConfigSecret    = "s3-config"
 	s3InternalPort    = 8333
+	s3IdentitiesFile  = "s3.json"
+	s3IAMFile         = "iam.json"
 )
 
 // S3Endpoint is the S3 stand-in's in-cluster URL.
-func S3Endpoint(f *config.File) string {
-	return fmt.Sprintf("http://%s.%s.svc.cluster.local:%d", s3Name, Namespace, f.S3.Port)
+func S3Endpoint(f *config.File) string { return s3Endpoint(DefaultInstance(), f.S3.Port) }
+
+// s3Endpoint is an instance's S3 stand-in's in-cluster URL: what
+// AWS_ENDPOINT_URL_S3 is set to.
+func s3Endpoint(in Instance, port int32) string {
+	return fmt.Sprintf("http://%s:%d", in.host(s3Name), port)
 }
 
 // HostS3Endpoint is the S3 stand-in's URL on this machine, through the load
@@ -71,7 +77,7 @@ func sharedConfig(
 		cfg.Buckets = f.S3.Buckets
 		cfg.Admin = prev.Admin
 		if cfg.Admin == nil {
-			cfg.Admin = &podidentity.Keys{AccessKeyID: "KINDAWSADMIN" + randomHex(4), SecretAccessKey: randomHex(20)}
+			cfg.Admin = newS3Admin()
 		}
 	}
 	isRuntime := map[string]bool{}
@@ -94,6 +100,11 @@ func sharedConfig(
 		cfg.Associations = append(cfg.Associations, as)
 	}
 	return cfg, nil
+}
+
+// newS3Admin is a fresh key pair for the S3 stand-in's admin.
+func newS3Admin() *podidentity.Keys {
+	return &podidentity.Keys{AccessKeyID: "KINDAWSADMIN" + randomHex(4), SecretAccessKey: randomHex(20)}
 }
 
 // previousConfig is the pod identity config the cluster has now, empty
@@ -126,12 +137,28 @@ type seaweedIdentity struct {
 // here, and creating or deleting one leaves this config, and SeaweedFS,
 // untouched (kind-aws#61).
 func s3Identities(cfg *podidentity.Config) ([]byte, error) {
-	ids := []seaweedIdentity{{
-		Name:        "kind-aws-admin",
-		Credentials: []map[string]string{{"accessKey": cfg.Admin.AccessKeyID, "secretKey": cfg.Admin.SecretAccessKey}},
-		Actions:     []string{"Admin", "Read", "Write", "List", "Tagging"},
-	}}
-	return json.MarshalIndent(map[string]any{"identities": ids}, "", "  ")
+	return json.MarshalIndent(seaweedIdentities{[]seaweedIdentity{adminIdentity(*cfg.Admin)}}, "", "  ")
+}
+
+// seaweedIdentities is SeaweedFS's S3 identity config (-s3.config).
+type seaweedIdentities struct {
+	Identities []seaweedIdentity `json:"identities"`
+}
+
+// s3AdminName is the admin's identity, whose keys create the buckets and
+// serve s3 sync and s3 env.
+const s3AdminName = "kind-aws-admin"
+
+func adminIdentity(k podidentity.Keys) seaweedIdentity {
+	return newIdentity(s3AdminName, k, []string{"Admin", "Read", "Write", "List", "Tagging"})
+}
+
+func newIdentity(name string, k podidentity.Keys, actions []string) seaweedIdentity {
+	return seaweedIdentity{
+		Name:        name,
+		Credentials: []map[string]string{{"accessKey": k.AccessKeyID, "secretKey": k.SecretAccessKey}},
+		Actions:     actions,
+	}
 }
 
 // seaweedStatement is one statement of an IAM policy document.
@@ -184,7 +211,7 @@ func s3(ctx context.Context, w io.Writer, c *kube.Client, f *config.File, cfg *p
 	return c.Apply(ctx, w, objs...)
 }
 
-// s3Objects are SeaweedFS's objects.
+// s3Objects are a kind-aws cluster's SeaweedFS objects.
 func s3Objects(f *config.File, cfg *podidentity.Config) ([]runtimeObject, error) {
 	ids, err := s3Identities(cfg)
 	if err != nil {
@@ -194,50 +221,66 @@ func s3Objects(f *config.File, cfg *podidentity.Config) ([]runtimeObject, error)
 	if err != nil {
 		return nil, err
 	}
+	return seaweedObjects(DefaultInstance(), f.S3, ids, iam), nil
+}
+
+// seaweedObjects are SeaweedFS's objects in an instance, with its identity
+// config and, when it verifies sessions, its IAM config. A kind-aws cluster's
+// is published on this machine; a services instance has no load balancer
+// controller, and is reached in the cluster or through a port forward.
+func seaweedObjects(in Instance, s *config.S3, ids, iam []byte) []runtimeObject {
 	sum := sha256.Sum256(slices.Concat(ids, iam))
-	lbl := labels(s3Name)
+	lbl := labels(componentS3)
 	sel := map[string]string{appLabel: s3Name}
 	for k, v := range sel {
 		lbl[k] = v
 	}
-	class := config.OwnClass
-	objs := []runtimeObject{
+	data := map[string][]byte{s3IdentitiesFile: ids}
+	if iam != nil {
+		data[s3IAMFile] = iam
+	}
+	svc := corev1.ServiceSpec{
+		Selector: sel,
+		Ports:    []corev1.ServicePort{{Name: "s3", Port: s.Port, TargetPort: intstr.FromInt32(s3InternalPort)}},
+	}
+	if in.Namespace == Namespace {
+		class := config.OwnClass
+		svc.Type, svc.LoadBalancerClass = corev1.ServiceTypeLoadBalancer, &class
+	}
+	return []runtimeObject{
 		&corev1.Secret{
-			ObjectMeta: metav1.ObjectMeta{Name: s3ConfigSecret, Namespace: Namespace, Labels: lbl},
-			Data:       map[string][]byte{"s3.json": ids, "iam.json": iam},
+			ObjectMeta: metav1.ObjectMeta{Name: s3ConfigSecret, Namespace: in.Namespace, Labels: lbl},
+			Data:       data,
 		},
 		&corev1.PersistentVolumeClaim{
-			ObjectMeta: metav1.ObjectMeta{Name: s3Name + "-data", Namespace: Namespace, Labels: lbl},
+			ObjectMeta: metav1.ObjectMeta{Name: s3Name + "-data", Namespace: in.Namespace, Labels: lbl},
 			Spec: corev1.PersistentVolumeClaimSpec{
-				AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce},
+				AccessModes:      []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce},
+				StorageClassName: in.storageClass(),
 				Resources: corev1.VolumeResourceRequirements{Requests: corev1.ResourceList{
-					corev1.ResourceStorage: resource.MustParse(f.S3.Storage),
+					corev1.ResourceStorage: resource.MustParse(s.Storage),
 				}},
 			},
 		},
 		&corev1.Service{
-			ObjectMeta: metav1.ObjectMeta{Name: s3Name, Namespace: Namespace, Labels: lbl},
-			Spec: corev1.ServiceSpec{
-				Type:              corev1.ServiceTypeLoadBalancer,
-				LoadBalancerClass: &class,
-				Selector:          sel,
-				Ports: []corev1.ServicePort{{
-					Name: "s3", Port: f.S3.Port, TargetPort: intstr.FromInt32(s3InternalPort),
-				}},
-			},
+			ObjectMeta: metav1.ObjectMeta{Name: s3Name, Namespace: in.Namespace, Labels: lbl}, Spec: svc,
 		},
-		s3Deployment(lbl, sel, hex.EncodeToString(sum[:8])),
+		s3Deployment(in, lbl, sel, hex.EncodeToString(sum[:8]), iam != nil),
 	}
-	return objs, nil
 }
 
 // s3Deployment runs SeaweedFS; identities (a hash of its identity config)
-// rolls it when that changes, which an association change never does: only
-// a new admin key or session key.
-func s3Deployment(lbl, sel map[string]string, identities string) *appsv1.Deployment {
+// rolls it when that changes. On a kind-aws cluster an association change
+// never does, only a new admin key or session key; in a services instance a
+// changed grant is a changed identity. sessions adds the IAM config.
+func s3Deployment(in Instance, lbl, sel map[string]string, identities string, sessions bool) *appsv1.Deployment {
 	one := int32(1)
-	return &appsv1.Deployment{
-		ObjectMeta: metav1.ObjectMeta{Name: s3Name, Namespace: Namespace, Labels: lbl},
+	args := []string{"server", "-dir=/data", "-s3", "-s3.config=/etc/seaweedfs/" + s3IdentitiesFile}
+	if sessions {
+		args = append(args, "-s3.iam.config=/etc/seaweedfs/"+s3IAMFile)
+	}
+	d := &appsv1.Deployment{
+		ObjectMeta: metav1.ObjectMeta{Name: s3Name, Namespace: in.Namespace, Labels: lbl},
 		Spec: appsv1.DeploymentSpec{
 			Replicas: &one,
 			Strategy: appsv1.DeploymentStrategy{Type: appsv1.RecreateDeploymentStrategyType},
@@ -250,12 +293,8 @@ func s3Deployment(lbl, sel map[string]string, identities string) *appsv1.Deploym
 				Spec: corev1.PodSpec{
 					Containers: []corev1.Container{{
 						Name:  "seaweedfs",
-						Image: SeaweedFSImage,
-						Args: []string{
-							"server", "-dir=/data", "-s3", "-s3.config=/etc/seaweedfs/s3.json",
-							"-s3.iam.config=/etc/seaweedfs/iam.json",
-							fmt.Sprintf("-s3.port=%d", s3InternalPort), "-volume.max=0",
-						},
+						Image: in.image(SeaweedFSImage),
+						Args:  append(args, fmt.Sprintf("-s3.port=%d", s3InternalPort), "-volume.max=0"),
 						Ports: []corev1.ContainerPort{{Name: "s3", ContainerPort: s3InternalPort}},
 						ReadinessProbe: &corev1.Probe{
 							ProbeHandler: corev1.ProbeHandler{TCPSocket: &corev1.TCPSocketAction{
@@ -280,4 +319,6 @@ func s3Deployment(lbl, sel map[string]string, identities string) *appsv1.Deploym
 			},
 		},
 	}
+	in.pods(&d.Spec.Template.Spec)
+	return d
 }
