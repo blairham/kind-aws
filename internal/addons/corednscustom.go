@@ -89,14 +89,14 @@ func customImportDir(corefile string, d *appsv1.Deployment) string {
 	return ""
 }
 
-// rootBlockImports reports whether the Corefile's .:53 server block imports
+// rootBlockImports reports whether the Corefile's root server block imports
 // glob.
 func rootBlockImports(corefile, glob string) bool {
 	depth, root := 0, false
 	for l := range strings.SplitSeq(corefile, "\n") {
 		t := strings.TrimSpace(l)
 		if depth == 0 {
-			root = strings.HasPrefix(t, ".:53")
+			root = rootServerBlock(t)
 		}
 		if root && depth == 1 && t == "import "+glob {
 			return true

@@ -180,13 +180,20 @@ func SetCorefileSection(corefile, namespace string, lines []string) (string, err
 	}
 	block = append(block, corefileEnd)
 	for i, l := range rest {
-		if strings.HasPrefix(strings.TrimSpace(l), ".:53") {
+		if rootServerBlock(l) {
 			res := append(append(append([]string{}, rest[:i+1]...), block...), rest[i+1:]...)
 			return strings.Join(res, "\n"), nil
 		}
 	}
-	return "", errors.New("the Corefile has no .:53 server block")
+	return "", errors.New("the Corefile has no root server block (.:53 or another port)")
 }
+
+// rootBlock is a Corefile's root zone server block opening, on any port:
+// kind's and EKS's .:53, vcluster's unprivileged .:1053, or a bare ".".
+var rootBlock = regexp.MustCompile(`^\.(:\d+)?\s*\{`)
+
+// rootServerBlock reports whether line opens the root server block.
+func rootServerBlock(line string) bool { return rootBlock.MatchString(strings.TrimSpace(line)) }
 
 // refuseShared is an error when lines rewrite a name another namespace's
 // section already does.

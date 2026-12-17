@@ -78,6 +78,9 @@ kind-aws services uninstall -context kind-dev -namespace team-a
   block (k3s's supported extension point), each instance's section is instead a key of its own there,
   `kind-aws-<namespace>.override`, and uninstall removes only that key. A section a k3s Corefile still has from an
   earlier install moves there on the instance's next install.
+- **A vcluster** runs its CoreDNS unprivileged, with the root server block on `.:1053`: the section goes in whichever
+  port the root block (`.`) is served on, so an instance installed through a vcluster's context lands in the
+  vcluster's own CoreDNS, never the host's.
 - **EKS's managed CoreDNS add-on** can overwrite the Corefile on an add-on update. Install and status detect it (the
   add-on applies as field manager `eks`) and say how to keep the sections: update the add-on with
   `--resolve-conflicts PRESERVE`, and run `services install` again after an update that rewrote it (`services status`
