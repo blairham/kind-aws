@@ -255,6 +255,6 @@ func cacheCertificate(in Instance, e config.ElastiCache) *unstructured.Unstructu
 		e.ServiceName(),
 		cacheTLSSecret(e),
 		names,
-		map[string]any{"commonName": e.PrimaryEndpoint},
+		map[string]any{specCommonName: e.PrimaryEndpoint},
 	)
 }

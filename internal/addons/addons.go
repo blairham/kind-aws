@@ -77,6 +77,11 @@ func installServices(ctx context.Context, w io.Writer, c *kube.Client, f *config
 	if err := f.Validate(); err != nil {
 		return err
 	}
+	// Before the associations, which apply RDS: an instance with IAM
+	// database authentication serves a certificate from its CA.
+	if err := certManager(ctx, w, c, f); err != nil {
+		return err
+	}
 	if _, err := applyAssociations(ctx, w, c, f, runtime, o); err != nil {
 		return err
 	}
@@ -86,9 +91,6 @@ func installServices(ctx context.Context, w io.Writer, c *kube.Client, f *config
 		return err
 	}
 	if err := ecr(ctx, w, c, f); err != nil {
-		return err
-	}
-	if err := certManager(ctx, w, c, f); err != nil {
 		return err
 	}
 	// After cert-manager: transit encryption's certificates come from its CA.

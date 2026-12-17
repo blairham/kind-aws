@@ -43,6 +43,7 @@ const (
 
 	selfSignedIssuer = "kind-aws-selfsigned"
 	specSecretName   = "secretName"
+	specCommonName   = "commonName"
 	certManagerAPI   = "cert-manager.io/v1"
 
 	kindIssuer        = "Issuer"
@@ -187,7 +188,7 @@ func caObjects(f *config.File) []runtime.Object {
 func caSpec(commonName string, ref map[string]any) map[string]any {
 	return map[string]any{
 		"isCA":         true,
-		"commonName":   commonName,
+		specCommonName: commonName,
 		specSecretName: CASecret,
 		"duration":     "87600h", // ten years: trusted once, for as long as the cluster lives
 		"privateKey":   map[string]any{"algorithm": "ECDSA", "size": int64(256)},

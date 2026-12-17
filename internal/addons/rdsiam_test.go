@@ -5,12 +5,14 @@ package addons
 
 import (
 	"encoding/json"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"github.com/blairham/kind-aws/internal/config"
 )
@@ -84,10 +86,14 @@ func TestIAMInstanceIsFrontedByLocalIAM(t *testing.T) {
 	for _, want := range []string{
 		"-mysql-host=" + r.Endpoint, "-mysql-port=3306", "-mysql-backend=127.0.0.1:3307",
 		"-mysql-backend-user=admin", "-mysql-backend-user-password-login",
+		"-mysql-tls-cert=/etc/localiam-tls/tls.crt", "-mysql-tls-key=/etc/localiam-tls/tls.key",
 	} {
 		if !slices.Contains(proxy.Args, want) {
 			t.Errorf("proxy args %v lack %s", proxy.Args, want)
 		}
+	}
+	if len(proxy.VolumeMounts) != 1 || proxy.VolumeMounts[0].MountPath != rdsTLSDir {
+		t.Errorf("proxy mounts %v, want the certificate at %s", proxy.VolumeMounts, rdsTLSDir)
 	}
 	if proxy.Image != LocalIAMImage || cs["localiam-server"].Image != LocalIAMImage {
 		t.Errorf("images %s %s", proxy.Image, cs["localiam-server"].Image)
@@ -135,5 +141,48 @@ func TestAKindAWSInstanceHoldsServicesNotKeys(t *testing.T) {
 	}
 	if len(specs) != 2 || string(data[sessionKeyFile]) != testSessionKey {
 		t.Errorf("specs %v, session key %q", specs, data[sessionKeyFile])
+	}
+}
+
+// TestIAMInstanceServesACertificateForItsEndpoint: the proxy's certificate is
+// issued by the instance's CA for the endpoint name, so a client that
+// verifies it (ssl-mode=VERIFY_IDENTITY) changes only its CA bundle.
+func TestIAMInstanceServesACertificateForItsEndpoint(t *testing.T) {
+	f, r := iamTestFile()
+	for _, in := range []Instance{DefaultInstance(), {Namespace: "team-a"}} {
+		objs, err := withLocalIAM(in, f, r, iamTestKeys(), "", rdsObjects(in, r))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var cert map[string]any
+		var sts *appsv1.StatefulSet
+		for _, o := range objs {
+			switch v := o.(type) {
+			case *unstructured.Unstructured:
+				if v.GetKind() == kindCertificate {
+					cert, _ = v.Object["spec"].(map[string]any)
+				}
+			case *appsv1.StatefulSet:
+				sts = v
+			}
+		}
+		if cert == nil || sts == nil {
+			t.Fatalf("%s: no Certificate or StatefulSet in %d objects", in.Namespace, len(objs))
+		}
+		names, _ := cert["dnsNames"].([]any)
+		if cert["commonName"] != r.Endpoint || !slices.Contains(names, any(r.Endpoint)) ||
+			cert[specSecretName] != r.ServiceName()+"-tls" {
+			t.Errorf("%s: certificate %v", in.Namespace, cert)
+		}
+		if !reflect.DeepEqual(cert["issuerRef"], in.issuerRef()) {
+			t.Errorf("%s: issuer %v, want %v", in.Namespace, cert["issuerRef"], in.issuerRef())
+		}
+		mounted := false
+		for _, v := range sts.Spec.Template.Spec.Volumes {
+			mounted = mounted || v.Secret != nil && v.Secret.SecretName == cert[specSecretName]
+		}
+		if !mounted {
+			t.Errorf("%s: the pod does not mount %v", in.Namespace, cert[specSecretName])
+		}
 	}
 }
