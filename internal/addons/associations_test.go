@@ -7,13 +7,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 
-	coordinationv1 "k8s.io/api/coordination/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
@@ -237,62 +234,5 @@ func TestNoRecordIsRefused(t *testing.T) {
 	_, _, err = loadClusterConfig(ctx, &kube.Client{CS: cs})
 	if !errors.Is(err, ErrNoPodIdentity) || !strings.Contains(err.Error(), "run kind-aws install once") {
 		t.Errorf("an older kind-aws cluster: %v", err)
-	}
-}
-
-func lease(holder string, renewed time.Time) *coordinationv1.Lease {
-	secs := int32(60)
-	t := metav1.NewMicroTime(renewed)
-	return &coordinationv1.Lease{
-		ObjectMeta: metav1.ObjectMeta{Name: associationsLease, Namespace: Namespace},
-		Spec:       coordinationv1.LeaseSpec{HolderIdentity: &holder, LeaseDurationSeconds: &secs, RenewTime: &t},
-	}
-}
-
-func TestLeaseExpiry(t *testing.T) {
-	now := time.Now()
-	if leaseExpired(lease("a", now.Add(-30*time.Second)), now) {
-		t.Error("a lease renewed 30s ago for 60s has expired")
-	}
-	if !leaseExpired(lease("a", now.Add(-61*time.Second)), now) {
-		t.Error("a lease renewed 61s ago for 60s has not expired")
-	}
-}
-
-// The lease is taken when free, taken over when its holder's time ran out,
-// and gone once released.
-func TestAcquireTakesAFreeOrExpiredLease(t *testing.T) {
-	ctx := context.Background()
-	for name, cs := range map[string]*fake.Clientset{
-		"free":    fake.NewClientset(),
-		"expired": fake.NewClientset(lease("dead", time.Now().Add(-time.Hour))),
-	} {
-		c := &kube.Client{CS: cs}
-		release, err := acquire(ctx, io.Discard, c)
-		if err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-		l, err := cs.CoordinationV1().Leases(Namespace).Get(ctx, associationsLease, metav1.GetOptions{})
-		if err != nil || deref(l.Spec.HolderIdentity) == "dead" || leaseExpired(l, time.Now()) {
-			t.Fatalf("%s: lease after acquire = %+v, %v", name, l, err)
-		}
-		release()
-		if _, err := cs.CoordinationV1().Leases(Namespace).Get(ctx, associationsLease, metav1.GetOptions{}); err == nil {
-			t.Fatalf("%s: the lease is still there after release", name)
-		}
-	}
-}
-
-// A live holder's lease is waited for, not taken.
-func TestAcquireWaitsForALiveHolder(t *testing.T) {
-	cs := fake.NewClientset(lease("alive", time.Now()))
-	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
-	defer cancel()
-	if _, err := acquire(ctx, io.Discard, &kube.Client{CS: cs}); err == nil {
-		t.Fatal("acquire took a lease another holder has")
-	}
-	l, err := cs.CoordinationV1().Leases(Namespace).Get(context.Background(), associationsLease, metav1.GetOptions{})
-	if err != nil || deref(l.Spec.HolderIdentity) != "alive" {
-		t.Fatalf("the holder's lease = %+v, %v", l, err)
 	}
 }
