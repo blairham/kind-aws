@@ -51,6 +51,10 @@ const (
 	mskToolHeap = "-Xmx128m"
 	mskReady    = "/tmp/kind-aws-ready"
 	mskVolUsers = "users"
+	// mskGroup is the apache/kafka image's group (it runs as 1000:1000, not
+	// root). A volume from a real provisioner (EBS) is root's and 0755, and
+	// only fsGroup makes it writable; local-path's are 0777 either way.
+	mskGroup = int64(1000)
 	// keystoreCreate asks cert-manager for a keystore in the Secret.
 	keystoreCreate = "create"
 )
@@ -289,6 +293,7 @@ func mskStatefulSet(in Instance, m config.MSK, lbl map[string]string, usersVersi
 	// start, so a change rolls the pods only through these annotations.
 	sum := sha256.Sum256([]byte(mskProperties(in, m, true) + mskProperties(in, m, false) + mskStart))
 	mode := int32(0o555)
+	group, onMismatch := mskGroup, corev1.FSGroupChangeOnRootMismatch
 	c := corev1.Container{
 		Name:    "kafka",
 		Image:   in.image(m.Image()),
@@ -353,7 +358,11 @@ func mskStatefulSet(in Instance, m config.MSK, lbl map[string]string, usersVersi
 						"kind-aws/users-version": usersVersion,
 					},
 				},
-				Spec: corev1.PodSpec{Containers: []corev1.Container{c}, Volumes: vols},
+				Spec: corev1.PodSpec{
+					Containers:      []corev1.Container{c},
+					Volumes:         vols,
+					SecurityContext: &corev1.PodSecurityContext{FSGroup: &group, FSGroupChangePolicy: &onMismatch},
+				},
 			},
 			VolumeClaimTemplates: []corev1.PersistentVolumeClaim{in.dataClaim("1Gi", lbl)},
 		},

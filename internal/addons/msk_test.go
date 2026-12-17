@@ -141,6 +141,9 @@ func TestMSKObjects(t *testing.T) {
 		if sts.Spec.PodManagementPolicy != appsv1.ParallelPodManagement {
 			t.Error("the brokers must start together to elect a controller")
 		}
+		if sc := sts.Spec.Template.Spec.SecurityContext; sc == nil || sc.FSGroup == nil || *sc.FSGroup != 1000 {
+			t.Errorf("the brokers (uid 1000) cannot write a root-owned volume (EBS) without its group: %+v", sc)
+		}
 	}
 }
 
