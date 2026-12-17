@@ -165,6 +165,9 @@ Usage: kind-aws services install -context <ctx> -namespace <ns> [options]
   a stand-in through the API server: services status prints the
   port-forwards.
 
+  On k3s, which applies its CoreDNS manifest again whenever the server
+  starts, the section is instead a key of its own in the coredns-custom
+  ConfigMap (kind-aws-<namespace>.override), which k3s imports and keeps.
   When CoreDNS is EKS's managed add-on, install warns: an add-on update can
   overwrite the Corefile.
 

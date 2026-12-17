@@ -75,11 +75,7 @@ func InstallServices(ctx context.Context, w io.Writer, c *kube.Client, f *config
 	output.Progress(w, "installing services into namespace %s", in.Namespace)
 	eps := dataEndpoints(f)
 	// Refuse a name another instance owns before anything is applied.
-	cm, err := c.CS.CoreV1().ConfigMaps(kubeSystem).Get(ctx, coreDNS, metav1.GetOptions{})
-	if err != nil {
-		return fmt.Errorf("reading the coredns ConfigMap: %w", err)
-	}
-	if _, err = SetCorefileSection(cm.Data["Corefile"], in.Namespace, rewriteBlock(in, eps)); err != nil {
+	if err := checkSection(ctx, c, in.Namespace, rewriteBlock(in, eps)); err != nil {
 		return err
 	}
 	if msg := EKSCoreDNSWarning(ctx, c); msg != "" {
@@ -306,11 +302,11 @@ type Status struct {
 // ServicesStatus reads the instance in ns.
 func ServicesStatus(ctx context.Context, c *kube.Client, ns string) (*Status, error) {
 	s := &Status{EKSWarning: EKSCoreDNSWarning(ctx, c)}
-	cm, err := c.CS.CoreV1().ConfigMaps(kubeSystem).Get(ctx, coreDNS, metav1.GetOptions{})
+	cfg, err := readCoreDNS(ctx, c.CS)
 	if err != nil {
-		return nil, fmt.Errorf("reading the coredns ConfigMap: %w", err)
+		return nil, err
 	}
-	s.Section = rewrittenNames(CorefileSection(cm.Data["Corefile"], ns))
+	s.Section = rewrittenNames(cfg.sections()[ns])
 	st, err := c.CS.CoreV1().ConfigMaps(ns).Get(ctx, StateConfigMap, metav1.GetOptions{})
 	if err != nil && !apierrors.IsNotFound(err) {
 		return nil, err
