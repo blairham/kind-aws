@@ -8,6 +8,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Pre-stable releases (`v0.x.y`)
 make no API-stability promise.
 
+## [0.5.0](https://github.com/blairham/kind-aws/compare/v0.4.0...v0.5.0) (2026-12-17)
+
+
+### Added
+
+* per-pod Pod Identity credentials with EKS session names ([#66](https://github.com/blairham/kind-aws/issues/66)) ([6d6fd61](https://github.com/blairham/kind-aws/commit/6d6fd619792959af1017b75287b822342dd9ab09))
+* Pod Identity associations at run time (pod-identity create, delete, list) ([#58](https://github.com/blairham/kind-aws/issues/58)) ([4df50ff](https://github.com/blairham/kind-aws/commit/4df50ff1c299ced2725deb019c79b3e886d5bd82))
+* STS stand-in, so get-caller-identity never reaches AWS with Pod Identity keys ([#62](https://github.com/blairham/kind-aws/issues/62)) ([d089909](https://github.com/blairham/kind-aws/commit/d0899091168101ba127a14364fb65c0a8d8c37b2)), closes [#60](https://github.com/blairham/kind-aws/issues/60)
+
+
+### Fixed
+
+* apply Pod Identity association changes without restarting anything ([#67](https://github.com/blairham/kind-aws/issues/67)) ([91244ae](https://github.com/blairham/kind-aws/commit/91244ae36465d2074d95b4cc150dc576cb261a84))
+
 ## [0.4.0](https://github.com/blairham/kind-aws/compare/v0.3.1...v0.4.0) (2026-12-17)
 
 
