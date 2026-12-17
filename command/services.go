@@ -45,8 +45,6 @@ func (c *ServicesCommand) Run([]string) int { return cli.RunResultHelp }
 
 // ServicesOptions are the options every services command takes.
 type ServicesOptions struct {
-	Config     string `long:"config"     short:"c"`
-	File       string `                  short:"f"`
 	Kubeconfig string `long:"kubeconfig"`
 	Context    string `long:"context"`
 	Namespace  string `long:"namespace"  short:"n"`
@@ -57,7 +55,7 @@ func servicesOptionsUsage(file bool) string {
   -context=<name>
     The kube context of the cluster. Required.
 
-  -namespace=<name>, -n <name>
+  -n, -namespace=<name>
     The instance's namespace. Required. install creates it when missing.
 
   -kubeconfig=<path>
@@ -65,7 +63,7 @@ func servicesOptionsUsage(file bool) string {
     ~/.kube/config, as kubectl reads them. It is only read.`
 	if file {
 		s = `
-  -f <path>, -c, -config=<path>
+  -f, -c, -config=<path>
     The kind-aws.yml whose rds, elasticache and msk sections to install.
     Defaults to ./kind-aws.yml. Its other sections must parse but are
     ignored.
@@ -89,7 +87,7 @@ func (o *ServicesOptions) client() (*kube.Client, error) {
 	return kube.New(cfg)
 }
 
-func (o *ServicesOptions) path() string {
+func (o *ServicesInstallOptions) path() string {
 	if o.File != "" {
 		return o.File
 	}
@@ -98,6 +96,8 @@ func (o *ServicesOptions) path() string {
 
 // ServicesInstallOptions are services install's options.
 type ServicesInstallOptions struct {
+	Config string `long:"config"         short:"c"`
+	File   string `                      short:"f"`
 	ServicesOptions
 	ImageRegistry string   `long:"image-registry"`
 	StorageClass  string   `long:"storage-class"`

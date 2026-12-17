@@ -415,7 +415,7 @@ Usage: kind-aws services install -context <ctx> -namespace <ns> [options]
 
 Options:
 
-  -f <path>, -c, -config=<path>
+  -f, -c, -config=<path>
     The kind-aws.yml whose rds, elasticache and msk sections to install.
     Defaults to ./kind-aws.yml. Its other sections must parse but are
     ignored.
@@ -423,7 +423,7 @@ Options:
   -context=<name>
     The kube context of the cluster. Required.
 
-  -namespace=<name>, -n <name>
+  -n, -namespace=<name>
     The instance's namespace. Required. install creates it when missing.
 
   -kubeconfig=<path>
@@ -468,7 +468,7 @@ Options:
   -context=<name>
     The kube context of the cluster. Required.
 
-  -namespace=<name>, -n <name>
+  -n, -namespace=<name>
     The instance's namespace. Required. install creates it when missing.
 
   -kubeconfig=<path>
@@ -494,7 +494,7 @@ Options:
   -context=<name>
     The kube context of the cluster. Required.
 
-  -namespace=<name>, -n <name>
+  -n, -namespace=<name>
     The instance's namespace. Required. install creates it when missing.
 
   -kubeconfig=<path>
