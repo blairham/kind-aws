@@ -222,14 +222,20 @@ func (f *File) validateElastiCacheSecrets() error {
 }
 
 // NeedsCA reports whether anything in f serves the kind-aws CA's
-// certificates: the ALB stand-in's HTTPS listeners, or an ElastiCache
-// replication group with transit encryption.
+// certificates: the ALB stand-in's HTTPS listeners, an ElastiCache
+// replication group with transit encryption, or an MSK cluster with a TLS
+// listener.
 func (f *File) NeedsCA() bool {
 	if f.LoadBalancer.ALB != nil {
 		return true
 	}
 	for _, e := range f.ElastiCache {
 		if e.TransitEncryptionEnabled {
+			return true
+		}
+	}
+	for _, m := range f.MSK {
+		if m.UsesTLS() {
 			return true
 		}
 	}

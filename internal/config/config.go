@@ -49,6 +49,7 @@ type File struct {
 	StorageClass []string      `json:"storageClasses,omitempty"`
 	RDS          []RDS         `json:"rds,omitempty"`
 	ElastiCache  []ElastiCache `json:"elasticache,omitempty"`
+	MSK          []MSK         `json:"msk,omitempty"`
 	PodIdentity  []Association `json:"podIdentity,omitempty"`
 	LoadBalancer LoadBalancer  `json:"loadBalancer"`
 }
@@ -269,6 +270,9 @@ func (f *File) defaults() {
 	for i := range f.ElastiCache {
 		f.ElastiCache[i].defaults()
 	}
+	for i := range f.MSK {
+		f.MSK[i].defaults()
+	}
 	if f.S3 != nil {
 		if f.S3.Port == 0 {
 			f.S3.Port = DefaultS3Port
@@ -305,6 +309,7 @@ func (f *File) Validate() error {
 		}
 	}
 	errs = append(errs, f.validateElastiCache()...)
+	errs = append(errs, f.validateMSK()...)
 	errs = append(errs, f.validateECR()...)
 	if alb := f.LoadBalancer.ALB; alb != nil {
 		for k, v := range alb.Ports {
@@ -380,7 +385,7 @@ func (f *File) ValidateSecrets() error {
 			errs = append(errs, fmt.Errorf("rds %s: masterPassword is empty (is its environment variable set?)", r.Endpoint))
 		}
 	}
-	errs = append(errs, f.validateElastiCacheSecrets())
+	errs = append(errs, f.validateElastiCacheSecrets(), f.validateMSKSecrets())
 	return errors.Join(errs...)
 }
 

@@ -23,6 +23,7 @@ hostname, bucket name and Pod Identity association.
 | ACM (certificates on an ALB's HTTPS listeners) | With `loadBalancer.alb`, cert-manager and a CA of the cluster's own: an Ingress's `certificate-arn` (or its hosts, as ACM's discovery) gets a certificate for its hosts, served on its HTTPS listeners. `kind-aws trust` makes this machine trust the CA |
 | RDS (MySQL) | A MySQL per instance with RDS's master user; CoreDNS answers the **real endpoint name** with it, so `DB_HOST` is unchanged |
 | ElastiCache (Valkey, Redis OSS; cluster mode disabled) | A primary and `numCacheClusters - 1` read replicas per replication group; CoreDNS answers the **real primary and reader endpoint names**, transit encryption serves TLS on the same port from the cluster's CA, and the AUTH token is required as AWS requires it |
+| MSK (provisioned) | A Kafka broker pod per broker (KRaft, the official `apache/kafka` image), each advertising its **real broker name**, which CoreDNS answers, on the ports MSK opens: 9092 plaintext, 9094 TLS, 9096 SASL/SCRAM, as `clientBroker` and `clientAuthentication` decide. TLS from the cluster's CA |
 | S3 | An S3 API (SeaweedFS) with the same bucket names, published on this machine |
 | ECR | A registry every node pulls the ECR registries' images from, by their ECR names, and nothing else: an image never pushed fails to pull, as one missing from ECR does. `kind-aws push` fills it from docker |
 | EKS Pod Identity | A webhook that gives pods running as an associated service account EKS's environment and token, and an agent at `169.254.170.23` that exchanges the token for the role's credentials, allowed exactly the buckets the association names |
@@ -116,6 +117,28 @@ elasticache:                            # aws_elasticache_replication_group's na
     authToken: ${REDIS_AUTH_TOKEN}      # AWS allows it only with transit encryption; so does kind-aws
     parameters:                         # the cache parameter group
       maxmemory-policy: allkeys-lru
+msk:                                    # aws_msk_cluster's names and MSK's rules
+  - clusterName: orders
+    kafkaVersion: "3.9.x.kraft"         # one MSK offers
+    brokers:                            # the names AWS gave the brokers, b-1 first
+      - b-1.orders.abc123.c2.kafka.us-east-1.amazonaws.com
+      - b-2.orders.abc123.c2.kafka.us-east-1.amazonaws.com
+    numberOfBrokerNodes: 2              # optional; must match brokers
+    brokerNodeGroupInfo:
+      clientSubnets: [subnet-a, subnet-b]   # optional; only the count (the AZs) matters
+    encryptionInfo:
+      encryptionInTransit:
+        clientBroker: TLS               # TLS (default) | TLS_PLAINTEXT | PLAINTEXT
+    clientAuthentication:               # omitted: unauthenticated, as in AWS
+      unauthenticated: true             # 9094 (and 9092 when clientBroker allows plaintext)
+      sasl:
+        scram: true                     # 9096; needs TLS, as in AWS
+    scramSecrets:                       # the SCRAM users (SCRAM-SHA-512)
+      - username: app
+        password: ${MSK_APP_PASSWORD}   # expanded from the environment at install
+    configurationInfo:
+      serverProperties: |               # the MSK configuration
+        auto.create.topics.enable=true
 s3:
   buckets: [my-bucket]
 ecr:
@@ -132,7 +155,8 @@ podIdentity:
 
 One binary and one image (`ghcr.io/blairham/kind-aws`, distroless). In the cluster's `kind-aws` namespace: the webhook
 Deployment, the agent DaemonSet (host network, on every node), SeaweedFS, the registry, one MySQL StatefulSet per RDS
-instance, and a primary and a replica Deployment per ElastiCache replication group. Each node's containerd reads
+instance, a primary and a replica Deployment per ElastiCache replication group, and a StatefulSet (a pod per broker)
+per MSK cluster. Each node's containerd reads
 `/etc/containerd/certs.d`, where every ECR registry's `hosts.toml` names the registry's cluster IP as its server (a
 cluster created by kind-aws before 0.1.0 lacks that, and must be recreated to use `ecr:`).
 With `loadBalancer.alb`, the ALB router (`kind-aws alb`, a Deployment in `kind-aws`) and the `alb` IngressClass.
@@ -217,6 +241,98 @@ this machine trust it. That is the one setting a client changes: AWS's certifica
 Not emulated for ElastiCache: cluster mode enabled (the `clustercfg.` endpoint and shards), IAM authentication and RBAC
 users, `TransitEncryptionMode: preferred`, Multi-AZ failover, backups, and TLS on Redis OSS 4.0.10 and 5.0.6 (their
 images cannot serve it, so kind-aws refuses the pair).
+
+### The MSK stand-in
+
+Each `msk:` entry is an Amazon MSK provisioned cluster, declared with `aws_msk_cluster`'s argument names in camelCase
+(CreateCluster's, nested as Terraform nests them) and checked with MSK's rules:
+
+- `kafkaVersion` is one MSK creates clusters with: `3.8.x`, `3.9.x` (each also `.kraft`), `4.0.x.kraft`,
+  `4.1.x.kraft` or `4.2.x.kraft`. 3.6.0 and 3.7.x are past MSK's end of support and refused with that reason. Every
+  version runs KRaft (the ZooKeeper spellings too) from the official `apache/kafka` image at the newest patch of its
+  line, pinned: 3.8.1, 3.9.2, 4.0.2, 4.1.2 and 4.2.2, as MSK's `.x` versions follow the patches.
+- **The broker count:** MSK spreads brokers evenly over two or three Availability Zones, one at least in each, so the
+  count must be a multiple of the zone count. With `brokerNodeGroupInfo.clientSubnets` (two or three, one per zone)
+  the count must be a multiple of their number; without it, the count must be at least 2 and a multiple of 2 or 3.
+  `numberOfBrokerNodes`, when given, must equal the number of `brokers`.
+- **Encryption and authentication** follow the API's notes: SASL needs `clientBroker` `TLS` or `TLS_PLAINTEXT` and
+  `inCluster` (default true); SASL with `TLS_PLAINTEXT` needs `unauthenticated` too; a `clientAuthentication` block
+  must enable some method; `scramSecrets` need `sasl.scram`. `clientBroker` defaults to `TLS`, and without a
+  `clientAuthentication` block clients are unauthenticated, both as in AWS. `clusterName` is 1 to 64 characters.
+
+**Broker names are given, not derived.** AWS names a broker `b-<n>.<cluster>.<id>.c<cell>.kafka.<region>.amazonaws.com`,
+and the `<id>` and `c<cell>` parts are chosen by AWS when the cluster is created; nothing in the cluster's arguments
+predicts them. So `brokers` lists the names AWS handed out (from the bootstrap broker strings, or
+`aws kafka list-nodes`), `b-1` first, and kind-aws checks that they have that shape and share one domain. A derived
+pattern would produce names no real client was ever configured with. They are matched case-insensitively (AWS's own
+examples are mixed case; DNS is not).
+
+Which client listeners open is MSK's decision, made from `clientBroker` and `clientAuthentication`:
+
+| Port | Listener | Open when |
+| --- | --- | --- |
+| 9092 | plaintext | `clientBroker` is `PLAINTEXT` or `TLS_PLAINTEXT` |
+| 9094 | TLS, no client authentication | `clientBroker` is `TLS` or `TLS_PLAINTEXT`, and clients may be unauthenticated |
+| 9096 | SASL/SCRAM (SCRAM-SHA-512) over TLS | `clientAuthentication.sasl.scram` |
+
+Each broker is its own pod, `msk-<cluster>-<n-1>`, and advertises its AWS name on every listener, so a client that
+bootstraps from the names and follows the metadata reaches each broker by its real name. CoreDNS answers each broker
+name with a Service of its own (`msk-<cluster>-b-<n>`) exposing just the open ports; a port MSK keeps closed is not
+on it, and the broker does not listen on it either. The first three brokers are also the KRaft controllers (MSK runs
+its controllers out of sight); brokers reach each other and the controllers on ports MSK gives clients nothing on
+(19092, 19093), in plaintext. Each broker keeps its data on a 1Gi local-path volume.
+
+The TLS listeners serve a certificate for `*.<the brokers' domain>` (as AWS's does) and each broker name, from the
+cluster's CA, `kind-aws <name> CA`. Clients that verify it need that CA: its `ca.crt` is in the
+`kind-aws/msk-<cluster>-tls` Secret (`ssl.truststore.type=PEM`, `ssl.truststore.location=<that file>`), and
+`kind-aws trust` makes this machine trust it. That is the one setting a client changes: AWS's certificates chain to a
+public CA.
+
+SCRAM users are `scramSecrets`; a password may name environment variables (`${MSK_APP_PASSWORD}`), expanded at install,
+as RDS's `masterPassword` is. Each broker sets every listed user's password once it answers, and removes SCRAM users
+the file no longer lists; a changed user list or password rolls the brokers. Usernames and passwords may not contain
+whitespace, commas, brackets or quotes (they pass through `kafka-configs`).
+
+The brokers start from MSK's default configuration (`auto.create.topics.enable=false`, one partition per topic,
+`default.replication.factor` 3 and `min.insync.replicas` 2 for three zones or 2 and 1 for two, unclean leader election
+on; the internal topics' replication follows the default), then apply `configurationInfo.serverProperties`, whose
+keys win. Keys that make up the listeners and the quorum (`listeners`, `advertised.listeners`, `node.id`,
+`process.roles`, `ssl.*`, `listener.name.*`, ...) are MSK's to set, and refused.
+
+**Footprint:** each broker's JVM heap is `-Xms128m -Xmx256m`, and its pod requests 512Mi of memory and 100m of CPU
+(a broker sits near 390Mi). A two-broker cluster therefore asks for about 1Gi.
+
+The config maps one to one onto Terraform and the MSK API, so a future `kind-aws import` can generate it from
+`terraform show -json`:
+
+| kind-aws.yml | Terraform | MSK API |
+| --- | --- | --- |
+| `clusterName` | `aws_msk_cluster.cluster_name` | `ClusterName` |
+| `kafkaVersion` | `kafka_version` | `KafkaVersion` |
+| `numberOfBrokerNodes` | `number_of_broker_nodes` | `NumberOfBrokerNodes` |
+| `brokers` | the hosts of the `bootstrap_brokers*` attributes, or `aws_msk_broker_nodes`' `node_info_list[].endpoints` | `ListNodes`' `BrokerNodeInfo.Endpoints`, or `GetBootstrapBrokers` |
+| `brokerNodeGroupInfo.clientSubnets` | `broker_node_group_info.client_subnets` | `BrokerNodeGroupInfo.ClientSubnets` |
+| `encryptionInfo.encryptionInTransit.clientBroker` | `encryption_info.encryption_in_transit.client_broker` | `EncryptionInfo.EncryptionInTransit.ClientBroker` |
+| `encryptionInfo.encryptionInTransit.inCluster` | `encryption_info.encryption_in_transit.in_cluster` | `EncryptionInfo.EncryptionInTransit.InCluster` |
+| `clientAuthentication.unauthenticated` | `client_authentication.unauthenticated` | `ClientAuthentication.Unauthenticated.Enabled` |
+| `clientAuthentication.sasl.scram` | `client_authentication.sasl.scram` | `ClientAuthentication.Sasl.Scram.Enabled` |
+| `clientAuthentication.sasl.iam` (reserved) | `client_authentication.sasl.iam` | `ClientAuthentication.Sasl.Iam.Enabled` |
+| `clientAuthentication.tls` (reserved) | `client_authentication.tls.certificate_authority_arns` | `ClientAuthentication.Tls.CertificateAuthorityArnList` |
+| `scramSecrets[].username`, `.password` | the `secret_string` (`{"username", "password"}`) of each secret in `aws_msk_scram_secret_association.secret_arn_list` | `BatchAssociateScramSecret`'s `SecretArnList` |
+| `configurationInfo.serverProperties` | `server_properties` of the `aws_msk_configuration` that `configuration_info.arn` names | `CreateConfiguration`'s `ServerProperties` |
+
+Arguments with nothing to stand in for locally (`instance_type`, storage and throughput, security groups, encryption at
+rest, monitoring and logging, tags) are not part of the config.
+
+**Reserved and refused:** `clientAuthentication.sasl.iam` (SASL `AWS_MSK_IAM` / OAUTHBEARER on 9098) arrives through
+localiam (#15), and only for a cluster that sets it; until then it is a config error that says so.
+`clientAuthentication.tls` (mutual TLS with AWS Private CA) is refused likewise.
+
+Not emulated for MSK: IAM access control, mutual TLS, Kafka ACLs (the brokers run no authorizer), public access ports
+(9194, 9196, 9198) and IPv6 ports, MSK Serverless and Express brokers, ZooKeeper mode, `broker.rack` and
+fetch-from-closest-replica, tiered storage, resizing an installed cluster (install refuses a different broker count:
+delete the StatefulSet, its volumes and Services and install again), and the connection to a closed port: AWS's
+security groups decide that; here the broker name's Service has no such port, so the client gets no answer.
 
 Not emulated: ECR authentication and image digests (`kind-aws push` re-serializes the manifest, so pin tags, not
 digests), IAM policy beyond bucket read/write, security groups, IRSA, and credential expiry

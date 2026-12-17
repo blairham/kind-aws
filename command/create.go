@@ -118,6 +118,9 @@ Usage: kind-aws install [options]
                      per replication group at its real endpoint names, with
                      TLS from the cluster's CA and the AUTH token as AWS
                      serves them
+    msk              a Kafka broker pod per MSK broker (KRaft), each at its
+                     real broker name, on the ports MSK opens: 9092
+                     plaintext, 9094 TLS, 9096 SASL/SCRAM
     s3               an S3 API (SeaweedFS) with the buckets, published on
                      this machine; 'kind-aws s3 env' prints how to reach it
     ecr              a registry every node pulls the ECR registries' images

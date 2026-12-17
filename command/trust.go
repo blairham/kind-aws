@@ -49,8 +49,8 @@ func (c *TrustCommand) Help() string {
 Usage: kind-aws trust [options]
 
   The ACM stand-in issues the certificates of the ALB stand-in's HTTPS
-  listeners, and of ElastiCache's transit encryption, from a CA of the
-  cluster's own. Until this machine trusts that CA, clients reject them:
+  listeners, and of ElastiCache's and MSK's TLS, from a CA of the cluster's
+  own. Until this machine trusts that CA, clients reject them:
   curl -k, or curl --cacert <(kind-aws trust -print).
 
   trust adds the CA to this machine's trust store. On macOS that is the login
@@ -130,7 +130,8 @@ func clusterCA(kc *kube.Client) (caPEM []byte, sum string, err error) {
 	sec, err := kc.CS.CoreV1().Secrets(addons.CertManagerNamespace).Get(ctx(), addons.CASecret, metav1.GetOptions{})
 	if err != nil {
 		return nil, "", fmt.Errorf(
-			"the cluster's CA (%s/%s; is loadBalancer.alb or an elasticache transitEncryptionEnabled set?): %w",
+			"the cluster's CA (%s/%s; is loadBalancer.alb, an elasticache transitEncryptionEnabled "+
+				"or an msk TLS listener set?): %w",
 			addons.CertManagerNamespace,
 			addons.CASecret,
 			err,
