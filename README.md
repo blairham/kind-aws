@@ -45,10 +45,11 @@ kind-aws delete
 
 ## Services in any cluster
 
-The data services (RDS, ElastiCache, MSK) also install on their own into **any** cluster: a plain `kind create
+The data services (RDS, ElastiCache, MSK, S3) also install on their own into **any** cluster: a plain `kind create
 cluster`, a k3s container, or a namespace of a shared dev EKS cluster. The same AWS-shaped `kind-aws.yml` gives the
-same stand-ins at the same AWS endpoint names wherever it runs; only its `rds`, `elasticache` and `msk` sections are
-used, and nodes, registry mirrors, load balancers and Pod Identity are never touched.
+same stand-ins wherever it runs, RDS, ElastiCache and MSK at the same AWS endpoint names; only its `rds`,
+`elasticache`, `msk` and `s3` sections and its `podIdentity` grants are used, and nodes, registry mirrors, load
+balancers and Pod Identity are never touched.
 
 ```sh
 kind-aws services install   -context kind-dev -namespace team-a -f kind-aws.yml   # run again to update
@@ -82,12 +83,33 @@ kind-aws services uninstall -context kind-dev -namespace team-a
 - **A vcluster** runs its CoreDNS unprivileged, with the root server block on `.:1053`: the section goes in whichever
   port the root block (`.`) is served on, so an instance installed through a vcluster's context lands in the
   vcluster's own CoreDNS, never the host's.
-- **RDS IAM database authentication** works in an instance too, with no Pod Identity to issue credentials: each
-  `podIdentity:` association in the file becomes static keys, as an IAM user's are on AWS, kept in the instance's
-  `kind-aws-iam` Secret (`<namespace>.<serviceAccount>.AWS_ACCESS_KEY_ID` and `.AWS_SECRET_ACCESS_KEY`). A client
-  signs its token with them (give them to it as `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`), and the
-  association's `rds.connect` decides which db user it may connect as, exactly as on a kind-aws cluster. The
-  instance's [STS stand-in](#the-sts-stand-in) answers `GetCallerIdentity` for those keys as IAM users.
+- **Credentials are static keys**, as there is no Pod Identity to issue any: with `s3:` or an RDS instance with IAM
+  authentication, each `podIdentity:` association in the file gets a key pair, as an IAM user has on AWS, kept in the
+  instance's `kind-aws-iam` Secret (`<namespace>.<serviceAccount>.AWS_ACCESS_KEY_ID` and `.AWS_SECRET_ACCESS_KEY`).
+  Give a pod its association's pair as `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`: one pair signs S3 requests and
+  RDS tokens, and the instance's [STS stand-in](#the-sts-stand-in) answers `GetCallerIdentity` for it as an IAM user.
+- **RDS IAM database authentication**: a client signs its token with those keys, and the association's `rds.connect`
+  decides which db user it may connect as, exactly as on a kind-aws cluster.
+- **S3** is at the instance's own endpoint, which `services status` prints. The real S3 names are not rewritten, as a
+  pod would reject the certificate. The association's `s3` grants apply as on a kind-aws cluster, and another
+  instance's keys and buckets are separate:
+
+  ```yaml
+  env:
+    - { name: AWS_ENDPOINT_URL_S3, value: "http://s3.team-a.svc.cluster.local:8333" }   # s3.<namespace>, s3.port
+    - { name: AWS_REGION, value: us-east-1 }
+    - name: AWS_ACCESS_KEY_ID
+      valueFrom: { secretKeyRef: { name: kind-aws-iam, key: app.api.AWS_ACCESS_KEY_ID } }
+    - name: AWS_SECRET_ACCESS_KEY
+      valueFrom: { secretKeyRef: { name: kind-aws-iam, key: app.api.AWS_SECRET_ACCESS_KEY } }
+  ```
+
+  `secretKeyRef` reads a Secret in the pod's own namespace, so copy the pair there when that is not the instance's.
+  Address buckets by path (`<endpoint>/<bucket>`), because `<bucket>.s3.<namespace>...` does not resolve: boto3 and
+  the AWS CLI do so for a custom endpoint, other SDKs have an option (`UsePathStyle`, `forcePathStyle`). From this
+  machine, `kind-aws s3 sync -context <ctx> -namespace <ns> ./data s3://<bucket>/data` seeds a bucket through a
+  port-forward it opens, and `kind-aws s3 env` with the same options prints the admin's variables for a port-forward
+  you keep running. Changing a grant and installing again restarts the stand-in, which keeps its objects.
 - **EKS's managed CoreDNS add-on** can overwrite the Corefile on an add-on update. Install and status detect it (the
   add-on applies as field manager `eks`) and say how to keep the sections: update the add-on with
   `--resolve-conflicts PRESERVE`, and run `services install` again after an update that rewrote it (`services status`
@@ -358,7 +380,7 @@ $ kubectl -n app exec pod/api-7d9f-x2x8l -- aws sts get-caller-identity
   stand-in is: pods do not trust kind-aws's CA, so a stand-in at `sts.amazonaws.com` (a CoreDNS rewrite) could only
   answer a TLS client with a certificate the pod rejects, and those names are not rewritten. A pod the webhook did
   not mutate, or a container that sets its own `AWS_ENDPOINT_URL_STS`, talks to whatever it names.
-- **In a services instance** (no Pod Identity), an instance with RDS IAM authentication has static keys in its
+- **In a services instance** (no Pod Identity), an instance with S3 or RDS IAM authentication has static keys in its
   `kind-aws-iam` Secret, and the same stand-in runs in the instance's namespace, answering for them as the IAM users
   they stand for: `arn:aws:iam::<role's account>:user/<namespace>.<serviceAccount>`. Point a client at it with
   `AWS_ENDPOINT_URL_STS=http://sts.<namespace>.svc.cluster.local`, beside the keys; from this machine,

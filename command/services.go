@@ -319,7 +319,9 @@ func (c *ServicesStatusCommand) Run(args []string) int {
 		}
 		c.UI.Output(fmt.Sprintf("  %-12s %-40s %d/%d %s", wl.Component, wl.Kind+"/"+wl.Name, wl.Ready, wl.Want, mark))
 	}
-	c.UI.Output("\ncoredns rewrites:")
+	if len(s.Section)+len(s.Recorded) > 0 { // S3 alone has none
+		c.UI.Output("\ncoredns rewrites:")
+	}
 	have := map[string]bool{}
 	for _, n := range s.Section {
 		have[n] = true
