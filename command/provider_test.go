@@ -1,0 +1,261 @@
+// SPDX-FileCopyrightText: 2026 Blair Hamilton
+// SPDX-License-Identifier: Apache-2.0
+
+package command
+
+import (
+	"context"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	kcplugin "github.com/blairham/kind-compose/pkg/plugin"
+	"github.com/blairham/kind-compose/pkg/plugin/targetv1"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes/fake"
+
+	"github.com/blairham/kind-aws/internal/addons"
+	"github.com/blairham/kind-aws/internal/config"
+	"github.com/blairham/kind-aws/internal/kube"
+)
+
+// TestMain makes the test binary a provider when kind-compose's handshake
+// starts it, as cmd/kind-aws does, so the contract is exercised over
+// go-plugin.
+func TestMain(m *testing.M) {
+	if kcplugin.Launched() {
+		kcplugin.Serve(&Provider{})
+		return
+	}
+	os.Exit(m.Run())
+}
+
+func TestProviderServesConfigureOverThePlugin(t *testing.T) {
+	dir := t.TempDir()
+	adopted := filepath.Join(dir, "kind-aws.yml")
+	if err := os.WriteFile(
+		adopted,
+		[]byte("name: dev\ncontext: k3d-dev\nkubeconfig: kube.yaml\ns3:\n  buckets: [b]\n"),
+		0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	p, err := kcplugin.Open(context.Background(), os.Args[0], nil, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p.Close)
+	resp, err := p.Configure(context.Background(), &targetv1.ConfigureRequest{Common: &targetv1.Common{Config: adopted}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(resp.GetHandles(), []string{"remote"}) || !resp.GetVclusterInstall() ||
+		resp.GetOutputPrefix() != "KIND_AWS_" {
+		t.Errorf("Configure = %v, want a remote handle, vcluster installs and the KIND_AWS_ prefix", resp)
+	}
+	_, err = p.Configure(context.Background(), &targetv1.ConfigureRequest{
+		Common: &targetv1.Common{Config: filepath.Join(dir, "missing.yml")},
+	})
+	if status.Code(err) != codes.InvalidArgument {
+		t.Errorf("Configure of a missing file = %v, want InvalidArgument", err)
+	}
+}
+
+func TestProviderFileResolvesAnAdoptedKubeconfig(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "kind-aws.yml")
+	if err := os.WriteFile(
+		path,
+		[]byte("name: dev\ncontext: k3d-dev\nkubeconfig: kube.yaml\ns3:\n  buckets: [b]\n"),
+		0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	f, err := providerFile(&targetv1.Common{Config: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(dir, "kube.yaml"); f.AdoptKubeconfig != want {
+		t.Errorf("kubeconfig = %q, want %q (beside the file)", f.AdoptKubeconfig, want)
+	}
+	if _, err := config.Load(path); err == nil || !strings.Contains(err.Error(), "services install -context") {
+		t.Errorf("the CLI's Load of an adopting file = %v, want a refusal pointing at services install", err)
+	}
+	if err := os.WriteFile(path, []byte("name: dev\nkubeconfig: kube.yaml\ns3:\n  buckets: [b]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := providerFile(&targetv1.Common{Config: path}); status.Code(err) != codes.InvalidArgument {
+		t.Errorf("kubeconfig: without context: = %v, want InvalidArgument", err)
+	}
+}
+
+func TestOutputsAreTheFilesNames(t *testing.T) {
+	f := &config.File{
+		RDS: []config.RDS{{Endpoint: "orders-db.abc123.us-east-1.rds.amazonaws.com", Port: 3306}},
+		ElastiCache: []config.ElastiCache{{
+			PrimaryEndpoint: "master.sessions.abc123.use1.cache.amazonaws.com",
+			ReaderEndpoint:  "replica.sessions.abc123.use1.cache.amazonaws.com",
+		}},
+		MSK: []config.MSK{
+			{
+				ClusterName: "events",
+				Brokers:     []string{"b-1.events.x.kafka.us-east-1.amazonaws.com", "b-2.events.x.kafka.us-east-1.amazonaws.com"},
+			},
+		},
+		S3: &config.S3{Buckets: []string{"my.bucket"}},
+	}
+	got := outputs(f)
+	want := map[string]string{
+		"KIND_AWS_RDS_ORDERS_DB_ENDPOINT":                "orders-db.abc123.us-east-1.rds.amazonaws.com",
+		"KIND_AWS_RDS_ORDERS_DB_PORT":                    "3306",
+		"KIND_AWS_ELASTICACHE_SESSIONS_PRIMARY_ENDPOINT": "master.sessions.abc123.use1.cache.amazonaws.com",
+		"KIND_AWS_ELASTICACHE_SESSIONS_READER_ENDPOINT":  "replica.sessions.abc123.use1.cache.amazonaws.com",
+		"KIND_AWS_MSK_EVENTS_BOOTSTRAP":                  "b-1.events.x.kafka.us-east-1.amazonaws.com:9092,b-2.events.x.kafka.us-east-1.amazonaws.com:9092",
+		"KIND_AWS_S3_MY_BUCKET_NAME":                     "my.bucket",
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s = %q, want %q", k, got[k], v)
+		}
+	}
+	if len(got) != len(want) {
+		t.Errorf("outputs = %v, want exactly %v", got, want)
+	}
+}
+
+func TestClusterFileHasNoDataServices(t *testing.T) {
+	f := &config.File{
+		Name:        "t",
+		RDS:         []config.RDS{{Endpoint: "a.b.c"}},
+		S3:          &config.S3{},
+		PodIdentity: []config.Association{{Namespace: "n"}},
+		ECR:         &config.ECR{},
+	}
+	c := clusterFile(f)
+	if c.RDS != nil || c.S3 != nil || c.PodIdentity != nil || c.ElastiCache != nil || c.MSK != nil {
+		t.Errorf("clusterFile kept data services: %+v", c)
+	}
+	if c.ECR == nil || len(f.RDS) != 1 {
+		t.Error("clusterFile must keep the cluster-wide sections and leave the file as it was")
+	}
+}
+
+func TestUpgrades(t *testing.T) {
+	for _, c := range []struct {
+		recorded, version string
+		install, refused  bool
+	}{
+		{"", "0.9.0", true, false},
+		{"0.9.0", "dev", true, false},
+		{"0.9.0", "0.9.0", false, false},
+		{"0.9.0", "0.9.1", true, false},
+		{"0.9.1", "0.9.0", false, false},
+		{"0.9.0", "0.10.0", true, false},
+		{"0.9.0", "1.0.0", false, true},
+		{"1.2.0", "0.9.0", false, true},
+	} {
+		install, err := upgrades(c.recorded, c.version)
+		if install != c.install || (err != nil) != c.refused {
+			t.Errorf(
+				"upgrades(%q, %q) = %v, %v; want install %v, refused %v",
+				c.recorded,
+				c.version,
+				install,
+				err,
+				c.install,
+				c.refused,
+			)
+		}
+	}
+}
+
+func TestOtherUsers(t *testing.T) {
+	me := &targetv1.Common{Project: "shop", Target: "local"}
+	owner := func(data map[string]string) *corev1.ConfigMap {
+		return &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: ownerConfigMap, Namespace: addons.Namespace}, Data: data}
+	}
+	state := func(ns string) *corev1.ConfigMap {
+		return &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: addons.StateConfigMap, Namespace: ns}}
+	}
+	project := func(ns, p, tgt string) *corev1.ConfigMap {
+		return &corev1.ConfigMap{
+			ObjectMeta: metav1.ObjectMeta{Name: projectConfigMap, Namespace: ns},
+			Data:       map[string]string{"project": p, "target": tgt},
+		}
+	}
+	mine := map[string]string{ownerCreator: "shop/local", userKey(me): "shop/local"}
+	for _, c := range []struct {
+		name string
+		rec  *corev1.ConfigMap
+		objs []*corev1.ConfigMap
+		want []string
+	}{
+		{"created by me, my instance only", owner(mine), []*corev1.ConfigMap{state("shop"), project("shop", "shop", "local")}, nil},
+		{"made by kind-aws create", nil, nil, []string{"whoever made it with kind-aws create"}},
+		{"created by another project", owner(map[string]string{ownerCreator: "blog/local"}), nil, []string{"blog/local"}},
+		{"another project joined", owner(map[string]string{ownerCreator: "shop/local", "user.blog.local": "blog/local"}), nil, []string{"blog/local"}},
+		{"another project's instance", owner(mine), []*corev1.ConfigMap{state("blog"), project("blog", "blog", "local")}, []string{"blog/local"}},
+		{"an instance services install made", owner(mine), []*corev1.ConfigMap{state("team")}, []string{"the services in namespace team"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			cs := fake.NewClientset()
+			for _, o := range c.objs {
+				if _, err := cs.CoreV1().
+					ConfigMaps(o.Namespace).
+					Create(context.Background(), o, metav1.CreateOptions{}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got, err := otherUsers(context.Background(), &kube.Client{CS: cs}, c.rec, me)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(got, c.want) {
+				t.Errorf("otherUsers = %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+type sentEvents struct{ lines []string }
+
+func (s *sentEvents) Send(e *targetv1.Event) error {
+	s.lines = append(s.lines, e.GetProgress().GetLine())
+	return nil
+}
+
+func TestEventWriterSendsWholeLines(t *testing.T) {
+	var s sentEvents
+	w := newEventWriter(&s)
+	for _, part := range []string{"creating kind", " cluster t\nins", "talling add-ons\n", "partial"} {
+		if _, err := w.Write([]byte(part)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if want := []string{"creating kind cluster t", "installing add-ons"}; !slices.Equal(s.lines, want) {
+		t.Errorf("lines = %q, want %q", s.lines, want)
+	}
+}
+
+func TestConfigureOfAClusterFileIsAKindHandle(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "kind-aws.yml")
+	if err := os.WriteFile(path, []byte("name: shop\nnodeGroups:\n  - name: apps\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := (&Provider{}).Configure(
+		context.Background(),
+		&targetv1.ConfigureRequest{Common: &targetv1.Common{Config: path}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(resp.GetHandles(), []string{"kind"}) {
+		t.Errorf("handles = %q, want kind", resp.GetHandles())
+	}
+}

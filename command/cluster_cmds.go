@@ -4,12 +4,15 @@
 package command
 
 import (
+	"context"
 	"fmt"
+	"io"
 	"strings"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/blairham/kind-aws/internal/cluster"
+	"github.com/blairham/kind-aws/internal/config"
 	"github.com/blairham/kind-aws/internal/docker"
 	"github.com/blairham/kind-aws/internal/kube"
 	"github.com/blairham/kind-aws/internal/lb"
@@ -49,8 +52,18 @@ func (c *DeleteCommand) Run(args []string) int {
 	if err != nil {
 		return c.result(err)
 	}
-	if _, err := docker.Output(ctx(), "rm", "-f", lbControllerName(f.ClusterName())); err != nil {
-		c.UI.Warn("load balancer controller: " + err.Error())
+	if err := deleteCluster(ctx(), c.Out, c.UI.Warn, f, cl); err != nil {
+		return c.result(err)
+	}
+	c.UI.Output("deleted kind cluster " + f.ClusterName())
+	return 0
+}
+
+// deleteCluster deletes the kind cluster and the containers kind-aws runs
+// beside it, warning about a container it could not remove.
+func deleteCluster(ctx context.Context, w io.Writer, warn func(string), f *config.File, cl *cluster.Cluster) error {
+	if _, err := docker.Output(ctx, "rm", "-f", lbControllerName(f.ClusterName())); err != nil {
+		warn("load balancer controller: " + err.Error())
 	}
 	// The proxies, and anything a cluster made before the rename left under
 	// kind-eks's names: recreating is how such a cluster moves to kind-aws.
@@ -59,21 +72,17 @@ func (c *DeleteCommand) Run(args []string) int {
 		"label=" + lb.LegacyLabelCluster + "=" + f.ClusterName(),
 		"name=^" + legacyLBControllerName(f.ClusterName()) + "$",
 	} {
-		out, err := docker.Output(ctx(), "ps", "-aq", "--filter", filter)
+		out, err := docker.Output(ctx, "ps", "-aq", "--filter", filter)
 		if err != nil {
 			continue
 		}
 		for _, id := range splitFields(string(out)) {
-			if _, rerr := docker.Output(ctx(), "rm", "-f", id); rerr != nil {
-				c.UI.Warn("container " + id + ": " + rerr.Error())
+			if _, rerr := docker.Output(ctx, "rm", "-f", id); rerr != nil {
+				warn("container " + id + ": " + rerr.Error())
 			}
 		}
 	}
-	if err := cl.Delete(c.Out); err != nil {
-		return c.result(err)
-	}
-	c.UI.Output("deleted kind cluster " + f.ClusterName())
-	return 0
+	return cl.Delete(w)
 }
 
 // LoadOptions are load's own options.

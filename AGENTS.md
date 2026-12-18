@@ -44,6 +44,16 @@ is always generated under `kind-aws`.
 
 - `command/` — the CLI (hashicorp/cli + go-flags, Nomad style, as kind-compose). Hidden commands `webhook`, `agent`,
   `lb-controller`, `proxy` and `alb` are the processes the image runs.
+- `command/provider.go` — kind-compose's target provider contract (`kindcompose.target.v1`, from
+  kind-compose's `pkg/plugin`), served by the same binary when go-plugin's cookie is in its environment
+  (`cmd/kind-aws`); published by `publish-plugin.yml` as `kind-compose/provider/kind-aws`. `Ensure`
+  creates and installs from `clusterFile` (the file without its data services, so the cluster's own
+  instance stays empty) and mounts the home directory (`config.File.HostMounts`, never set by the
+  CLI). It never re-installs a cluster that has no `kind-aws-owner` record: one `kind-aws create` made
+  would lose its own instance. `Install`/`Uninstall` are the services layer in the project's
+  namespace. Ownership (`otherUsers`) is recomputed from the cluster on every `Ensure` and `Delete`,
+  never trusted from the handle. A file with `context:` is services-only (`config.File.Adopted`),
+  and `config.Load` refuses it.
 - `internal/cluster` — kind cluster creation (node groups → workers with labels and kubeadm taints) and image loading.
 - `internal/addons` — every add-on's objects, applied with server-side apply (field manager `kind-aws`). Every data
   service's endpoint names (RDS, ElastiCache, MSK's brokers, ...) reach CoreDNS through `dataEndpoints` →

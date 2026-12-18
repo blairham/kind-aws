@@ -52,6 +52,16 @@ type File struct {
 	MSK          []MSK         `json:"msk,omitempty"`
 	PodIdentity  []Association `json:"podIdentity,omitempty"`
 	LoadBalancer LoadBalancer  `json:"loadBalancer"`
+	// AdoptContext and AdoptKubeconfig (context:, kubeconfig:) make a
+	// services-only file for kind-compose's provider target: the services
+	// go into a namespace of that existing cluster, and kind-aws creates
+	// nothing. The CLI's create and install refuse such a file.
+	AdoptContext    string `json:"context,omitempty"`
+	AdoptKubeconfig string `json:"kubeconfig,omitempty"`
+	// HostMounts are host paths mounted on every node at the same path. Only
+	// kind-compose's provider target sets them (the home directory, so a
+	// project's bind mounts reach its pods); the CLI mounts nothing.
+	HostMounts []string `json:"-"`
 }
 
 // NodeGroup is an EKS managed node group: Count worker nodes with the same
@@ -242,6 +252,10 @@ func Load(path string) (*File, error) {
 	}
 	f.Path, f.Dir = abs, filepath.Dir(abs)
 	f.defaults()
+	if f.Adopted() {
+		return nil, fmt.Errorf("%s: context: and kubeconfig: make a services-only file for kind-compose; "+
+			"install its services with kind-aws services install -context instead", path)
+	}
 	if err := f.Validate(); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
@@ -490,3 +504,8 @@ func (f *File) Context() string { return "kind-" + f.Name }
 
 // Classes is every load balancer class the controller serves.
 func (f *File) Classes() []string { return append([]string{OwnClass}, f.LoadBalancer.Classes...) }
+
+// Adopted is whether the file names an existing cluster (context: or
+// kubeconfig:): a services-only file, which kind-compose's provider target
+// installs into that cluster rather than creating one.
+func (f *File) Adopted() bool { return f.AdoptContext != "" || f.AdoptKubeconfig != "" }

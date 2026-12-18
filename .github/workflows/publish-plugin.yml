@@ -1,0 +1,129 @@
+name: Publish plugin
+
+# Publishes each release as a kind-compose target provider, ghcr.io/blairham/kind-compose/provider/kind-aws,
+# so kind-compose resolves, verifies and pins it (blairham/plugin-registry). It
+# runs on the release's published event, so it runs at the tag, and its keyless
+# signature names this workflow at refs/tags/vX.Y.Z: the identity kind-compose
+# trusts. That is why it is its own workflow and not a step of release.yml,
+# which release-please runs from its push to main.
+#
+# The binaries are the release's own (the same binary is the CLI and the plugin): it waits for GoReleaser to upload the
+# archives, checks them against checksums.txt, and publishes what they hold.
+# To redo a publish, run it by hand on the tag (Use workflow from: the tag);
+# publishing the same binaries again only signs what is already there.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-plugin-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # The plugin-registry release that publishes; go.sum's checksum database
+  # pins its content.
+  PLUGIN_REGISTRY: github.com/blairham/plugin-registry/cmd/plugin-registry@v0.1.0
+  ADDRESS: blairham/kind-compose/provider/kind-aws
+  BINARY: kind-aws
+  # The plugin's archives among the release's assets (releases before the
+  # registry also carry Homebrew bottles and a source tarball), as
+  # .goreleaser.yaml names them.
+  ARCHIVES: '^kind-aws_(Darwin|Linux)_(x86_64|arm64)\.tar\.gz$'
+  PROTOCOL: '1' # kind-compose's target provider ProtocolVersion (pkg/plugin)
+
+jobs:
+  publish:
+    name: Publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read # the release's assets
+      packages: write # push to ghcr.io
+      id-token: write # keyless signing, as this workflow at the tag
+    steps:
+      - name: The run is on a release tag
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          case "$REF" in
+            refs/tags/v*) ;;
+            *) echo "::error::run this on a release tag (vX.Y.Z), not $REF: the signature names the ref it ran on"; exit 1 ;;
+          esac
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          check-latest: true
+
+      - name: Wait for the release's archives, and check them
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist && cd dist
+          # GoReleaser uploads after release-please creates the release, so
+          # wait (up to 30 minutes) until every archive checksums.txt names is
+          # there.
+          for _ in $(seq 60); do
+            assets="$(gh release view "$TAG" -R "$REPO" --json assets --jq '.assets[].name')"
+            if printf '%s\n' "$assets" | grep -qx checksums.txt; then
+              gh release download "$TAG" -R "$REPO" --pattern checksums.txt --clobber
+              want="$(awk '{print $2}' checksums.txt | grep -E "$ARCHIVES")"
+              missing=0
+              for a in $want; do printf '%s\n' "$assets" | grep -qx "$a" || missing=1; done
+              [ -n "$want" ] && [ "$missing" = 0 ] && break
+            fi
+            sleep 30
+          done
+          for a in $(awk '{print $2}' checksums.txt | grep -E "$ARCHIVES"); do
+            gh release download "$TAG" -R "$REPO" --pattern "$a" --clobber
+          done
+          sha256sum --check --ignore-missing --strict checksums.txt
+          ls *.tar.gz >/dev/null
+
+      - name: Publish, sign and attach
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          args=()
+          for a in $(awk '{print $2}' dist/checksums.txt | grep -E "$ARCHIVES"); do
+            # <binary>_<Os>_<arch>.tar.gz; the arch may itself hold an
+            # underscore (x86_64).
+            os="$(printf '%s' "$a" | sed -E "s/^${BINARY}_([A-Za-z]+)_.*/\1/" | tr '[:upper:]' '[:lower:]')"
+            arch="$(printf '%s' "$a" | sed -E "s/^${BINARY}_[A-Za-z]+_(.*)\.tar\.gz$/\1/")"
+            [ "$arch" = x86_64 ] && arch=amd64
+            dir="dist/$os-$arch"
+            mkdir -p "$dir"
+            tar -xzf "dist/$a" -C "$dir" "$BINARY"
+            args+=("-binary=$os/$arch=$dir/$BINARY")
+          done
+          go run "$PLUGIN_REGISTRY" publish -to=ghcr.io -address="$ADDRESS" \
+            -version="$TAG" -protocol="$PROTOCOL" "${args[@]}"
+
+      # The index picks the version up on its schedule regardless; this only
+      # makes it immediate, so a failure here is a warning.
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: app
+        continue-on-error: true
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          owner: blairham
+          repositories: plugin-registry
+          permission-contents: write
+      - name: Rebuild the plugin index
+        if: steps.app.outcome == 'success'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: gh api repos/blairham/plugin-registry/dispatches -f event_type=plugin-released
