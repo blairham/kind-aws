@@ -90,7 +90,7 @@ is always generated under `kind-aws`.
   Identity agent's sessions and the principals are services without keys, on a services instance they are the static
   keys in its `kind-aws-iam` Secret. Grants are
   `podIdentity[].rds.connect`, rds-db:connect ARNs as IAM writes them, any number of db users per role and instance
-  (localiam's `rds.dbUsers`). `LocalIAMImage` is pinned.
+  (localiam's `rds.dbUsers`). `LocalIAMImage` is pinned. **Postgres** (`internal/addons/rdspostgres.go`, config `internal/config/rdspostgres.go`: `postgresVersions`, a pinned image per RDS major) has RDS's own IAM model natively: `rds_iam` is a role made at init, Postgres listens on its socket only (an emptyDir shared with the proxy), and `pg_hba.conf` lets `+rds_iam` in there by `peer` for the proxy's OS user (`nobody`, gid `postgres`; `trust` on 14 and 15) and everyone else by `scram-sha-256` (#52). The proxy tells a token from a password by its shape; `rds.force_ssl` is its `-pg-force-ssl`.
 - `internal/podidentity` — the webhook (EKS's env, projected token with audience `pods.eks.amazonaws.com`, plus
   `AWS_ENDPOINT_URL_S3` and `AWS_ENDPOINT_URL_STS`) and the agent (TokenReview → association → the pod's own
   credentials). **Per-pod credentials are stateless** (`session.go`): the session token is SeaweedFS's STS session
@@ -175,7 +175,7 @@ the webhook's `AWS_ENDPOINT_URL_STS` the call reaching real AWS (the control); t
 user created with `IDENTIFIED WITH AWSAuthenticationPlugin AS 'RDS'` logs in from an associated pod with a token from
 the AWS SDK signer, as itself (`CURRENT_USER()`) with its grants only, and an expired token, a pod without the
 association, a db user the role is not granted and one never created are refused, while the master user still logs
-in with its password; a client verifying the CA (`VERIFY_IDENTITY`) connects by the endpoint name; an ElastiCache primary
+in with its password; a client verifying the CA (`VERIFY_IDENTITY`) connects by the endpoint name; for Postgres the same with `CREATE USER x; GRANT rds_iam TO x`, `sslmode=verify-full`, plus a token for a user outside `rds_iam` refused at the IAM layer (no line in Postgres's log), a password for an `rds_iam` member refused, and no TLS refused under `rds.force_ssl`; an ElastiCache primary
 endpoint takes a write by its AWS name, with transit encryption a plaintext client or a wrong token is refused, and the
 reader endpoint refuses a write; a pod produces to and consumes from an MSK cluster through the bootstrap string of
 its AWS broker names, metadata returns those names, with `clientBroker: TLS` a plaintext client is refused and with

@@ -116,12 +116,19 @@ func (f *File) HostPorts() map[int32]int32 {
 // RDS is one database instance, reached by its real endpoint name.
 type RDS struct {
 	// Parameters are the instance's DB parameter group: each becomes a
-	// mysqld option, as RDS applies them.
-	Parameters     map[string]string `json:"parameters,omitempty"`
-	Endpoint       string            `json:"endpoint"`
-	Engine         string            `json:"engine,omitempty"`
-	Version        string            `json:"version"`
-	MasterUsername string            `json:"masterUsername"`
+	// mysqld option, or a Postgres setting (-c), as RDS applies them.
+	// rds.force_ssl is RDS's own, which localiam's proxy applies.
+	Parameters map[string]string `json:"parameters,omitempty"`
+	Endpoint   string            `json:"endpoint"`
+	// Engine is mysql (the default) or postgres.
+	Engine string `json:"engine,omitempty"`
+	// Version is aws_db_instance's engine_version: MySQL's image tag, or a
+	// Postgres major (and minor), which runs that major's pinned image.
+	Version string `json:"version"`
+	// DBName is aws_db_instance's db_name: a database created with the
+	// instance.
+	DBName         string `json:"dbName,omitempty"`
+	MasterUsername string `json:"masterUsername"`
 	// MasterPassword may name environment variables (${RDS_PASSWORD}); they
 	// are expanded when the file is read, so the secret stays out of it.
 	MasterPassword string `json:"masterPassword"`
@@ -268,10 +275,10 @@ func (f *File) defaults() {
 	for i := range f.RDS {
 		r := &f.RDS[i]
 		if r.Engine == "" {
-			r.Engine = "mysql"
+			r.Engine = EngineMySQL
 		}
 		if r.Port == 0 {
-			r.Port = DefaultMySQLPort
+			r.Port = r.DefaultPort()
 		}
 		if r.Storage == "" {
 			r.Storage = "20Gi"
@@ -353,9 +360,7 @@ func (f *File) validateAssociations() []error {
 func (f *File) validateServices() []error {
 	var errs []error
 	for _, r := range f.RDS {
-		if r.Engine != "mysql" {
-			errs = append(errs, fmt.Errorf("rds %s: engine %q is not supported (mysql only)", r.Endpoint, r.Engine))
-		}
+		errs = append(errs, r.validateEngine()...)
 		if r.Endpoint == "" || r.Version == "" || r.MasterUsername == "" {
 			errs = append(errs, fmt.Errorf("rds %q: endpoint, version and masterUsername are required", r.Endpoint))
 		}

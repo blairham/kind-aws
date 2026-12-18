@@ -21,7 +21,7 @@ hostname, bucket name and Pod Identity association.
 | AWS Load Balancer Controller (`service.k8s.aws/nlb`) | A controller beside the nodes that publishes each LoadBalancer Service's ports on this machine and writes the address to its status |
 | AWS Load Balancer Controller, ALB (`ingressClassName: alb`) | With `loadBalancer.alb`, a router in the cluster serves every alb Ingress's HTTP listeners (`listen-ports`) on this machine, in the controller's rule order, and writes the address to its status |
 | ACM (certificates on an ALB's HTTPS listeners) | With `loadBalancer.alb`, cert-manager and a CA of the cluster's own: an Ingress's `certificate-arn` (or its hosts, as ACM's discovery) gets a certificate for its hosts, served on its HTTPS listeners. `kind-aws trust` makes this machine trust the CA |
-| RDS (MySQL) | A MySQL per instance with RDS's master user; CoreDNS answers the **real endpoint name** with it, so `DB_HOST` is unchanged; with `iamDatabaseAuthenticationEnabled`, RDS IAM auth tokens through localiam |
+| RDS (MySQL, PostgreSQL) | A MySQL or Postgres per instance with RDS's master user; CoreDNS answers the **real endpoint name** with it, so `DB_HOST` is unchanged; with `iamDatabaseAuthenticationEnabled`, RDS IAM auth tokens through localiam |
 | ElastiCache (Valkey, Redis OSS; cluster mode disabled) | A primary and `numCacheClusters - 1` read replicas per replication group; CoreDNS answers the **real primary and reader endpoint names**, transit encryption serves TLS on the same port from the cluster's CA, and the AUTH token is required as AWS requires it |
 | MSK (provisioned) | A Kafka broker pod per broker (KRaft, the official `apache/kafka` image), each advertising its **real broker name**, which CoreDNS answers, on the ports MSK opens: 9092 plaintext, 9094 TLS, 9096 SASL/SCRAM, as `clientBroker` and `clientAuthentication` decide. TLS from the cluster's CA |
 | S3 | An S3 API (SeaweedFS) with the same bucket names, published on this machine |
@@ -196,6 +196,17 @@ rds:
       log_bin_trust_function_creators: "1"
     iamDatabaseAuthenticationEnabled: true   # localiam fronts it and takes RDS IAM auth tokens
     resourceId: db-ABCDEFGHIJKLMNOPQRSTUVWXY1   # aws_db_instance.resource_id, as IAM names it
+  - endpoint: reports.abc123.us-east-1.rds.amazonaws.com
+    engine: postgres                    # RDS for PostgreSQL (default: mysql)
+    version: "17"                       # a major RDS offers, 14 to 18 ("17.4" runs the pinned 17)
+    dbName: reports                     # aws_db_instance.db_name (default: only the postgres database)
+    masterUsername: postgres
+    masterPassword: ${RDS_PG_PASSWORD}
+    parameters:                         # the DB parameter group, as Postgres settings
+      work_mem: 8MB
+      rds.force_ssl: "0"                # RDS's own; on by default from 15
+    iamDatabaseAuthenticationEnabled: true
+    resourceId: db-ZYXWVUTSRQPONMLKJIHGFEDCB1
 elasticache:                            # aws_elasticache_replication_group's names and AWS's rules
   - replicationGroupId: my-redis        # optional; must be the group the endpoint names
     primaryEndpoint: master.my-redis.abc123.use1.cache.amazonaws.com
@@ -247,7 +258,7 @@ podIdentity:
 ## How the pieces run
 
 One binary and one image (`ghcr.io/blairham/kind-aws`, distroless). In the cluster's `kind-aws` namespace: the webhook
-Deployment, the agent DaemonSet (host network, on every node), the STS stand-in, SeaweedFS, the registry, one MySQL StatefulSet per RDS
+Deployment, the agent DaemonSet (host network, on every node), the STS stand-in, SeaweedFS, the registry, one MySQL or Postgres StatefulSet per RDS
 instance, a primary and a replica Deployment per ElastiCache replication group, and a StatefulSet (a pod per broker)
 per MSK cluster. Each node's containerd reads
 `/etc/containerd/certs.d`, where every ECR registry's `hosts.toml` names the registry's cluster IP as its server (a
@@ -426,7 +437,44 @@ holds the instance's port, and mysqld listens on loopback inside the pod behind 
   `AWSAuthenticationPlugin` (so a Terraform `mysql_user` with `auth_plugin = "AWSAuthenticationPlugin"` shows a
   diff); the clause is not rewritten inside `PREPARE ... FROM` or a stored routine; `USER()` and access-denied
   messages name `localhost` rather than the client's address; and `COM_CHANGE_USER` over TLS is refused and closes
-  the connection (`COM_RESET_CONNECTION`, which pools use, works). Postgres is not a stand-in engine yet.
+  the connection (`COM_RESET_CONNECTION`, which pools use, works).
+
+### RDS for PostgreSQL
+
+`engine: postgres` runs the official `postgres` image pinned for the instance's major version (14, 15, 16, 17 or
+18: the majors RDS offers in standard support; 13 is past its end of life), with the master user as RDS creates it,
+`dbName` created, the parameter group's settings (`-c`), the endpoint name answered by CoreDNS, and the data on a
+volume that survives the pod. Port 5432 by default. The `rds_iam` role exists on every instance, as on RDS.
+
+With `iamDatabaseAuthenticationEnabled: true`, everything above holds for Postgres too (TLS from the cluster's CA,
+`rds.connect` grants, Pod Identity's per-pod sessions or a services instance's keys), with RDS for PostgreSQL's own
+model:
+
+- **IAM users** are created as on RDS: `CREATE USER app; GRANT rds_iam TO app;`, then `GRANT`s. `app` logs in with a
+  token (`aws rds generate-db-auth-token`, aws-sdk-go-v2's `feature/rds/auth`, ...) as its password, over TLS
+  (`sslmode=require`, or `verify-full` with `sslrootcert` the `ca.crt` above), and the session is `app`'s
+  (`current_user`) with its grants only. Without TLS, with an expired or tampered token, a token for another user or
+  endpoint, a role that is not granted the user, a user outside `rds_iam` or never created, or a password, the login
+  fails with `FATAL: PAM authentication failed for user "app"`, RDS's error. `GRANT rds_iam TO` the master user makes
+  it IAM-only, as on RDS.
+- **The master user**, and every user not in `rds_iam`, logs in with its password. `rds.force_ssl` follows RDS: on by
+  default from Postgres 15, so a client without TLS gets `no pg_hba.conf entry ... no encryption`; set it to `"0"`
+  in `parameters` to allow one.
+- **How:** Postgres listens on no TCP address, only on its Unix socket, which it shares with localiam's proxy. Its
+  `pg_hba.conf` lets a member of `rds_iam` in there without a password only as the proxy's OS user
+  (`peer map=rds_iam`; on 14 and 15, whose `pg_ident.conf` cannot name a role, `trust` behind the socket's `0770`
+  mode), and every other role with its password (`scram-sha-256`). The proxy asks each TLS client for cleartext, as
+  RDS asks an IAM user: a token is verified, then logs the proxy in as its user, which Postgres allows only for a
+  member of `rds_iam`, so a token for anyone else is refused at the IAM layer and never reaches Postgres; anything
+  else is a password, which the proxy logs in with. See kind-aws#52 for the measurements.
+- **What differs from RDS:** the master user is a superuser (RDS's is a member of `rds_superuser`, which does not exist
+  here, nor do the other `rds_*` roles but `rds_iam`); a password login over TLS is answered with cleartext and then
+  SCRAM by the proxy rather than SCRAM end to end, so a client with `require_auth=scram-sha-256` or
+  `channel_binding=require` is refused (without TLS the SCRAM exchange is end to end), and a role with an md5
+  password cannot log in; sessions arrive over the socket, so `inet_client_addr()` is NULL and `pg_stat_ssl` says
+  `f`; one image per major, so `16.4` runs the pinned 16; libpq 17's `sslnegotiation=direct` is not supported. Without
+  `iamDatabaseAuthenticationEnabled` the instance serves no TLS, so a client with `sslmode=require` is refused
+  (kind-aws#84).
 
 ### The ElastiCache stand-in
 

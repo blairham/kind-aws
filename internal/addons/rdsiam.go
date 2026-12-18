@@ -28,7 +28,7 @@ import (
 // LocalIAMImage is localiam (github.com/blairham/localiam), which verifies
 // the RDS IAM auth tokens the AWS SDKs sign, in front of an instance with
 // iamDatabaseAuthenticationEnabled. Pinned like every other image.
-const LocalIAMImage = "ghcr.io/blairham/localiam:0.2.0"
+const LocalIAMImage = "ghcr.io/blairham/localiam:0.3.0"
 
 // IAMKeysSecret holds a services instance's static IAM keys, one pair per
 // podIdentity association: on a cluster without Pod Identity they are what a
@@ -233,34 +233,20 @@ func withLocalIAM(
 	}
 	token := localiamToken(in, n, sessionKey)
 
+	if r.Engine == config.EnginePostgres {
+		withPostgresIAM(objs, r)
+	}
 	for _, o := range objs {
 		sts, ok := o.(*appsv1.StatefulSet)
 		if !ok {
 			continue
 		}
 		pod := &sts.Spec.Template
-		my := &pod.Spec.Containers[0]
-		my.Args = append(my.Args, fmt.Sprintf("--port=%d", mysqlBackendPort), "--bind-address=127.0.0.1",
-			// IAM users are auth_socket accounts (blairham/localiam: the proxy
-			// rewrites RDS's CREATE USER into one).
-			"--plugin-load-add=auth_socket.so",
-			"--ssl-ca="+mysqldTLSDir+"/ca.pem", "--ssl-cert="+mysqldTLSDir+"/server.pem",
-			"--ssl-key="+mysqldTLSDir+"/server-key.pem",
-			// The X Protocol listens on every address; the proxy must be the
-			// only way in. loose: MySQL 5.7 has no such option.
-			"--loose-mysqlx=OFF")
-		my.VolumeMounts = append(my.VolumeMounts,
-			corev1.VolumeMount{Name: mysqldSocketVolume, MountPath: mysqldSocketDir},
-			corev1.VolumeMount{Name: mysqldTLSVolume, MountPath: mysqldTLSDir, ReadOnly: true})
-		my.Ports = nil
-		my.ReadinessProbe.Exec.Command = []string{"sh", "-c", fmt.Sprintf(
-			`MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -h127.0.0.1 -P%d -e 'SELECT 1'`, mysqlBackendPort,
-		)}
+		if r.Engine != config.EnginePostgres {
+			withMySQLIAM(in, pod)
+		}
 		pod.Spec.Containers = append(pod.Spec.Containers, localiamContainers(in, f, r, token, sessionKey != "")...)
-		pod.Spec.InitContainers = append(pod.Spec.InitContainers, mysqldCertsContainer(in))
 		pod.Spec.Volumes = append(pod.Spec.Volumes,
-			corev1.Volume{Name: mysqldSocketVolume, VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}},
-			corev1.Volume{Name: mysqldTLSVolume, VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}},
 			corev1.Volume{
 				Name:         localiamVolume,
 				VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{SecretName: n}},
@@ -277,6 +263,33 @@ func withLocalIAM(
 	}
 	// The Secrets and the certificate first: a new pod mounts them.
 	return append([]runtimeObject{secret, specSecret, rdsCertificate(in, r)}, objs...), nil
+}
+
+// withMySQLIAM moves mysqld to loopback behind the proxy, with auth_socket
+// for IAM users and TLS on its socket.
+func withMySQLIAM(in Instance, pod *corev1.PodTemplateSpec) {
+	my := &pod.Spec.Containers[0]
+	my.Args = append(my.Args, fmt.Sprintf("--port=%d", mysqlBackendPort), "--bind-address=127.0.0.1",
+		// IAM users are auth_socket accounts (blairham/localiam: the proxy
+		// rewrites RDS's CREATE USER into one).
+		"--plugin-load-add=auth_socket.so",
+		"--ssl-ca="+mysqldTLSDir+"/ca.pem", "--ssl-cert="+mysqldTLSDir+"/server.pem",
+		"--ssl-key="+mysqldTLSDir+"/server-key.pem",
+		// The X Protocol listens on every address; the proxy must be the
+		// only way in. loose: MySQL 5.7 has no such option.
+		"--loose-mysqlx=OFF")
+	my.VolumeMounts = append(my.VolumeMounts,
+		corev1.VolumeMount{Name: mysqldSocketVolume, MountPath: mysqldSocketDir},
+		corev1.VolumeMount{Name: mysqldTLSVolume, MountPath: mysqldTLSDir, ReadOnly: true})
+	my.Ports = nil
+	my.ReadinessProbe.Exec.Command = []string{"sh", "-c", fmt.Sprintf(
+		`MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -h127.0.0.1 -P%d -e 'SELECT 1'`, mysqlBackendPort,
+	)}
+	pod.Spec.InitContainers = append(pod.Spec.InitContainers, mysqldCertsContainer(in))
+	pod.Spec.Volumes = append(pod.Spec.Volumes,
+		corev1.Volume{Name: mysqldSocketVolume, VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}},
+		corev1.Volume{Name: mysqldTLSVolume, VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}},
+	)
 }
 
 func rdsTLSSecret(r config.RDS) string { return r.ServiceName() + "-tls" }
@@ -322,7 +335,7 @@ func sessionArgs(sessions bool) []string {
 }
 
 // localiamContainers are the localiam server, on loopback with the principals
-// and specs, and the proxy in front of mysqld that verifies through it.
+// and specs, and the proxy in front of the database that verifies through it.
 func localiamContainers(in Instance, f *config.File, r config.RDS, token string, sessions bool) []corev1.Container {
 	mount := []corev1.VolumeMount{
 		{Name: localiamVolume, MountPath: localiamDir, ReadOnly: true},
@@ -338,32 +351,40 @@ func localiamContainers(in Instance, f *config.File, r config.RDS, token string,
 			}, sessionArgs(sessions)...),
 			VolumeMounts: mount,
 		},
-		{
-			Name:  "localiam-proxy",
-			Image: in.image(LocalIAMImage),
-			Args: []string{
-				"proxy", "-verify-url=http://" + localiamAPI,
-				"-mysql-listen=:3306", fmt.Sprintf("-mysql-backend=127.0.0.1:%d", mysqlBackendPort),
-				// What the SDK signs: the endpoint and port the client dials.
-				"-mysql-host=" + r.Endpoint, "-mysql-port=" + strconv.Itoa(int(r.Port)),
-				// It logs in as each client's own user and holds no password:
-				// over the socket as an IAM user's auth_socket account, and
-				// relaying every other login, the master user's included.
-				"-mysql-backend-socket=" + mysqldSocketDir + "/mysqld.sock", "-mysql-backend-os-user=mysql",
-				"-mysql-backend-ca=" + mysqldTLSDir + "/ca.pem",
-				"-mysql-tls-cert=" + rdsTLSDir + "/tls.crt", "-mysql-tls-key=" + rdsTLSDir + "/tls.key",
-			},
-			VolumeMounts: []corev1.VolumeMount{
-				{Name: rdsTLSVolume, MountPath: rdsTLSDir, ReadOnly: true},
-				{Name: mysqldSocketVolume, MountPath: mysqldSocketDir},
-				{Name: mysqldTLSVolume, MountPath: mysqldTLSDir, ReadOnly: true},
-			},
-			SecurityContext: runAsMySQL(),
-			Ports:           []corev1.ContainerPort{{Name: mysqlPort, ContainerPort: 3306}},
-			ReadinessProbe: &corev1.Probe{
-				ProbeHandler:  corev1.ProbeHandler{TCPSocket: &corev1.TCPSocketAction{Port: intstr.FromInt32(3306)}},
-				PeriodSeconds: 5,
-			},
+		proxyContainer(in, r),
+	}
+}
+
+// proxyContainer is localiam's proxy for the instance's engine.
+func proxyContainer(in Instance, r config.RDS) corev1.Container {
+	if r.Engine == config.EnginePostgres {
+		return pgProxyContainer(in, r)
+	}
+	return corev1.Container{
+		Name:  "localiam-proxy",
+		Image: in.image(LocalIAMImage),
+		Args: []string{
+			"proxy", "-verify-url=http://" + localiamAPI,
+			"-mysql-listen=:3306", fmt.Sprintf("-mysql-backend=127.0.0.1:%d", mysqlBackendPort),
+			// What the SDK signs: the endpoint and port the client dials.
+			"-mysql-host=" + r.Endpoint, "-mysql-port=" + strconv.Itoa(int(r.Port)),
+			// It logs in as each client's own user and holds no password:
+			// over the socket as an IAM user's auth_socket account, and
+			// relaying every other login, the master user's included.
+			"-mysql-backend-socket=" + mysqldSocketDir + "/mysqld.sock", "-mysql-backend-os-user=mysql",
+			"-mysql-backend-ca=" + mysqldTLSDir + "/ca.pem",
+			"-mysql-tls-cert=" + rdsTLSDir + "/tls.crt", "-mysql-tls-key=" + rdsTLSDir + "/tls.key",
+		},
+		VolumeMounts: []corev1.VolumeMount{
+			{Name: rdsTLSVolume, MountPath: rdsTLSDir, ReadOnly: true},
+			{Name: mysqldSocketVolume, MountPath: mysqldSocketDir},
+			{Name: mysqldTLSVolume, MountPath: mysqldTLSDir, ReadOnly: true},
+		},
+		SecurityContext: runAsMySQL(),
+		Ports:           []corev1.ContainerPort{{Name: mysqlPort, ContainerPort: 3306}},
+		ReadinessProbe: &corev1.Probe{
+			ProbeHandler:  corev1.ProbeHandler{TCPSocket: &corev1.TCPSocketAction{Port: intstr.FromInt32(3306)}},
+			PeriodSeconds: 5,
 		},
 	}
 }
