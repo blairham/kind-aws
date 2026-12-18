@@ -25,16 +25,20 @@ type runtimeObject = runtime.Object
 
 // Names shared by the add-ons' objects.
 const (
-	appLabel         = "kind-aws/app"
-	rdsInstance      = "kind-aws/rds"
-	volConfig        = "config"
-	volData          = "data"
+	appLabel    = "kind-aws/app"
+	rdsInstance = "kind-aws/rds"
+	volConfig   = "config"
+	volData     = "data"
+	// volInit holds the scripts the official images run on an empty data
+	// directory, from initDir.
+	volInit          = "init"
+	initDir          = "/docker-entrypoint-initdb.d"
 	rootPasswordKey  = "MYSQL_ROOT_PASSWORD"
 	masterUserScript = "10-master-user.sql"
 	mysqlPort        = "mysql"
 )
 
-// rds runs one MySQL per instance, with the master user RDS creates, and
+// rds runs one MySQL or Postgres (rdspostgres.go) per instance, with the master user RDS creates, and
 // coredns.go makes the instance's real endpoint resolve to it in the cluster.
 // An instance with IAM database authentication gets localiam in front,
 // verifying tokens signed with keys (rdsiam.go).
@@ -61,6 +65,9 @@ func rds(
 }
 
 func rdsObjects(in Instance, r config.RDS) []runtimeObject {
+	if r.Engine == config.EnginePostgres {
+		return postgresObjects(in, r)
+	}
 	n := r.ServiceName()
 	lbl := labels(componentRDS)
 	lbl[rdsInstance] = r.Identifier()
@@ -95,7 +102,7 @@ func rdsObjects(in Instance, r config.RDS) []runtimeObject {
 				Spec: corev1.PodSpec{
 					Containers: []corev1.Container{{
 						Name:  "mysql",
-						Image: in.image("mysql:" + r.Version),
+						Image: in.image(r.Image()),
 						Args:  mysqldArgs(r),
 						Env: []corev1.EnvVar{{
 							Name: rootPasswordKey,
@@ -115,11 +122,11 @@ func rdsObjects(in Instance, r config.RDS) []runtimeObject {
 						}},
 						VolumeMounts: []corev1.VolumeMount{
 							{Name: volData, MountPath: "/var/lib/mysql"},
-							{Name: "init", MountPath: "/docker-entrypoint-initdb.d", ReadOnly: true},
+							{Name: volInit, MountPath: initDir, ReadOnly: true},
 						},
 					}},
 					Volumes: []corev1.Volume{{
-						Name: "init",
+						Name: volInit,
 						VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{
 							SecretName: n,
 							Items:      []corev1.KeyToPath{{Key: masterUserScript, Path: masterUserScript}},
