@@ -259,3 +259,23 @@ func TestConfigureOfAClusterFileIsAKindHandle(t *testing.T) {
 		t.Errorf("handles = %q, want kind", resp.GetHandles())
 	}
 }
+
+func TestDescribeReadiness(t *testing.T) {
+	f := &config.File{S3: &config.S3{Buckets: []string{"b"}}}
+	ready := &addons.Status{
+		S3Endpoint: "http://s3.shop.svc.cluster.local:8333",
+		Workloads:  []addons.Workload{{Kind: "StatefulSet", Name: "s3", Ready: 1, Want: 1}},
+	}
+	got := describeInstance(f, "shop", ready).GetServices()
+	if len(got) != 1 || !got[0].GetReady() {
+		t.Fatalf("services = %v, want b ready", got)
+	}
+	if eps := got[0].GetEndpoints(); len(eps) != 1 || eps[0].GetHost() != "s3.shop.svc.cluster.local" ||
+		eps[0].GetPort() != 8333 {
+		t.Errorf("endpoints = %v, want the instance's S3 endpoint", eps)
+	}
+	ready.Workloads[0].Ready = 0
+	if describeInstance(f, "shop", ready).GetServices()[0].GetReady() {
+		t.Error("a stand-in with no ready replica is reported ready")
+	}
+}

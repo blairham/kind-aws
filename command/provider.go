@@ -214,7 +214,9 @@ func (*Provider) Describe(ctx context.Context, req *targetv1.DescribeRequest) (*
 }
 
 func describeInstance(f *config.File, ns string, st *addons.Status) *targetv1.DescribeResponse {
-	ready := st.Installed
+	// Ready once every stand-in reports its replicas (ServicesStatus errs
+	// when the namespace has no instance at all).
+	ready := len(st.Workloads) > 0
 	for _, wl := range st.Workloads {
 		ready = ready && wl.Ready >= wl.Want
 	}
@@ -251,7 +253,11 @@ func describeInstance(f *config.File, ns string, st *addons.Status) *targetv1.De
 	}
 	if f.S3 != nil {
 		for _, b := range f.S3.Buckets {
-			add("s3", b)
+			var eps []*targetv1.Endpoint
+			if host, p, ok := s3HostPort(st.S3Endpoint); ok {
+				eps = append(eps, &targetv1.Endpoint{Role: "endpoint", Host: host, Port: p})
+			}
+			add("s3", b, eps...)
 		}
 	}
 	for _, a := range f.PodIdentity {
@@ -617,4 +623,18 @@ func (e *eventWriter) Write(b []byte) (int, error) {
 			return 0, errors.Join(errors.New("sending progress"), err)
 		}
 	}
+}
+
+// s3HostPort splits the instance's S3 endpoint URL (http://host:port).
+func s3HostPort(u string) (string, uint32, bool) {
+	hp, ok := strings.CutPrefix(u, "http://")
+	if !ok {
+		return "", 0, false
+	}
+	host, p, ok := strings.Cut(hp, ":")
+	n, err := strconv.ParseUint(p, 10, 32)
+	if !ok || err != nil {
+		return "", 0, false
+	}
+	return host, uint32(n), true
 }
