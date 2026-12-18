@@ -473,3 +473,21 @@ func (f *File) validateMSKSecrets() error {
 	}
 	return errors.Join(errs...)
 }
+
+// Bootstrap is the cluster's bootstrap broker string on its first client
+// listener (plaintext, else TLS, else SASL/SCRAM), as MSK's
+// GetBootstrapBrokers reports it: every broker's name with the port.
+func (m MSK) Bootstrap() string {
+	port := MSKPortSCRAM
+	switch {
+	case m.PlaintextListener():
+		port = MSKPortPlaintext
+	case m.TLSListener():
+		port = MSKPortTLS
+	}
+	hosts := make([]string, len(m.Brokers))
+	for i, b := range m.Brokers {
+		hosts[i] = fmt.Sprintf("%s:%d", b, port)
+	}
+	return strings.Join(hosts, ",")
+}

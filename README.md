@@ -120,6 +120,39 @@ cluster's CA; `kind-aws install` manages it, and the services commands refuse th
 uninstall. A cluster made before instances had sections has a single block, which its next `install` turns into the
 default instance's section in place (the same rules, under a section header).
 
+## As a kind-compose target provider
+
+The same binary is a kind-compose target provider, published as `kind-compose/provider/kind-aws`.
+kind-compose resolves, verifies and pins it, then runs it when a target names it:
+
+```yaml
+requires:
+  providers:
+    kind-compose/provider/kind-aws: "^0.9"
+targets:
+  local:
+    provider: kind-aws
+    config: kind-aws.yml
+```
+
+- **A cluster file** (no `context:`): `up` creates the kind cluster, with your home directory mounted
+  on every node so the project's bind mounts work. It installs the cluster-wide pieces (Pod Identity,
+  ECR, ALB, ACM, the load balancer controller), then puts the file's RDS, ElastiCache, MSK and S3
+  stand-ins in the project's namespace. A cluster you made with `kind-aws create` keeps mounting
+  nothing: the provider uses an existing cluster as it is.
+- **A services-only file** names an existing cluster with `context:` (and optionally `kubeconfig:`,
+  relative to the file). The provider creates nothing and installs the services into the project's
+  namespace, as `kind-aws services install -context` does. The CLI's `create` and `install` refuse
+  such a file.
+- `down -v` uninstalls the project's services, then deletes the cluster only if the provider created
+  it for this project and no other project or services instance is using it. Who uses a cluster is
+  recorded in it: the `kind-aws-owner` ConfigMap in the `kind-aws` namespace, and a `kind-aws-project`
+  ConfigMap beside each instance.
+- The compose files may interpolate the file's names: `KIND_AWS_RDS_<ID>_ENDPOINT` and `_PORT`,
+  `KIND_AWS_ELASTICACHE_<ID>_PRIMARY_ENDPOINT` and `_READER_ENDPOINT`, `KIND_AWS_MSK_<NAME>_BOOTSTRAP`
+  and `KIND_AWS_S3_<BUCKET>_NAME`. Here `<ID>` is the resource's identifier, uppercased, with `-` and
+  `.` turned into `_`.
+
 ## Install
 
 ```sh

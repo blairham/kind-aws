@@ -1,0 +1,640 @@
+// SPDX-FileCopyrightText: 2026 Blair Hamilton
+// SPDX-License-Identifier: Apache-2.0
+
+package command
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+
+	"github.com/blairham/kind-compose/pkg/plugin/targetv1"
+	"golang.org/x/mod/semver"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/yaml"
+
+	"github.com/blairham/kind-aws/internal/addons"
+	"github.com/blairham/kind-aws/internal/cluster"
+	"github.com/blairham/kind-aws/internal/config"
+	"github.com/blairham/kind-aws/internal/kube"
+	"github.com/blairham/kind-aws/internal/output"
+)
+
+// Provider serves kind-compose's target provider contract
+// (kindcompose.target.v1.TargetProvider): the same binary, started by
+// kind-compose with go-plugin's cookie in its environment (cmd/kind-aws).
+//
+// A file that names a context (config.File.Adopted) is services-only: Ensure
+// returns a remote handle and creates nothing. Otherwise Ensure creates the
+// kind cluster with the home directory mounted and installs its cluster-wide
+// components (kind-aws create without the data services), and Install puts
+// the data services into the project's namespace (kind-aws services
+// install). Who uses a cluster is recorded in it (ownerConfigMap,
+// projectConfigMap), so a second machine or a lost state dir sees it too.
+type Provider struct {
+	targetv1.UnimplementedTargetProviderServer
+}
+
+const (
+	// ownerConfigMap, in kind-aws's namespace of a cluster Ensure created,
+	// records who created it, who else has ensured it, what it mounts and
+	// the kind-aws version that installed its cluster-wide components.
+	ownerConfigMap = "kind-aws-owner"
+	// projectConfigMap, in an instance's namespace, records the project
+	// and target that installed it.
+	projectConfigMap = "kind-aws-project"
+	outputPrefix     = "KIND_AWS_"
+
+	ownerCreator = "creator"
+	ownerMounts  = "mounts"
+	ownerVersion = "version"
+	ownerUser    = "user."
+)
+
+// Configure validates the file with no cluster.
+func (*Provider) Configure(_ context.Context, req *targetv1.ConfigureRequest) (*targetv1.ConfigureResponse, error) {
+	f, err := providerFile(req.GetCommon())
+	if err != nil {
+		return nil, err
+	}
+	handle := "kind"
+	if f.Adopted() {
+		handle = "remote"
+	}
+	return &targetv1.ConfigureResponse{
+		Handles:         []string{handle},
+		VclusterInstall: true,
+		OutputPrefix:    outputPrefix,
+		Outputs:         outputs(f),
+	}, nil
+}
+
+// Ensure creates the cluster when it is missing, or adopts it.
+func (*Provider) Ensure(req *targetv1.EnsureRequest, s targetv1.TargetProvider_EnsureServer) error {
+	ctx, w := s.Context(), newEventWriter(s)
+	common := req.GetCommon()
+	f, err := providerFile(common)
+	if err != nil {
+		return err
+	}
+	var c *targetv1.Cluster
+	if f.Adopted() {
+		c, err = ensureAdopted(f, common.GetDryRun())
+	} else {
+		c, err = ensureKind(ctx, w, f, common, req.GetCreate())
+	}
+	if err != nil {
+		return err
+	}
+	return s.Send(&targetv1.Event{Event: &targetv1.Event_Result{Result: &targetv1.EnsureResult{Cluster: c}}})
+}
+
+// Install installs the file's data services into one namespace.
+func (*Provider) Install(req *targetv1.InstallRequest, s targetv1.TargetProvider_InstallServer) error {
+	ctx, w := s.Context(), newEventWriter(s)
+	f, err := providerFile(req.GetCommon())
+	if err != nil {
+		return err
+	}
+	kc, ns, err := intoClient(req.GetInto())
+	if err != nil {
+		return err
+	}
+	if req.GetCommon().GetDryRun() {
+		return nil
+	}
+	if err := addons.InstallServices(ctx, w, kc, f, addons.Instance{Namespace: ns}); err != nil {
+		return err
+	}
+	// After the install, which records whether it created the namespace.
+	return kc.Apply(ctx, w, &corev1.ConfigMap{
+		TypeMeta:   metav1.TypeMeta{APIVersion: "v1", Kind: "ConfigMap"},
+		ObjectMeta: metav1.ObjectMeta{Name: projectConfigMap, Namespace: ns},
+		Data:       map[string]string{"project": req.GetCommon().GetProject(), "target": req.GetCommon().GetTarget()},
+	})
+}
+
+// Uninstall removes one namespace's data services, and the project from the
+// cluster's users.
+func (*Provider) Uninstall(req *targetv1.UninstallRequest, s targetv1.TargetProvider_UninstallServer) error {
+	ctx, w := s.Context(), newEventWriter(s)
+	common := req.GetCommon()
+	kc, ns, err := intoClient(req.GetInto())
+	if err != nil {
+		return err
+	}
+	if common.GetDryRun() {
+		return nil
+	}
+	if uerr := addons.UninstallServices(ctx, w, kc, ns); uerr != nil {
+		return uerr
+	}
+	err = kc.CS.CoreV1().ConfigMaps(ns).Delete(ctx, projectConfigMap, metav1.DeleteOptions{})
+	if err != nil && !apierrors.IsNotFound(err) {
+		return err
+	}
+	if req.GetCluster().GetKind() == nil {
+		return nil
+	}
+	host, err := clusterClient(req.GetCluster())
+	if err != nil {
+		return err
+	}
+	rec, found, err := readOwner(ctx, host)
+	if err != nil || !found {
+		return err
+	}
+	delete(rec.Data, userKey(common))
+	_, err = host.CS.CoreV1().ConfigMaps(addons.Namespace).Update(ctx, rec, metav1.UpdateOptions{})
+	return err
+}
+
+// Delete deletes a cluster Ensure created, while nobody else uses it.
+func (*Provider) Delete(req *targetv1.DeleteRequest, s targetv1.TargetProvider_DeleteServer) error {
+	ctx, w := s.Context(), newEventWriter(s)
+	common := req.GetCommon()
+	if req.GetCluster().GetKind() == nil {
+		return status.Error(codes.FailedPrecondition, "kind-aws never deletes a cluster its file adopts")
+	}
+	f, err := providerFile(common)
+	if err != nil {
+		return err
+	}
+	host, err := clusterClient(req.GetCluster())
+	if err != nil {
+		return err
+	}
+	rec, _, err := readOwner(ctx, host)
+	if err != nil {
+		return err
+	}
+	// Re-checked here, not taken from the handle: another project may have
+	// joined since.
+	if others, err := otherUsers(ctx, host, rec, common); err != nil {
+		return err
+	} else if len(others) > 0 {
+		return status.Errorf(codes.FailedPrecondition, "kind cluster %s is shared: %s also use it",
+			f.ClusterName(), strings.Join(others, ", "))
+	}
+	if common.GetDryRun() {
+		return nil
+	}
+	base := clusterFile(f)
+	return deleteCluster(ctx, w, func(m string) { output.Progress(w, "warning: %s", m) }, base,
+		cluster.New(base, req.GetCluster().GetKubeconfig()))
+}
+
+// Describe reports what Install made in one namespace.
+func (*Provider) Describe(ctx context.Context, req *targetv1.DescribeRequest) (*targetv1.DescribeResponse, error) {
+	f, err := providerFile(req.GetCommon())
+	if err != nil {
+		return nil, err
+	}
+	kc, ns, err := intoClient(req.GetInto())
+	if err != nil {
+		return nil, err
+	}
+	st, err := addons.ServicesStatus(ctx, kc, ns)
+	if err != nil {
+		return nil, err
+	}
+	return describeInstance(f, ns, st), nil
+}
+
+func describeInstance(f *config.File, ns string, st *addons.Status) *targetv1.DescribeResponse {
+	// Ready once every stand-in reports its replicas (ServicesStatus errs
+	// when the namespace has no instance at all).
+	ready := len(st.Workloads) > 0
+	for _, wl := range st.Workloads {
+		ready = ready && wl.Ready >= wl.Want
+	}
+	r := &targetv1.DescribeResponse{Attributes: map[string]string{"namespace": ns}}
+	add := func(typ, name string, eps ...*targetv1.Endpoint) {
+		r.Services = append(r.Services, &targetv1.Service{Type: typ, Name: name, Ready: ready, Endpoints: eps})
+	}
+	for _, d := range f.RDS {
+		add("rds", d.Identifier(), &targetv1.Endpoint{Role: "primary", Host: d.Endpoint, Port: port(d.Port)})
+	}
+	for _, e := range f.ElastiCache {
+		eps := []*targetv1.Endpoint{
+			{Role: "primary", Host: e.PrimaryEndpoint, Port: port(e.Port), Tls: e.TransitEncryptionEnabled},
+		}
+		if e.ReaderEndpoint != "" {
+			eps = append(
+				eps,
+				&targetv1.Endpoint{Role: "reader", Host: e.ReaderEndpoint, Port: port(e.Port), Tls: e.TransitEncryptionEnabled},
+			)
+		}
+		add("elasticache", e.ReplicationGroupID(), eps...)
+	}
+	for _, m := range f.MSK {
+		var eps []*targetv1.Endpoint
+		for _, b := range strings.Split(m.Bootstrap(), ",") {
+			host, p, _ := strings.Cut(b, ":")
+			n, perr := strconv.ParseUint(p, 10, 32)
+			if perr != nil {
+				continue
+			}
+			eps = append(eps, &targetv1.Endpoint{Role: "broker", Host: host, Port: uint32(n), Tls: !m.PlaintextListener()})
+		}
+		add("msk", m.ClusterName, eps...)
+	}
+	if f.S3 != nil {
+		for _, b := range f.S3.Buckets {
+			var eps []*targetv1.Endpoint
+			if host, p, ok := s3HostPort(st.S3Endpoint); ok {
+				eps = append(eps, &targetv1.Endpoint{Role: "endpoint", Host: host, Port: p})
+			}
+			add("s3", b, eps...)
+		}
+	}
+	for _, a := range f.PodIdentity {
+		r.Associations = append(r.Associations, &targetv1.Association{
+			Namespace: a.Namespace, ServiceAccount: a.ServiceAccount, RoleArn: a.RoleARN,
+		})
+	}
+	return r
+}
+
+func port(p int32) uint32 { return uint32(max(p, 0)) }
+
+// providerFile loads the target's kind-aws.yml: a services-only file when it
+// names a context, otherwise the whole file, checked as create checks it.
+func providerFile(common *targetv1.Common) (*config.File, error) {
+	path := common.GetConfig()
+	if path == "" {
+		return nil, status.Error(codes.InvalidArgument, "the target names no kind-aws.yml (config:)")
+	}
+	// Which loader applies depends on the file, so look before loading:
+	// LoadServices refuses a file with no data services, Load an adopting one.
+	b, err := os.ReadFile(filepath.Clean(path))
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
+	var peek config.File
+	if err = yaml.Unmarshal(b, &peek); err != nil {
+		return nil, status.Errorf(codes.InvalidArgument, "%s: %v", path, err)
+	}
+	if !peek.Adopted() {
+		full, lerr := config.Load(path)
+		if lerr != nil {
+			return nil, status.Error(codes.InvalidArgument, lerr.Error())
+		}
+		return full, nil
+	}
+	f, err := config.LoadServices(path)
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
+	if f.AdoptContext == "" {
+		return nil, status.Errorf(codes.InvalidArgument, "%s: kubeconfig: needs context:", path)
+	}
+	if p := f.AdoptKubeconfig; p != "" && !filepath.IsAbs(p) {
+		f.AdoptKubeconfig = filepath.Join(f.Dir, p)
+	}
+	return f, nil
+}
+
+// clusterFile is the file Ensure creates and installs the cluster from: the
+// cluster-wide sections only. The data services are Install's, per namespace,
+// so the cluster's own instance stays empty.
+func clusterFile(f *config.File) *config.File {
+	c := *f
+	c.RDS, c.ElastiCache, c.MSK, c.S3, c.PodIdentity = nil, nil, nil, nil, nil
+	return &c
+}
+
+func ensureAdopted(f *config.File, dryRun bool) (*targetv1.Cluster, error) {
+	cfg, err := kube.ConfigForContext(f.AdoptKubeconfig, f.AdoptContext)
+	if err != nil {
+		return nil, err
+	}
+	kc, err := kube.New(cfg)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := kc.CS.Discovery().ServerVersion(); err != nil {
+		if dryRun {
+			return nil, status.Errorf(codes.NotFound, "context %s: %v", f.AdoptContext, err)
+		}
+		return nil, fmt.Errorf("context %s: %w", f.AdoptContext, err)
+	}
+	return &targetv1.Cluster{
+		Id:         "context/" + f.AdoptContext,
+		Kubeconfig: f.AdoptKubeconfig,
+		Context:    f.AdoptContext,
+		Ownership:  targetv1.Ownership_OWNERSHIP_SHARED,
+		Handle:     &targetv1.Cluster_Remote{Remote: &targetv1.RemoteHandle{}},
+	}, nil
+}
+
+func ensureKind(ctx context.Context, w *eventWriter, f *config.File, common *targetv1.Common,
+	create targetv1.Create,
+) (*targetv1.Cluster, error) {
+	base := clusterFile(f)
+	kubeconfig := cluster.DefaultKubeconfig(base.Name)
+	exists, err := cluster.New(base, kubeconfig).Exists()
+	if err != nil {
+		return nil, err
+	}
+	if !exists {
+		if common.GetDryRun() || create == targetv1.Create_CREATE_NEVER {
+			return nil, status.Errorf(codes.NotFound, "kind cluster %s does not exist", base.Name)
+		}
+		home, herr := os.UserHomeDir()
+		if herr != nil {
+			return nil, herr
+		}
+		base.HostMounts = []string{home}
+	}
+	cl := cluster.New(base, kubeconfig)
+	if cerr := cl.Create(w); cerr != nil {
+		return nil, cerr
+	}
+	if eerr := cl.EnsureContext(ctx, w, false); eerr != nil {
+		return nil, eerr
+	}
+	host, err := clientFor(kubeconfig, base.Context())
+	if err != nil {
+		return nil, err
+	}
+	rec, _, err := readOwner(ctx, host)
+	if err != nil {
+		return nil, err
+	}
+	if !exists {
+		rec = &corev1.ConfigMap{
+			TypeMeta:   metav1.TypeMeta{APIVersion: "v1", Kind: "ConfigMap"},
+			ObjectMeta: metav1.ObjectMeta{Name: ownerConfigMap, Namespace: addons.Namespace},
+			Data:       map[string]string{ownerCreator: member(common), ownerMounts: strings.Join(base.HostMounts, "\n")},
+		}
+	}
+	// A cluster kind-aws create made has no record: it is used as it is,
+	// never re-installed from this file, which would empty its own instance.
+	if rec != nil && !common.GetDryRun() {
+		if jerr := joinCluster(ctx, w, host, rec, common, base, cl); jerr != nil {
+			return nil, jerr
+		}
+	}
+	others, err := otherUsers(ctx, host, rec, common)
+	if err != nil {
+		return nil, err
+	}
+	return kindHandle(base, kubeconfig, rec, others), nil
+}
+
+// kindHandle is the handle of a kind cluster: OWNED while nobody else uses
+// it, and mounting what its record says Ensure mounted.
+func kindHandle(base *config.File, kubeconfig string, rec *corev1.ConfigMap, others []string) *targetv1.Cluster {
+	ownership := targetv1.Ownership_OWNERSHIP_OWNED
+	if len(others) > 0 {
+		ownership = targetv1.Ownership_OWNERSHIP_SHARED
+	}
+	var mounts []string
+	if rec != nil && rec.Data[ownerMounts] != "" {
+		mounts = strings.Split(rec.Data[ownerMounts], "\n")
+	}
+	return &targetv1.Cluster{
+		Id:         "kind/" + base.Name,
+		Kubeconfig: kubeconfig,
+		Context:    base.Context(),
+		Ownership:  ownership,
+		Handle:     &targetv1.Cluster_Kind{Kind: &targetv1.KindHandle{Name: base.Name, Mounts: mounts}},
+	}
+}
+
+// joinCluster records the project as a user of a cluster Ensure created, and
+// installs or upgrades its cluster-wide components: always on a new record,
+// and when this kind-aws is a newer minor or patch than the one that last
+// did. A different major is refused; an older version uses them as they are.
+func joinCluster(ctx context.Context, w *eventWriter, host *kube.Client, rec *corev1.ConfigMap,
+	common *targetv1.Common, base *config.File, cl *cluster.Cluster,
+) error {
+	recorded := rec.Data[ownerVersion]
+	reinstall, err := upgrades(recorded, Version)
+	if err != nil {
+		return status.Errorf(codes.FailedPrecondition, "kind cluster %s: %v (created by %s)",
+			base.Name, err, rec.Data[ownerCreator])
+	}
+	rec.Data[userKey(common)] = member(common)
+	if rec.ResourceVersion == "" {
+		reinstall = true
+		if aerr := host.Apply(ctx, w, &corev1.Namespace{
+			TypeMeta:   metav1.TypeMeta{APIVersion: "v1", Kind: "Namespace"},
+			ObjectMeta: metav1.ObjectMeta{Name: addons.Namespace},
+		}); aerr != nil {
+			return aerr
+		}
+		// Recorded before the install, so a failed one is still torn down by
+		// down -v.
+		if rec, err = host.CS.CoreV1().ConfigMaps(addons.Namespace).Create(ctx, rec, metav1.CreateOptions{}); err != nil {
+			return err
+		}
+	} else if rec, err = host.CS.CoreV1().ConfigMaps(addons.Namespace).Update(ctx, rec, metav1.UpdateOptions{}); err != nil {
+		return err
+	}
+	if !reinstall {
+		return nil
+	}
+	if ierr := install(ctx, w, base, cl, InstallOptions{}); ierr != nil {
+		return ierr
+	}
+	rec.Data[ownerVersion] = Version
+	_, err = host.CS.CoreV1().ConfigMaps(addons.Namespace).Update(ctx, rec, metav1.UpdateOptions{})
+	return err
+}
+
+// upgrades says whether kind-aws at version should (re)install components a
+// kind-aws at recorded installed. Anything that is not a release (dev
+// builds, or nothing recorded) installs.
+func upgrades(recorded, version string) (bool, error) {
+	r, v := "v"+recorded, "v"+version
+	if !semver.IsValid(r) || !semver.IsValid(v) {
+		return true, nil
+	}
+	if semver.Major(r) != semver.Major(v) {
+		return false, fmt.Errorf("its components are kind-aws %s, and this is kind-aws %s: a different major version",
+			recorded, version)
+	}
+	return semver.Compare(v, r) > 0, nil
+}
+
+// otherUsers are the projects and targets other than common's that use a
+// cluster: in its record, and as the instances in its namespaces (one with no
+// project recorded was made by kind-aws services install). A cluster with no
+// record was not created by Ensure, and is always shared.
+func otherUsers(
+	ctx context.Context,
+	host *kube.Client,
+	rec *corev1.ConfigMap,
+	common *targetv1.Common,
+) ([]string, error) {
+	me := member(common)
+	if rec == nil {
+		return []string{"whoever made it with kind-aws create"}, nil
+	}
+	var others []string
+	if c := rec.Data[ownerCreator]; c != me {
+		others = append(others, c)
+	}
+	for k, v := range rec.Data {
+		if strings.HasPrefix(k, ownerUser) && v != me {
+			others = append(others, v)
+		}
+	}
+	states, err := host.CS.CoreV1().ConfigMaps(metav1.NamespaceAll).List(ctx, metav1.ListOptions{
+		FieldSelector: "metadata.name=" + addons.StateConfigMap,
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, st := range states.Items {
+		if st.Name != addons.StateConfigMap { // a field selector is a filter some servers ignore
+			continue
+		}
+		p, err := host.CS.CoreV1().ConfigMaps(st.Namespace).Get(ctx, projectConfigMap, metav1.GetOptions{})
+		switch {
+		case apierrors.IsNotFound(err):
+			others = append(others, "the services in namespace "+st.Namespace)
+		case err != nil:
+			return nil, err
+		case p.Data["project"]+"/"+p.Data["target"] != me:
+			others = append(others, p.Data["project"]+"/"+p.Data["target"])
+		}
+	}
+	slices.Sort(others)
+	return slices.Compact(others), nil
+}
+
+// readOwner reads the record Ensure keeps in a cluster it created; a
+// cluster without one (kind-aws create made it) is not found.
+func readOwner(ctx context.Context, host *kube.Client) (*corev1.ConfigMap, bool, error) {
+	rec, err := host.CS.CoreV1().ConfigMaps(addons.Namespace).Get(ctx, ownerConfigMap, metav1.GetOptions{})
+	switch {
+	case apierrors.IsNotFound(err):
+		return nil, false, nil
+	case err != nil:
+		return nil, false, err
+	}
+	if rec.Data == nil {
+		rec.Data = map[string]string{}
+	}
+	return rec, true, nil
+}
+
+func member(common *targetv1.Common) string { return common.GetProject() + "/" + common.GetTarget() }
+
+var keyUnsafe = regexp.MustCompile(`[^-._a-zA-Z0-9]`)
+
+func userKey(common *targetv1.Common) string {
+	return ownerUser + keyUnsafe.ReplaceAllString(common.GetProject()+"."+common.GetTarget(), "_")
+}
+
+func clientFor(kubeconfig, kubeContext string) (*kube.Client, error) {
+	cfg, err := kube.ConfigForContext(kubeconfig, kubeContext)
+	if err != nil {
+		return nil, err
+	}
+	return kube.New(cfg)
+}
+
+func clusterClient(c *targetv1.Cluster) (*kube.Client, error) {
+	return clientFor(c.GetKubeconfig(), c.GetContext())
+}
+
+func intoClient(into *targetv1.Kube) (*kube.Client, string, error) {
+	if into.GetNamespace() == "" {
+		return nil, "", status.Error(codes.InvalidArgument, "no namespace to install into")
+	}
+	kc, err := clientFor(into.GetKubeconfig(), into.GetContext())
+	return kc, into.GetNamespace(), err
+}
+
+// outputs are the values a project's compose files may interpolate: every
+// one is a name kind-aws.yml states, so they are known with no cluster.
+func outputs(f *config.File) map[string]string {
+	out := map[string]string{}
+	set := func(v string, name ...string) {
+		out[outputPrefix+envName(strings.Join(name, "_"))] = v
+	}
+	for _, d := range f.RDS {
+		set(d.Endpoint, "RDS", d.Identifier(), "ENDPOINT")
+		set(strconv.Itoa(int(d.Port)), "RDS", d.Identifier(), "PORT")
+	}
+	for _, e := range f.ElastiCache {
+		set(e.PrimaryEndpoint, "ELASTICACHE", e.ReplicationGroupID(), "PRIMARY_ENDPOINT")
+		if e.ReaderEndpoint != "" {
+			set(e.ReaderEndpoint, "ELASTICACHE", e.ReplicationGroupID(), "READER_ENDPOINT")
+		}
+	}
+	for _, m := range f.MSK {
+		set(m.Bootstrap(), "MSK", m.ClusterName, "BOOTSTRAP")
+	}
+	if f.S3 != nil {
+		for _, b := range f.S3.Buckets {
+			set(b, "S3", b, "NAME")
+		}
+	}
+	return out
+}
+
+func envName(s string) string {
+	return strings.ToUpper(strings.NewReplacer("-", "_", ".", "_").Replace(s))
+}
+
+// eventWriter turns what kind-aws prints into Progress events, a line each.
+// Writes come from more than one goroutine (image loads, port forwards).
+type eventWriter struct {
+	send func(*targetv1.Event) error
+	buf  []byte
+	mu   sync.Mutex
+}
+
+type eventSender interface{ Send(*targetv1.Event) error }
+
+func newEventWriter(s eventSender) *eventWriter { return &eventWriter{send: s.Send} }
+
+func (e *eventWriter) Write(b []byte) (int, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.buf = append(e.buf, b...)
+	for {
+		i := bytes.IndexByte(e.buf, '\n')
+		if i < 0 {
+			return len(b), nil
+		}
+		line := string(e.buf[:i])
+		e.buf = e.buf[i+1:]
+		if err := e.send(
+			&targetv1.Event{Event: &targetv1.Event_Progress{Progress: &targetv1.Progress{Line: line}}},
+		); err != nil {
+			return 0, errors.Join(errors.New("sending progress"), err)
+		}
+	}
+}
+
+// s3HostPort splits the instance's S3 endpoint URL (http://host:port).
+func s3HostPort(u string) (string, uint32, bool) {
+	hp, ok := strings.CutPrefix(u, "http://")
+	if !ok {
+		return "", 0, false
+	}
+	host, p, ok := strings.Cut(hp, ":")
+	n, err := strconv.ParseUint(p, 10, 32)
+	if !ok || err != nil {
+		return "", 0, false
+	}
+	return host, uint32(n), true
+}

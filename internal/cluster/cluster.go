@@ -215,6 +215,11 @@ func KindConfig(f *config.File) (*v1alpha4.Cluster, error) {
 			})
 		}
 	}
+	for i := range cfg.Nodes {
+		for _, p := range f.HostMounts {
+			cfg.Nodes[i].ExtraMounts = append(cfg.Nodes[i].ExtraMounts, v1alpha4.Mount{HostPath: p, ContainerPath: p})
+		}
+	}
 	v1alpha4.SetDefaultsCluster(cfg)
 	return cfg, nil
 }
