@@ -8,6 +8,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Pre-stable releases (`v0.x.y`)
 make no API-stability promise.
 
+## [0.8.0](https://github.com/blairham/kind-aws/compare/v0.7.0...v0.8.0) (2026-12-18)
+
+
+### Added
+
+* RDS for PostgreSQL, with IAM database authentication as RDS does it ([#85](https://github.com/blairham/kind-aws/issues/85)) ([8aa9bb7](https://github.com/blairham/kind-aws/commit/8aa9bb76ea1d79fbb03ad86b68de750feecb1ac9)), closes [#52](https://github.com/blairham/kind-aws/issues/52)
+
 ## [0.7.0](https://github.com/blairham/kind-aws/compare/v0.6.0...v0.7.0) (2026-12-17)
 
 
