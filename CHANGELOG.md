@@ -8,6 +8,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Pre-stable releases (`v0.x.y`)
 make no API-stability promise.
 
+## [0.10.0](https://github.com/blairham/kind-aws/compare/v0.9.0...v0.10.0) (2026-12-19)
+
+
+### Added
+
+* Pod Identity, credentials and the CA for a provider target's project ([#92](https://github.com/blairham/kind-aws/issues/92)) ([a7da0de](https://github.com/blairham/kind-aws/commit/a7da0ded1429ea131af899ef00b39ccb001e0786))
+
 ## [0.9.0](https://github.com/blairham/kind-aws/compare/v0.8.0...v0.9.0) (2026-12-18)
 
 
