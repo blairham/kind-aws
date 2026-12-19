@@ -367,7 +367,9 @@ func (f *File) validateAssociations() []error {
 			errs = append(errs, fmt.Errorf("podIdentity %s: the service account has two associations; EKS allows one", a.Key()))
 		}
 		seen[a.Key()] = true
-		if a.S3 != nil && f.S3 == nil {
+		// One with an S3 endpoint of its own grants access there (a services
+		// instance), not in this file's S3.
+		if a.S3 != nil && f.S3 == nil && a.S3Endpoint == "" {
 			errs = append(errs, fmt.Errorf("podIdentity %s: grants S3 access but there is no s3: section", a.Key()))
 		}
 	}

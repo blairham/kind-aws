@@ -738,6 +738,9 @@ func podIdentityFor(
 	keys := make([]string, 0, len(f.PodIdentity))
 	for _, a := range f.PodIdentity {
 		a.S3Endpoint = addons.InstanceS3Endpoint(f, ns)
+		// rds-db:connect is the instance's localiam's, which reads this file:
+		// the cluster's own RDS instances are not the project's.
+		a.RDS = nil
 		want = append(want, a)
 		keys = append(keys, a.Key())
 	}

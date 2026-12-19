@@ -51,8 +51,14 @@ is always generated under `kind-aws`.
   instance stays empty) and mounts the home directory (`config.File.HostMounts`, never set by the
   CLI). It never re-installs a cluster that has no `kind-aws-owner` record: one `kind-aws create` made
   would lose its own instance. `Install`/`Uninstall` are the services layer in the project's
-  namespace. Ownership (`otherUsers`) is recomputed from the cluster on every `Ensure` and `Delete`,
-  never trusted from the handle. A file with `context:` is services-only (`config.File.Adopted`),
+  namespace. On a kind-aws cluster `Install` also makes the file's `podIdentity:` entries runtime
+  associations (`podIdentityFor`), each with its own `S3Endpoint` (the instance's, which the webhook gives
+  its pods in place of the cluster's), and installs the instance with the cluster's session key
+  (`Instance.SessionKey`), so its SeaweedFS and localiam accept sessions beside the static keys. The
+  associations it made are the `kind-aws-project` ConfigMap's `associations` (`addons.ReplaceRuntime`).
+  An upgrade re-installs from the cluster's saved file (`installedOr`), never the joining project's.
+  Ownership (`otherUsers`) is recomputed from the cluster on every `Ensure` and `Delete`, never trusted
+  from the handle. A file with `context:` is services-only (`config.File.Adopted`),
   and `config.Load` refuses it.
 - `internal/cluster` — kind cluster creation (node groups → workers with labels and kubeadm taints) and image loading.
 - `internal/addons` — every add-on's objects, applied with server-side apply (field manager `kind-aws`). Every data

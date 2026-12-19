@@ -148,6 +148,19 @@ targets:
   it for this project and no other project or services instance is using it. Who uses a cluster is
   recorded in it: the `kind-aws-owner` ConfigMap in the `kind-aws` namespace, and a `kind-aws-project`
   ConfigMap beside each instance.
+- **Pod Identity**: on a cluster kind-aws made (by the provider or by `kind-aws create`), the file's
+  `podIdentity:` entries become runtime associations, as `kind-aws pod-identity create` makes, so a
+  pod with the service account gets its own session exactly as on EKS. Its `AWS_ENDPOINT_URL_S3` is
+  the project's own S3, and the project's S3 and RDS IAM accept those sessions as well as the
+  instance's static keys. The associations a project made are listed in its `kind-aws-project`
+  ConfigMap: a re-install replaces them, `down -v` deletes them, and one somebody else made for the
+  same service account is refused. On any other cluster the static keys stand in.
+- `describe` names where each service keeps its credentials (the RDS master password, an
+  ElastiCache AUTH token, MSK's SCRAM users) and the instance's CA, as Secrets in the project's
+  namespace. It never shows a credential's value.
+- When a newer kind-aws ensures a shared cluster, it upgrades the cluster-wide pieces from the file
+  the cluster was installed from (its `kind-aws-config` Secret), never from the file of whichever
+  project ensures it next.
 - The compose files may interpolate the file's names: `KIND_AWS_RDS_<ID>_ENDPOINT` and `_PORT`,
   `KIND_AWS_ELASTICACHE_<ID>_PRIMARY_ENDPOINT` and `_READER_ENDPOINT`, `KIND_AWS_MSK_<NAME>_BOOTSTRAP`
   and `KIND_AWS_S3_<BUCKET>_NAME`. Here `<ID>` is the resource's identifier, uppercased, with `-` and
