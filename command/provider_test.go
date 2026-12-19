@@ -4,7 +4,9 @@
 package command
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
@@ -277,5 +279,57 @@ func TestDescribeReadiness(t *testing.T) {
 	ready.Workloads[0].Ready = 0
 	if describeInstance(f, "shop", ready).GetServices()[0].GetReady() {
 		t.Error("a stand-in with no ready replica is reported ready")
+	}
+}
+
+// Credentials are references into the instance's namespace, never values.
+func TestDescribeReportsCredentialReferences(t *testing.T) {
+	f := &config.File{
+		RDS: []config.RDS{{Endpoint: "orders.abc.us-east-1.rds.amazonaws.com", MasterPassword: "s3cret-pw"}},
+		ElastiCache: []config.ElastiCache{
+			{PrimaryEndpoint: "master.cache.abc.use1.cache.amazonaws.com", AuthToken: "s3cret-token"},
+		},
+	}
+	r := describeInstance(f, "shop", &addons.Status{})
+	if ca := r.GetCa(); ca.GetNamespace() != "shop" || ca.GetName() != addons.CASecret {
+		t.Errorf("ca = %v, want the instance's %s", ca, addons.CASecret)
+	}
+	for _, s := range r.GetServices() {
+		if len(s.GetCredentials()) != 1 || s.GetCredentials()[0].GetNamespace() != "shop" ||
+			s.GetCredentials()[0].GetName() == "" {
+			t.Errorf("%s credentials = %v, want one reference in shop", s.GetType(), s.GetCredentials())
+		}
+	}
+	if out := r.String(); strings.Contains(out, "s3cret") {
+		t.Errorf("describe carries a credential's value: %s", out)
+	}
+	f.ElastiCache[0].AuthToken = ""
+	if c := describeInstance(f, "shop", &addons.Status{}).GetServices()[1].GetCredentials(); len(c) != 0 {
+		t.Errorf("a group with no AUTH token reports credentials %v", c)
+	}
+}
+
+// A newer kind-aws upgrading a shared cluster installs from what the cluster
+// was installed from, not from the joining project's file.
+func TestUpgradeUsesTheInstalledFile(t *testing.T) {
+	saved, err := json.Marshal(
+		map[string]any{"file": &config.File{Name: "shared", ECR: &config.ECR{Port: 5001}}, "image": "i"},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: addons.ClusterConfigSecret, Namespace: addons.Namespace},
+		Data:       map[string][]byte{"config.json": saved},
+	}
+	joining := &config.File{Name: "shared", ECR: &config.ECR{Port: 5999}, HostMounts: []string{"/home/x"}}
+	var w bytes.Buffer
+	got := installedOr(context.Background(), &w, &kube.Client{CS: fake.NewClientset(secret)}, joining)
+	if got.ECR == nil || got.ECR.Port != 5001 {
+		t.Errorf("upgraded from %+v, want the installed file's ECR (port 5001)", got.ECR)
+	}
+	got = installedOr(context.Background(), &w, &kube.Client{CS: fake.NewClientset()}, joining)
+	if got != joining || !strings.Contains(w.String(), "no recorded install") {
+		t.Errorf("with nothing recorded: %+v and %q, want this file and a warning", got, w.String())
 	}
 }

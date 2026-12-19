@@ -77,7 +77,13 @@ func instanceS3(ctx context.Context, w io.Writer, c *kube.Client, in Instance, f
 	if err != nil {
 		return err
 	}
-	return c.Apply(ctx, w, seaweedObjects(in, f.S3, ids, nil)...)
+	var iam []byte
+	if in.SessionKey != "" {
+		if iam, err = s3IAMConfig(&podidentity.Config{SessionKey: in.SessionKey}); err != nil {
+			return err
+		}
+	}
+	return c.Apply(ctx, w, seaweedObjects(in, f.S3, ids, iam)...)
 }
 
 // instanceS3Admin is the admin's keys in an instance's S3 config, and

@@ -37,6 +37,10 @@ type Instance struct {
 	// the instance has a CA of its own, a namespaced Issuer, so two
 	// instances never contend for one cluster-scoped name.
 	ClusterIssuer bool
+	// SessionKey, when set, is a kind-aws cluster's Pod Identity session key:
+	// the instance's S3 and RDS IAM then also accept the sessions its agent
+	// issues, beside the instance's static keys.
+	SessionKey string
 }
 
 // DefaultInstance is a kind-aws cluster's own install of the data services,

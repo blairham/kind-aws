@@ -121,6 +121,22 @@ func TestAServiceAccountHasOneAssociation(t *testing.T) {
 	}
 }
 
+// An S3 grant needs the file's S3, unless the association names an S3 of
+// its own: a kind-compose project's instance on a kind-aws cluster.
+func TestAnS3GrantNeedsAnS3(t *testing.T) {
+	f := &File{Name: "t", PodIdentity: []Association{
+		{Namespace: "app", ServiceAccount: "api", RoleARN: "arn:aws:iam::1:role/a", S3: &S3Access{Read: []string{"b"}}},
+	}}
+	f.defaults()
+	if err := f.Validate(); err == nil || !strings.Contains(err.Error(), "no s3: section") {
+		t.Fatalf("Validate() = %v, want the grant refused", err)
+	}
+	f.PodIdentity[0].S3Endpoint = "http://s3.app.svc.cluster.local:8333"
+	if err := f.Validate(); err != nil {
+		t.Fatalf("with its own S3: %v", err)
+	}
+}
+
 // An instance with IAM database authentication serves TLS from the CA, so the
 // CA comes with it; one without needs none.
 func TestIAMInstanceNeedsTheCA(t *testing.T) {

@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -55,7 +56,11 @@ const (
 	// projectConfigMap, in an instance's namespace, records the project
 	// and target that installed it.
 	projectConfigMap = "kind-aws-project"
-	outputPrefix     = "KIND_AWS_"
+	// associationsKey is the project ConfigMap's list of the runtime
+	// associations Install made, by key, so a re-install or Uninstall changes
+	// those and never one somebody else made.
+	associationsKey = "associations"
+	outputPrefix    = "KIND_AWS_"
 
 	ownerCreator = "creator"
 	ownerMounts  = "mounts"
@@ -115,14 +120,25 @@ func (*Provider) Install(req *targetv1.InstallRequest, s targetv1.TargetProvider
 	if req.GetCommon().GetDryRun() {
 		return nil
 	}
-	if err := addons.InstallServices(ctx, w, kc, f, addons.Instance{Namespace: ns}); err != nil {
+	made, err := projectAssociations(ctx, kc, ns)
+	if err != nil {
+		return err
+	}
+	in, keys, err := podIdentityFor(ctx, w, kc, f, ns, made)
+	if err != nil {
+		return err
+	}
+	if err := addons.InstallServices(ctx, w, kc, f, in); err != nil {
 		return err
 	}
 	// After the install, which records whether it created the namespace.
 	return kc.Apply(ctx, w, &corev1.ConfigMap{
 		TypeMeta:   metav1.TypeMeta{APIVersion: "v1", Kind: "ConfigMap"},
 		ObjectMeta: metav1.ObjectMeta{Name: projectConfigMap, Namespace: ns},
-		Data:       map[string]string{"project": req.GetCommon().GetProject(), "target": req.GetCommon().GetTarget()},
+		Data: map[string]string{
+			"project": req.GetCommon().GetProject(), "target": req.GetCommon().GetTarget(),
+			associationsKey: strings.Join(keys, ","),
+		},
 	})
 }
 
@@ -137,6 +153,15 @@ func (*Provider) Uninstall(req *targetv1.UninstallRequest, s targetv1.TargetProv
 	}
 	if common.GetDryRun() {
 		return nil
+	}
+	made, err := projectAssociations(ctx, kc, ns)
+	if err != nil {
+		return err
+	}
+	if len(made) > 0 {
+		if _, cerr := addons.ChangeAssociations(ctx, w, kc, addons.ReplaceRuntime(made, nil)); cerr != nil {
+			return cerr
+		}
 	}
 	if uerr := addons.UninstallServices(ctx, w, kc, ns); uerr != nil {
 		return uerr
@@ -224,8 +249,16 @@ func describeInstance(f *config.File, ns string, st *addons.Status) *targetv1.De
 	add := func(typ, name string, eps ...*targetv1.Endpoint) {
 		r.Services = append(r.Services, &targetv1.Service{Type: typ, Name: name, Ready: ready, Endpoints: eps})
 	}
+	// credential attaches a reference (never the value) to the service just added.
+	credential := func(s addons.SecretRef) {
+		last := r.Services[len(r.Services)-1]
+		last.Credentials = append(last.Credentials, &targetv1.SecretRef{Namespace: ns, Name: s.Name, Keys: s.Keys})
+	}
+	ca := addons.InstanceCA()
+	r.Ca = &targetv1.SecretRef{Namespace: ns, Name: ca.Name, Keys: ca.Keys}
 	for _, d := range f.RDS {
 		add("rds", d.Identifier(), &targetv1.Endpoint{Role: "primary", Host: d.Endpoint, Port: port(d.Port)})
+		credential(addons.RDSCredentials(d))
 	}
 	for _, e := range f.ElastiCache {
 		eps := []*targetv1.Endpoint{
@@ -238,6 +271,9 @@ func describeInstance(f *config.File, ns string, st *addons.Status) *targetv1.De
 			)
 		}
 		add("elasticache", e.ReplicationGroupID(), eps...)
+		if s, ok := addons.ElastiCacheCredentials(e); ok {
+			credential(s)
+		}
 	}
 	for _, m := range f.MSK {
 		var eps []*targetv1.Endpoint
@@ -250,6 +286,9 @@ func describeInstance(f *config.File, ns string, st *addons.Status) *targetv1.De
 			eps = append(eps, &targetv1.Endpoint{Role: "broker", Host: host, Port: uint32(n), Tls: !m.PlaintextListener()})
 		}
 		add("msk", m.ClusterName, eps...)
+		if s, ok := addons.MSKCredentials(m); ok {
+			credential(s)
+		}
 	}
 	if f.S3 != nil {
 		for _, b := range f.S3.Buckets {
@@ -429,7 +468,8 @@ func joinCluster(ctx context.Context, w *eventWriter, host *kube.Client, rec *co
 			base.Name, err, rec.Data[ownerCreator])
 	}
 	rec.Data[userKey(common)] = member(common)
-	if rec.ResourceVersion == "" {
+	created := rec.ResourceVersion == ""
+	if created {
 		reinstall = true
 		if aerr := host.Apply(ctx, w, &corev1.Namespace{
 			TypeMeta:   metav1.TypeMeta{APIVersion: "v1", Kind: "Namespace"},
@@ -448,7 +488,11 @@ func joinCluster(ctx context.Context, w *eventWriter, host *kube.Client, rec *co
 	if !reinstall {
 		return nil
 	}
-	if ierr := install(ctx, w, base, cl, InstallOptions{}); ierr != nil {
+	from := base
+	if !created {
+		from = installedOr(ctx, w, host, base)
+	}
+	if ierr := install(ctx, w, from, cl, InstallOptions{}); ierr != nil {
 		return ierr
 	}
 	rec.Data[ownerVersion] = Version
@@ -637,4 +681,77 @@ func s3HostPort(u string) (string, uint32, bool) {
 		return "", 0, false
 	}
 	return host, uint32(n), true
+}
+
+// installedOr is the file to upgrade a shared cluster's components from: the
+// one its last install applied, which its creator's project chose, never the
+// file of whichever project ensures it next. A cluster with none recorded (its
+// first install failed early) takes base.
+func installedOr(ctx context.Context, w io.Writer, host *kube.Client, base *config.File) *config.File {
+	saved, err := addons.InstalledConfig(ctx, host)
+	if err != nil {
+		output.Progress(
+			w,
+			"warning: kind cluster %s has no recorded install (%v); upgrading it from this file",
+			base.Name,
+			err,
+		)
+		return base
+	}
+	f := clusterFile(saved)
+	f.HostMounts = base.HostMounts
+	return f
+}
+
+// projectAssociations are the runtime associations an earlier Install made
+// for the project in ns.
+func projectAssociations(ctx context.Context, kc *kube.Client, ns string) ([]string, error) {
+	cm, err := kc.CS.CoreV1().ConfigMaps(ns).Get(ctx, projectConfigMap, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if v := cm.Data[associationsKey]; v != "" {
+		return strings.Split(v, ","), nil
+	}
+	return nil, nil
+}
+
+// podIdentityFor is the instance to install into ns and the associations it
+// leaves the project holding. On a cluster kind-aws made, the file's
+// podIdentity entries become runtime associations whose pods are given the
+// instance's S3, and the instance accepts the sessions the cluster's agent
+// issues, as an EKS cluster's pods reach AWS. Anywhere else the instance's
+// static keys stand in, and no association is made.
+func podIdentityFor(
+	ctx context.Context, w io.Writer, kc *kube.Client, f *config.File, ns string, made []string,
+) (addons.Instance, []string, error) {
+	in := addons.Instance{Namespace: ns}
+	if _, err := addons.InstalledConfig(ctx, kc); errors.Is(err, addons.ErrNoPodIdentity) {
+		return in, nil, nil
+	} else if err != nil {
+		return in, nil, err
+	}
+	want := make([]config.Association, 0, len(f.PodIdentity))
+	keys := make([]string, 0, len(f.PodIdentity))
+	for _, a := range f.PodIdentity {
+		a.S3Endpoint = addons.InstanceS3Endpoint(f, ns)
+		// rds-db:connect is the instance's localiam's, which reads this file:
+		// the cluster's own RDS instances are not the project's.
+		a.RDS = nil
+		want = append(want, a)
+		keys = append(keys, a.Key())
+	}
+	// Made first: a cluster with no association yet has no Pod Identity, and
+	// gets its session key with the first one.
+	if len(want) > 0 || len(made) > 0 {
+		if _, err := addons.ChangeAssociations(ctx, w, kc, addons.ReplaceRuntime(made, want)); err != nil {
+			return in, nil, err
+		}
+	}
+	key, err := addons.SessionKey(ctx, kc)
+	in.SessionKey = key
+	return in, keys, err
 }

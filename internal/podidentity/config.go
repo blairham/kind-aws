@@ -76,6 +76,8 @@ type Association struct {
 	// Runtime is set for an association made with kind-aws pod-identity
 	// create rather than declared in kind-aws.yml.
 	Runtime bool `json:"runtime,omitempty"`
+	// S3Endpoint, when set, is given to its pods in place of Config.S3Endpoint.
+	S3Endpoint string `json:"s3Endpoint,omitempty"`
 	// S3 is what the role may do in the S3 stand-in, which each session
 	// carries as its session policy (SessionPolicy).
 	S3 *config.S3Access `json:"s3,omitempty"`
