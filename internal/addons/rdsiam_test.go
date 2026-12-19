@@ -135,11 +135,12 @@ func TestInstanceWithoutIAMHasNoLocalIAM(t *testing.T) {
 }
 
 // On a kind-aws cluster (a session key) localiam is told every association's
-// service and no key, whatever keys it is given: a session is the only
-// credential an instance accepts.
+// service with no key, so it accepts the agent's sessions. The cluster's own
+// instance has no static keys; one a kind-compose project installs there
+// (kind-aws#89) keeps them beside the sessions.
 func TestAKindAWSInstanceHoldsServicesNotKeys(t *testing.T) {
 	f, r := iamTestFile()
-	data, specs, err := localiamData(f, r, iamTestKeys(), testSessionKey)
+	data, specs, err := localiamData(f, r, nil, testSessionKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,6 +149,14 @@ func TestAKindAWSInstanceHoldsServicesNotKeys(t *testing.T) {
 	}
 	if len(specs) != 2 || string(data[sessionKeyFile]) != testSessionKey {
 		t.Errorf("specs %v, session key %q", specs, data[sessionKeyFile])
+	}
+	withKeys, _, err := localiamData(f, r, iamTestKeys(), testSessionKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := string(withKeys[principalsFile])
+	if !strings.Contains(p, "ASIAKINDAWSAPI") || strings.Count(p, `"service":"app.api"`) != 2 {
+		t.Errorf("with keys too, principals %s: want each key and each keyless service", p)
 	}
 }
 

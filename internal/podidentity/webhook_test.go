@@ -37,7 +37,7 @@ func TestInjectPointsPodsAtTheSTSStandIn(t *testing.T) {
 		Containers:     []corev1.Container{{Name: "app"}},
 		InitContainers: []corev1.Container{{Name: "migrate"}},
 	}}
-	if !Inject(pod, &Config{Region: "us-east-1", STSEndpoint: ep}) {
+	if !Inject(pod, &Config{Region: "us-east-1", STSEndpoint: ep}, nil) {
 		t.Fatal("not injected")
 	}
 	for _, c := range append(pod.Spec.Containers, pod.Spec.InitContainers...) {
@@ -53,7 +53,7 @@ func TestInjectKeepsAContainersOwnSTSEndpoint(t *testing.T) {
 	pod := &corev1.Pod{Spec: corev1.PodSpec{Containers: []corev1.Container{
 		{Name: "own", Env: []corev1.EnvVar{{Name: "AWS_ENDPOINT_URL_STS", Value: "http://mine"}}},
 	}}}
-	Inject(pod, &Config{STSEndpoint: "http://sts.kind-aws.svc.cluster.local"})
+	Inject(pod, &Config{STSEndpoint: "http://sts.kind-aws.svc.cluster.local"}, nil)
 	if got := envOf(pod.Spec.Containers[0])["AWS_ENDPOINT_URL_STS"]; got != "http://mine" {
 		t.Errorf("own endpoint replaced: %q", got)
 	}
@@ -68,7 +68,7 @@ func TestInjectKeepsAContainersOwnSTSEndpoint(t *testing.T) {
 	}
 
 	bare := &corev1.Pod{Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "app"}}}}
-	Inject(bare, &Config{})
+	Inject(bare, &Config{}, nil)
 	if _, ok := envOf(bare.Spec.Containers[0])["AWS_ENDPOINT_URL_STS"]; ok {
 		t.Error("AWS_ENDPOINT_URL_STS set without a stand-in")
 	}
@@ -116,5 +116,25 @@ func TestARequestCannotForgeALogEntry(t *testing.T) {
 				t.Errorf("the request broke the log line:\n%s", got)
 			}
 		})
+	}
+}
+
+// An association with an S3 endpoint of its own (a kind-compose project's
+// instance) points its pods there instead of at the cluster's S3.
+func TestInjectUsesTheAssociationsS3Endpoint(t *testing.T) {
+	cfg := &Config{Region: "us-east-1", S3Endpoint: "http://s3.kind-aws.svc.cluster.local:8333"}
+	for _, tc := range []struct {
+		a    *Association
+		want string
+	}{
+		{&Association{S3Endpoint: "http://s3.shop.svc.cluster.local:8333"}, "http://s3.shop.svc.cluster.local:8333"},
+		{&Association{}, cfg.S3Endpoint},
+		{nil, cfg.S3Endpoint},
+	} {
+		pod := &corev1.Pod{Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "app"}}}}
+		Inject(pod, cfg, tc.a)
+		if got := envOf(pod.Spec.Containers[0])["AWS_ENDPOINT_URL_S3"]; got != tc.want {
+			t.Errorf("association %+v: AWS_ENDPOINT_URL_S3 = %q, want %q", tc.a, got, tc.want)
+		}
 	}
 }

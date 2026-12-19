@@ -85,7 +85,7 @@ func (h *Webhook) mutate(ctx context.Context, req *admissionv1.AdmissionRequest)
 	if !ok {
 		return nil, nil
 	}
-	if !Inject(&pod, cfg) {
+	if !Inject(&pod, cfg, a) {
 		return nil, nil
 	}
 	h.Log.Printf("pod %q/%q (service account %q): role %s", ns, podName(&pod), sa, a.RoleARN)
@@ -112,8 +112,9 @@ func podName(p *corev1.Pod) string {
 
 // Inject adds EKS Pod Identity's environment and token volume to a pod, the
 // way EKS's webhook does, plus the endpoints of the S3 and STS stand-ins. It reports
-// false when the pod already has them.
-func Inject(pod *corev1.Pod, cfg *Config) bool {
+// false when the pod already has them. a is the pod's association, whose own
+// S3 endpoint, when it has one, replaces the cluster's.
+func Inject(pod *corev1.Pod, cfg *Config, a *Association) bool {
 	for _, v := range pod.Spec.Volumes {
 		if v.Name == TokenVolume {
 			return false
@@ -135,8 +136,12 @@ func Inject(pod *corev1.Pod, cfg *Config) bool {
 		{Name: "AWS_CONTAINER_CREDENTIALS_FULL_URI", Value: CredentialsURI},
 		{Name: "AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE", Value: TokenDir + "/" + TokenFile},
 	}
-	if cfg.S3Endpoint != "" {
-		env = append(env, corev1.EnvVar{Name: "AWS_ENDPOINT_URL_S3", Value: cfg.S3Endpoint})
+	s3 := cfg.S3Endpoint
+	if a != nil && a.S3Endpoint != "" {
+		s3 = a.S3Endpoint
+	}
+	if s3 != "" {
+		env = append(env, corev1.EnvVar{Name: "AWS_ENDPOINT_URL_S3", Value: s3})
 	}
 	// The STS stand-in: without it, aws sts get-caller-identity sends these
 	// keys to real STS. Every current SDK and the AWS CLI read it.

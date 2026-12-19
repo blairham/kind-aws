@@ -212,6 +212,10 @@ type Association struct {
 	Namespace      string     `json:"namespace"`
 	ServiceAccount string     `json:"serviceAccount"`
 	RoleARN        string     `json:"roleArn"`
+	// S3Endpoint is the S3 stand-in this association's pods are given as
+	// AWS_ENDPOINT_URL_S3, when it is not the cluster's own: kind-compose's
+	// provider target points a project's pods at its own instance.
+	S3Endpoint string `json:"s3Endpoint,omitempty"`
 }
 
 // S3Access is what the role may do in the S3 stand-in.

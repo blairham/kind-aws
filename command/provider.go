@@ -56,7 +56,11 @@ const (
 	// projectConfigMap, in an instance's namespace, records the project
 	// and target that installed it.
 	projectConfigMap = "kind-aws-project"
-	outputPrefix     = "KIND_AWS_"
+	// associationsKey is the project ConfigMap's list of the runtime
+	// associations Install made, by key, so a re-install or Uninstall changes
+	// those and never one somebody else made.
+	associationsKey = "associations"
+	outputPrefix    = "KIND_AWS_"
 
 	ownerCreator = "creator"
 	ownerMounts  = "mounts"
@@ -116,14 +120,25 @@ func (*Provider) Install(req *targetv1.InstallRequest, s targetv1.TargetProvider
 	if req.GetCommon().GetDryRun() {
 		return nil
 	}
-	if err := addons.InstallServices(ctx, w, kc, f, addons.Instance{Namespace: ns}); err != nil {
+	made, err := projectAssociations(ctx, kc, ns)
+	if err != nil {
+		return err
+	}
+	in, keys, err := podIdentityFor(ctx, w, kc, f, ns, made)
+	if err != nil {
+		return err
+	}
+	if err := addons.InstallServices(ctx, w, kc, f, in); err != nil {
 		return err
 	}
 	// After the install, which records whether it created the namespace.
 	return kc.Apply(ctx, w, &corev1.ConfigMap{
 		TypeMeta:   metav1.TypeMeta{APIVersion: "v1", Kind: "ConfigMap"},
 		ObjectMeta: metav1.ObjectMeta{Name: projectConfigMap, Namespace: ns},
-		Data:       map[string]string{"project": req.GetCommon().GetProject(), "target": req.GetCommon().GetTarget()},
+		Data: map[string]string{
+			"project": req.GetCommon().GetProject(), "target": req.GetCommon().GetTarget(),
+			associationsKey: strings.Join(keys, ","),
+		},
 	})
 }
 
@@ -138,6 +153,15 @@ func (*Provider) Uninstall(req *targetv1.UninstallRequest, s targetv1.TargetProv
 	}
 	if common.GetDryRun() {
 		return nil
+	}
+	made, err := projectAssociations(ctx, kc, ns)
+	if err != nil {
+		return err
+	}
+	if len(made) > 0 {
+		if _, cerr := addons.ChangeAssociations(ctx, w, kc, addons.ReplaceRuntime(made, nil)); cerr != nil {
+			return cerr
+		}
 	}
 	if uerr := addons.UninstallServices(ctx, w, kc, ns); uerr != nil {
 		return uerr
@@ -677,4 +701,54 @@ func installedOr(ctx context.Context, w io.Writer, host *kube.Client, base *conf
 	f := clusterFile(saved)
 	f.HostMounts = base.HostMounts
 	return f
+}
+
+// projectAssociations are the runtime associations an earlier Install made
+// for the project in ns.
+func projectAssociations(ctx context.Context, kc *kube.Client, ns string) ([]string, error) {
+	cm, err := kc.CS.CoreV1().ConfigMaps(ns).Get(ctx, projectConfigMap, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if v := cm.Data[associationsKey]; v != "" {
+		return strings.Split(v, ","), nil
+	}
+	return nil, nil
+}
+
+// podIdentityFor is the instance to install into ns and the associations it
+// leaves the project holding. On a cluster kind-aws made, the file's
+// podIdentity entries become runtime associations whose pods are given the
+// instance's S3, and the instance accepts the sessions the cluster's agent
+// issues, as an EKS cluster's pods reach AWS. Anywhere else the instance's
+// static keys stand in, and no association is made.
+func podIdentityFor(
+	ctx context.Context, w io.Writer, kc *kube.Client, f *config.File, ns string, made []string,
+) (addons.Instance, []string, error) {
+	in := addons.Instance{Namespace: ns}
+	if _, err := addons.InstalledConfig(ctx, kc); errors.Is(err, addons.ErrNoPodIdentity) {
+		return in, nil, nil
+	} else if err != nil {
+		return in, nil, err
+	}
+	want := make([]config.Association, 0, len(f.PodIdentity))
+	keys := make([]string, 0, len(f.PodIdentity))
+	for _, a := range f.PodIdentity {
+		a.S3Endpoint = addons.InstanceS3Endpoint(f, ns)
+		want = append(want, a)
+		keys = append(keys, a.Key())
+	}
+	// Made first: a cluster with no association yet has no Pod Identity, and
+	// gets its session key with the first one.
+	if len(want) > 0 || len(made) > 0 {
+		if _, err := addons.ChangeAssociations(ctx, w, kc, addons.ReplaceRuntime(made, want)); err != nil {
+			return in, nil, err
+		}
+	}
+	key, err := addons.SessionKey(ctx, kc)
+	in.SessionKey = key
+	return in, keys, err
 }

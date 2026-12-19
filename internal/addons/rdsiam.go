@@ -173,9 +173,11 @@ func serviceName(a config.Association) string { return a.Namespace + "." + a.Ser
 func localiamData(
 	f *config.File, r config.RDS, keys iamKeys, sessionKey string,
 ) (data, specs map[string][]byte, err error) {
+	// Static keys (a services instance), sessions (a kind-aws cluster), or
+	// both (an instance on a kind-aws cluster).
 	principals := keyPrincipals(f, keys)
 	if sessionKey != "" {
-		principals = servicePrincipals(f)
+		principals = append(principals, servicePrincipals(f)...)
 	}
 	data, specs = map[string][]byte{}, map[string][]byte{}
 	for _, a := range f.PodIdentity {
