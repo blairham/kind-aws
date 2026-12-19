@@ -258,3 +258,10 @@ func Delete(id string) Change {
 		}), nil
 	}
 }
+
+// InstalledConfig is the file the cluster's last install applied (kind-aws.yml
+// as declared, without runtime associations).
+func InstalledConfig(ctx context.Context, c *kube.Client) (*config.File, error) {
+	f, _, err := loadClusterConfig(ctx, c)
+	return f, err
+}

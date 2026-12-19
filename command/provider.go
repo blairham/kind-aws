@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -224,8 +225,16 @@ func describeInstance(f *config.File, ns string, st *addons.Status) *targetv1.De
 	add := func(typ, name string, eps ...*targetv1.Endpoint) {
 		r.Services = append(r.Services, &targetv1.Service{Type: typ, Name: name, Ready: ready, Endpoints: eps})
 	}
+	// credential attaches a reference (never the value) to the service just added.
+	credential := func(s addons.SecretRef) {
+		last := r.Services[len(r.Services)-1]
+		last.Credentials = append(last.Credentials, &targetv1.SecretRef{Namespace: ns, Name: s.Name, Keys: s.Keys})
+	}
+	ca := addons.InstanceCA()
+	r.Ca = &targetv1.SecretRef{Namespace: ns, Name: ca.Name, Keys: ca.Keys}
 	for _, d := range f.RDS {
 		add("rds", d.Identifier(), &targetv1.Endpoint{Role: "primary", Host: d.Endpoint, Port: port(d.Port)})
+		credential(addons.RDSCredentials(d))
 	}
 	for _, e := range f.ElastiCache {
 		eps := []*targetv1.Endpoint{
@@ -238,6 +247,9 @@ func describeInstance(f *config.File, ns string, st *addons.Status) *targetv1.De
 			)
 		}
 		add("elasticache", e.ReplicationGroupID(), eps...)
+		if s, ok := addons.ElastiCacheCredentials(e); ok {
+			credential(s)
+		}
 	}
 	for _, m := range f.MSK {
 		var eps []*targetv1.Endpoint
@@ -250,6 +262,9 @@ func describeInstance(f *config.File, ns string, st *addons.Status) *targetv1.De
 			eps = append(eps, &targetv1.Endpoint{Role: "broker", Host: host, Port: uint32(n), Tls: !m.PlaintextListener()})
 		}
 		add("msk", m.ClusterName, eps...)
+		if s, ok := addons.MSKCredentials(m); ok {
+			credential(s)
+		}
 	}
 	if f.S3 != nil {
 		for _, b := range f.S3.Buckets {
@@ -429,7 +444,8 @@ func joinCluster(ctx context.Context, w *eventWriter, host *kube.Client, rec *co
 			base.Name, err, rec.Data[ownerCreator])
 	}
 	rec.Data[userKey(common)] = member(common)
-	if rec.ResourceVersion == "" {
+	created := rec.ResourceVersion == ""
+	if created {
 		reinstall = true
 		if aerr := host.Apply(ctx, w, &corev1.Namespace{
 			TypeMeta:   metav1.TypeMeta{APIVersion: "v1", Kind: "Namespace"},
@@ -448,7 +464,11 @@ func joinCluster(ctx context.Context, w *eventWriter, host *kube.Client, rec *co
 	if !reinstall {
 		return nil
 	}
-	if ierr := install(ctx, w, base, cl, InstallOptions{}); ierr != nil {
+	from := base
+	if !created {
+		from = installedOr(ctx, w, host, base)
+	}
+	if ierr := install(ctx, w, from, cl, InstallOptions{}); ierr != nil {
 		return ierr
 	}
 	rec.Data[ownerVersion] = Version
@@ -637,4 +657,24 @@ func s3HostPort(u string) (string, uint32, bool) {
 		return "", 0, false
 	}
 	return host, uint32(n), true
+}
+
+// installedOr is the file to upgrade a shared cluster's components from: the
+// one its last install applied, which its creator's project chose, never the
+// file of whichever project ensures it next. A cluster with none recorded (its
+// first install failed early) takes base.
+func installedOr(ctx context.Context, w io.Writer, host *kube.Client, base *config.File) *config.File {
+	saved, err := addons.InstalledConfig(ctx, host)
+	if err != nil {
+		output.Progress(
+			w,
+			"warning: kind cluster %s has no recorded install (%v); upgrading it from this file",
+			base.Name,
+			err,
+		)
+		return base
+	}
+	f := clusterFile(saved)
+	f.HostMounts = base.HostMounts
+	return f
 }
