@@ -348,3 +348,39 @@ func TestOutputsNameTheProjectsS3Endpoint(t *testing.T) {
 		t.Error("an S3 endpoint with no s3:")
 	}
 }
+
+// Under a vcluster an association names the ServiceAccount's host copy, in
+// the vcluster's host namespace; anywhere else it is as the file says.
+func TestAssociationsUnderAVClusterNameTheHostCopy(t *testing.T) {
+	a := config.Association{Namespace: "shop", ServiceAccount: "api", RoleARN: "arn:aws:iam::000000000000:role/api"}
+	if got := onHost(a, nil); got.Key() != "shop/api" {
+		t.Errorf("no vcluster: %s", got.Key())
+	}
+	vc := &targetv1.VCluster{Host: &targetv1.Kube{Context: "kind-shared", Namespace: "shop-host"}, Name: "vc"}
+	got := onHost(a, vc)
+	if got.Key() != "shop-host/api-x-shop-x-vc" || got.RoleARN != a.RoleARN {
+		t.Errorf("under a vcluster: %s (%s)", got.Key(), got.RoleARN)
+	}
+	if _, err := podIdentityCluster(
+		nil,
+		&targetv1.VCluster{Host: &targetv1.Kube{}, Name: "vc"},
+	); status.Code(
+		err,
+	) != codes.InvalidArgument {
+		t.Errorf("a vcluster with no host namespace: %v", err)
+	}
+}
+
+// Install makes the ServiceAccounts the podIdentity entries name in its
+// namespace, once each, and none elsewhere.
+func TestServiceAccountsInTheNamespace(t *testing.T) {
+	f := &config.File{PodIdentity: []config.Association{
+		{Namespace: "shop", ServiceAccount: "api"},
+		{Namespace: "other", ServiceAccount: "batch"},
+		{Namespace: "shop", ServiceAccount: "api"},
+		{Namespace: "shop", ServiceAccount: "reader"},
+	}}
+	if got := serviceAccountsIn(f, "shop"); !slices.Equal(got, []string{"api", "reader"}) {
+		t.Errorf("serviceAccountsIn = %v", got)
+	}
+}

@@ -138,3 +138,23 @@ func TestInjectUsesTheAssociationsS3Endpoint(t *testing.T) {
 		}
 	}
 }
+
+// An association with an STS endpoint of its own (a project in a vcluster,
+// which cannot resolve the cluster's) points its pods there.
+func TestInjectUsesTheAssociationsSTSEndpoint(t *testing.T) {
+	cfg := &Config{Region: "us-east-1", STSEndpoint: "http://sts.kind-aws.svc.cluster.local"}
+	for _, tc := range []struct {
+		a    *Association
+		want string
+	}{
+		{&Association{STSEndpoint: "http://sts.shop.svc.cluster.local"}, "http://sts.shop.svc.cluster.local"},
+		{&Association{}, cfg.STSEndpoint},
+		{nil, cfg.STSEndpoint},
+	} {
+		pod := &corev1.Pod{Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "app"}}}}
+		Inject(pod, cfg, tc.a)
+		if got := envOf(pod.Spec.Containers[0])["AWS_ENDPOINT_URL_STS"]; got != tc.want {
+			t.Errorf("association %+v: AWS_ENDPOINT_URL_STS = %q, want %q", tc.a, got, tc.want)
+		}
+	}
+}

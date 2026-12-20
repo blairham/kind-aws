@@ -216,6 +216,10 @@ type Association struct {
 	// AWS_ENDPOINT_URL_S3, when it is not the cluster's own: kind-compose's
 	// provider target points a project's pods at its own instance.
 	S3Endpoint string `json:"s3Endpoint,omitempty"`
+	// STSEndpoint is the STS stand-in its pods are given as
+	// AWS_ENDPOINT_URL_STS, when it is not the cluster's own: a project in a
+	// vcluster, which cannot resolve the cluster's, uses its instance's.
+	STSEndpoint string `json:"stsEndpoint,omitempty"`
 }
 
 // S3Access is what the role may do in the S3 stand-in.

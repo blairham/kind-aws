@@ -78,6 +78,8 @@ type Association struct {
 	Runtime bool `json:"runtime,omitempty"`
 	// S3Endpoint, when set, is given to its pods in place of Config.S3Endpoint.
 	S3Endpoint string `json:"s3Endpoint,omitempty"`
+	// STSEndpoint, when set, is given to its pods in place of Config.STSEndpoint.
+	STSEndpoint string `json:"stsEndpoint,omitempty"`
 	// S3 is what the role may do in the S3 stand-in, which each session
 	// carries as its session policy (SessionPolicy).
 	S3 *config.S3Access `json:"s3,omitempty"`

@@ -88,7 +88,7 @@ func sharedConfig(
 		as := podidentity.Association{
 			Namespace: a.Namespace, ServiceAccount: a.ServiceAccount, RoleARN: a.RoleARN, Runtime: isRuntime[a.Key()],
 			S3:         a.S3,
-			S3Endpoint: a.S3Endpoint,
+			S3Endpoint: a.S3Endpoint, STSEndpoint: a.STSEndpoint,
 		}
 		old, ok := prev.Find(a.Namespace, a.ServiceAccount)
 		// A deleted and re-created association is a new one, as on EKS: an

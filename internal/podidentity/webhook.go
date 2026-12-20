@@ -145,8 +145,12 @@ func Inject(pod *corev1.Pod, cfg *Config, a *Association) bool {
 	}
 	// The STS stand-in: without it, aws sts get-caller-identity sends these
 	// keys to real STS. Every current SDK and the AWS CLI read it.
-	if cfg.STSEndpoint != "" {
-		env = append(env, corev1.EnvVar{Name: "AWS_ENDPOINT_URL_STS", Value: cfg.STSEndpoint})
+	sts := cfg.STSEndpoint
+	if a != nil && a.STSEndpoint != "" {
+		sts = a.STSEndpoint
+	}
+	if sts != "" {
+		env = append(env, corev1.EnvVar{Name: "AWS_ENDPOINT_URL_STS", Value: sts})
 	}
 	mount := corev1.VolumeMount{Name: TokenVolume, MountPath: TokenDir, ReadOnly: true}
 	for _, cs := range [][]corev1.Container{pod.Spec.Containers, pod.Spec.InitContainers} {

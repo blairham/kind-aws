@@ -18,6 +18,7 @@ import (
 	"sync"
 
 	"github.com/blairham/kind-compose/pkg/plugin/targetv1"
+	"github.com/blairham/kind-compose/pkg/vcluster"
 	"golang.org/x/mod/semver"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -124,11 +125,18 @@ func (*Provider) Install(req *targetv1.InstallRequest, s targetv1.TargetProvider
 	if err != nil {
 		return err
 	}
-	in, keys, err := podIdentityFor(ctx, w, kc, f, ns, made)
+	pi, err := podIdentityCluster(kc, req.GetVcluster())
+	if err != nil {
+		return err
+	}
+	in, keys, err := podIdentityFor(ctx, w, pi, f, ns, made, req.GetVcluster())
 	if err != nil {
 		return err
 	}
 	if err := addons.InstallServices(ctx, w, kc, f, in); err != nil {
+		return err
+	}
+	if err := addons.EnsureServiceAccounts(ctx, w, kc, ns, serviceAccountsIn(f, ns)); err != nil {
 		return err
 	}
 	// After the install, which records whether it created the namespace.
@@ -159,7 +167,11 @@ func (*Provider) Uninstall(req *targetv1.UninstallRequest, s targetv1.TargetProv
 		return err
 	}
 	if len(made) > 0 {
-		if _, cerr := addons.ChangeAssociations(ctx, w, kc, addons.ReplaceRuntime(made, nil)); cerr != nil {
+		pi, perr := podIdentityCluster(kc, req.GetVcluster())
+		if perr != nil {
+			return perr
+		}
+		if _, cerr := addons.ChangeAssociations(ctx, w, pi, addons.ReplaceRuntime(made, nil)); cerr != nil {
 			return cerr
 		}
 	}
@@ -724,14 +736,54 @@ func projectAssociations(ctx context.Context, kc *kube.Client, ns string) ([]str
 	return nil, nil
 }
 
+// serviceAccountsIn are the ServiceAccounts the file's podIdentity entries
+// name in ns.
+func serviceAccountsIn(f *config.File, ns string) []string {
+	var out []string
+	for _, a := range f.PodIdentity {
+		if a.Namespace == ns && !slices.Contains(out, a.ServiceAccount) {
+			out = append(out, a.ServiceAccount)
+		}
+	}
+	return out
+}
+
+// podIdentityCluster is the cluster whose webhook and agent serve the
+// project's pods: the one the services go into, or under isolation: vcluster
+// the vcluster's host, where its pods run.
+func podIdentityCluster(into *kube.Client, vc *targetv1.VCluster) (*kube.Client, error) {
+	if vc == nil {
+		return into, nil
+	}
+	if vc.GetHost().GetNamespace() == "" || vc.GetName() == "" {
+		return nil, status.Error(codes.InvalidArgument, "a vcluster with no host namespace or name")
+	}
+	return clientFor(vc.GetHost().GetKubeconfig(), vc.GetHost().GetContext())
+}
+
+// onHost is a, for a pod in vc: the vcluster syncs its ServiceAccount to the
+// host namespace under the name vcluster.HostName gives, and its pods run as
+// that one there, so that is the one associated, as an association on EKS
+// names a host ServiceAccount. With no vcluster, a is unchanged.
+func onHost(a config.Association, vc *targetv1.VCluster) config.Association {
+	if vc == nil {
+		return a
+	}
+	a.ServiceAccount = vcluster.HostName(a.ServiceAccount, a.Namespace, vc.GetName())
+	a.Namespace = vc.GetHost().GetNamespace()
+	return a
+}
+
 // podIdentityFor is the instance to install into ns and the associations it
-// leaves the project holding. On a cluster kind-aws made, the file's
+// leaves the project holding, made on kc (podIdentityCluster), for the
+// ServiceAccounts' host copies under a vcluster (onHost). On a cluster kind-aws made, the file's
 // podIdentity entries become runtime associations whose pods are given the
 // instance's S3, and the instance accepts the sessions the cluster's agent
 // issues, as an EKS cluster's pods reach AWS. Anywhere else the instance's
 // static keys stand in, and no association is made.
 func podIdentityFor(
 	ctx context.Context, w io.Writer, kc *kube.Client, f *config.File, ns string, made []string,
+	vc *targetv1.VCluster,
 ) (addons.Instance, []string, error) {
 	in := addons.Instance{Namespace: ns}
 	if _, err := addons.InstalledConfig(ctx, kc); errors.Is(err, addons.ErrNoPodIdentity) {
@@ -746,6 +798,17 @@ func podIdentityFor(
 		// rds-db:connect is the instance's localiam's, which reads this file:
 		// the cluster's own RDS instances are not the project's.
 		a.RDS = nil
+		if vc != nil {
+			// The cluster's STS is not resolvable in a vcluster; the
+			// instance's is, and accepts the same sessions, which name the
+			// host copy.
+			a.STSEndpoint = addons.STSEndpoint(ns)
+			if in.SessionServices == nil {
+				in.SessionServices = map[string]string{}
+			}
+			in.SessionServices[a.Key()] = addons.SessionService(onHost(a, vc))
+		}
+		a = onHost(a, vc)
 		want = append(want, a)
 		keys = append(keys, a.Key())
 	}
