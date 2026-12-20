@@ -8,6 +8,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Pre-stable releases (`v0.x.y`)
 make no API-stability promise.
 
+## [0.11.0](https://github.com/blairham/kind-aws/compare/v0.10.0...v0.11.0) (2026-12-20)
+
+
+### Added
+
+* offer the project's S3 endpoint as KIND_AWS_S3_ENDPOINT ([#94](https://github.com/blairham/kind-aws/issues/94)) ([fa1a0a4](https://github.com/blairham/kind-aws/commit/fa1a0a4e84b76d302a87e85f1eb954c2a1e7244e))
+* Pod Identity for a kind-compose project in a vcluster ([#96](https://github.com/blairham/kind-aws/issues/96)) ([11df8cd](https://github.com/blairham/kind-aws/commit/11df8cd3d81caaaab6edb73f1719753916d453d1))
+
 ## [0.10.0](https://github.com/blairham/kind-aws/compare/v0.9.0...v0.10.0) (2026-12-19)
 
 
