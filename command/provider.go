@@ -82,7 +82,7 @@ func (*Provider) Configure(_ context.Context, req *targetv1.ConfigureRequest) (*
 		Handles:         []string{handle},
 		VclusterInstall: true,
 		OutputPrefix:    outputPrefix,
-		Outputs:         outputs(f),
+		Outputs:         outputs(f, req.GetCommon().GetNamespace()),
 	}, nil
 }
 
@@ -607,8 +607,10 @@ func intoClient(into *targetv1.Kube) (*kube.Client, string, error) {
 }
 
 // outputs are the values a project's compose files may interpolate: every
-// one is a name kind-aws.yml states, so they are known with no cluster.
-func outputs(f *config.File) map[string]string {
+// one is a name kind-aws.yml states, or the namespace kind-compose installs
+// into (ns, from Common), so they are known with no cluster. A kind-compose
+// that sends no namespace gets no S3 endpoint.
+func outputs(f *config.File, ns string) map[string]string {
 	out := map[string]string{}
 	set := func(v string, name ...string) {
 		out[outputPrefix+envName(strings.Join(name, "_"))] = v
@@ -629,6 +631,9 @@ func outputs(f *config.File) map[string]string {
 	if f.S3 != nil {
 		for _, b := range f.S3.Buckets {
 			set(b, "S3", b, "NAME")
+		}
+		if ns != "" {
+			set(addons.InstanceS3Endpoint(f, ns), "S3", "ENDPOINT")
 		}
 	}
 	return out
