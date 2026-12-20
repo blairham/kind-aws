@@ -230,11 +230,17 @@ func (f *File) NeedsCA() bool {
 
 // ServicesNeedCA reports whether a data service serves TLS: an ElastiCache
 // replication group with transit encryption, an MSK cluster with a TLS
-// listener, or an RDS instance with IAM database authentication, whose proxy
-// takes tokens only over TLS.
+// listener, an RDS instance with IAM database authentication, whose proxy
+// takes tokens only over TLS, or any RDS for PostgreSQL, which serves TLS
+// itself without one.
 func (f *File) ServicesNeedCA() bool {
 	if len(f.IAMInstances()) > 0 {
 		return true
+	}
+	for _, r := range f.RDS {
+		if r.Engine == EnginePostgres {
+			return true
+		}
 	}
 	for _, e := range f.ElastiCache {
 		if e.TransitEncryptionEnabled {

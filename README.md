@@ -530,9 +530,12 @@ model:
   SCRAM by the proxy rather than SCRAM end to end, so a client with `require_auth=scram-sha-256` or
   `channel_binding=require` is refused (without TLS the SCRAM exchange is end to end), and a role with an md5
   password cannot log in; sessions arrive over the socket, so `inet_client_addr()` is NULL and `pg_stat_ssl` says
-  `f`; one image per major, so `16.4` runs the pinned 16; libpq 17's `sslnegotiation=direct` is not supported. Without
-  `iamDatabaseAuthenticationEnabled` the instance serves no TLS, so a client with `sslmode=require` is refused
-  (kind-aws#84).
+  `f`; one image per major, so `16.4` runs the pinned 16; libpq 17's `sslnegotiation=direct` is not supported.
+- **Without `iamDatabaseAuthenticationEnabled`** Postgres serves TLS itself on the instance's port, from the
+  instance's CA for the endpoint name, so `sslmode=verify-full` with `sslrootcert` the `ca.crt` above connects by
+  that name, and `rds.force_ssl` is the same as with IAM: a client without TLS gets `pg_hba.conf rejects connection
+  ... no encryption`. Inside the pod, its socket and loopback are trusted, as in the official image. The certificate
+  lasts as long as the CA and is not renewed under the server (kind-aws#84).
 
 ### The ElastiCache stand-in
 
