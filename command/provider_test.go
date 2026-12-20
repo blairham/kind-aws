@@ -384,3 +384,31 @@ func TestServiceAccountsInTheNamespace(t *testing.T) {
 		t.Errorf("serviceAccountsIn = %v", got)
 	}
 }
+
+// A file whose context is a vcluster says so, and kind-aws treats it as the
+// vcluster kind-compose would have named; kind-compose's own wins.
+func TestAFilesAdoptedVCluster(t *testing.T) {
+	f := &config.File{AdoptContext: "vcluster-run-1", AdoptVCluster: &config.AdoptedVCluster{
+		Name: "run-1", HostContext: "kind-shared", HostKubeconfig: "/h", HostNamespace: "run-1",
+	}}
+	vc := vclusterOf(nil, f)
+	if vc.GetName() != "run-1" || vc.GetHost().GetContext() != "kind-shared" ||
+		vc.GetHost().GetKubeconfig() != "/h" || vc.GetHost().GetNamespace() != "run-1" {
+		t.Errorf("vcluster = %v", vc)
+	}
+	mine := &targetv1.VCluster{Name: "vc", Host: &targetv1.Kube{Namespace: "shop"}}
+	if vclusterOf(mine, f) != mine {
+		t.Error("the file's vcluster beat kind-compose's")
+	}
+	if vclusterOf(nil, &config.File{}) != nil {
+		t.Error("a vcluster with none named")
+	}
+	for _, bad := range []*config.File{
+		{Name: "x", AdoptVCluster: &config.AdoptedVCluster{Name: "r", HostContext: "h", HostNamespace: "r"}},
+		{Name: "x", AdoptContext: "c", AdoptVCluster: &config.AdoptedVCluster{Name: "r", HostContext: "h"}},
+	} {
+		if err := bad.Validate(); err == nil || !strings.Contains(err.Error(), "vcluster:") {
+			t.Errorf("%+v: %v, want a vcluster: error", bad.AdoptVCluster, err)
+		}
+	}
+}

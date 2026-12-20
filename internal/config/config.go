@@ -58,6 +58,11 @@ type File struct {
 	// nothing. The CLI's create and install refuse such a file.
 	AdoptContext    string `json:"context,omitempty"`
 	AdoptKubeconfig string `json:"kubeconfig,omitempty"`
+	// AdoptVCluster (vcluster:) says the adopted context is a vcluster, and
+	// where it runs: Pod Identity is then made on its host, as for
+	// kind-compose's isolation: vcluster. A caller that makes its own
+	// vclusters (kind-compose-provider) sets it.
+	AdoptVCluster *AdoptedVCluster `json:"vcluster,omitempty"`
 	// HostMounts are host paths mounted on every node at the same path. Only
 	// kind-compose's provider target sets them (the home directory, so a
 	// project's bind mounts reach its pods); the CLI mounts nothing.
@@ -222,6 +227,15 @@ type Association struct {
 	STSEndpoint string `json:"stsEndpoint,omitempty"`
 }
 
+// AdoptedVCluster is a vcluster the file adopts: its name, and the host
+// cluster's context and kubeconfig and the namespace it runs in there.
+type AdoptedVCluster struct {
+	Name           string `json:"name"`
+	HostContext    string `json:"hostContext"`
+	HostKubeconfig string `json:"hostKubeconfig,omitempty"`
+	HostNamespace  string `json:"hostNamespace"`
+}
+
 // S3Access is what the role may do in the S3 stand-in.
 type S3Access struct {
 	Read  []string `json:"read,omitempty"`
@@ -354,6 +368,14 @@ func (f *File) Validate() error {
 	}
 	errs = append(errs, f.validateAssociations()...)
 	errs = append(errs, f.validateRDSAccess()...)
+	if v := f.AdoptVCluster; v != nil {
+		switch {
+		case f.AdoptContext == "":
+			errs = append(errs, errors.New("vcluster: names the vcluster that context: adopts, so it needs a context"))
+		case v.Name == "" || v.HostContext == "" || v.HostNamespace == "":
+			errs = append(errs, errors.New("vcluster: needs name, hostContext and hostNamespace"))
+		}
+	}
 	return errors.Join(errs...)
 }
 

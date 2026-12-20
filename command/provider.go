@@ -125,11 +125,12 @@ func (*Provider) Install(req *targetv1.InstallRequest, s targetv1.TargetProvider
 	if err != nil {
 		return err
 	}
-	pi, err := podIdentityCluster(kc, req.GetVcluster())
+	vc := vclusterOf(req.GetVcluster(), f)
+	pi, err := podIdentityCluster(kc, vc)
 	if err != nil {
 		return err
 	}
-	in, keys, err := podIdentityFor(ctx, w, pi, f, ns, made, req.GetVcluster())
+	in, keys, err := podIdentityFor(ctx, w, pi, f, ns, made, vc)
 	if err != nil {
 		return err
 	}
@@ -167,7 +168,11 @@ func (*Provider) Uninstall(req *targetv1.UninstallRequest, s targetv1.TargetProv
 		return err
 	}
 	if len(made) > 0 {
-		pi, perr := podIdentityCluster(kc, req.GetVcluster())
+		vc := req.GetVcluster()
+		if f, ferr := providerFile(common); ferr == nil {
+			vc = vclusterOf(vc, f)
+		}
+		pi, perr := podIdentityCluster(kc, vc)
 		if perr != nil {
 			return perr
 		}
@@ -746,6 +751,20 @@ func serviceAccountsIn(f *config.File, ns string) []string {
 		}
 	}
 	return out
+}
+
+// vclusterOf is the vcluster the services go into: the one kind-compose
+// made (isolation: vcluster), else the one the file says its context is
+// (vcluster:), else none.
+func vclusterOf(fromKindCompose *targetv1.VCluster, f *config.File) *targetv1.VCluster {
+	if fromKindCompose != nil || f.AdoptVCluster == nil {
+		return fromKindCompose
+	}
+	v := f.AdoptVCluster
+	return &targetv1.VCluster{
+		Host: &targetv1.Kube{Kubeconfig: v.HostKubeconfig, Context: v.HostContext, Namespace: v.HostNamespace},
+		Name: v.Name,
+	}
 }
 
 // podIdentityCluster is the cluster whose webhook and agent serve the
