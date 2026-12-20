@@ -51,6 +51,9 @@ func rds(
 ) error {
 	for _, r := range f.RDS {
 		objs := rdsObjects(in, r)
+		if r.Engine == config.EnginePostgres && !r.IAMDatabaseAuthenticationEnabled {
+			objs = withPostgresTLS(in, r, objs)
+		}
 		if r.IAMDatabaseAuthenticationEnabled {
 			var err error
 			if objs, err = withLocalIAM(in, f, r, keys, sessionKey, objs); err != nil {
