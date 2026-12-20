@@ -139,12 +139,22 @@ type localiamPrincipal struct {
 // service, so deleting an association refuses its sessions at once, and no
 // long-lived key exists to accept (kind-aws#65).
 func servicePrincipals(f *config.File) []localiamPrincipal {
+	return sessionPrincipals(Instance{}, f)
+}
+
+// sessionPrincipals are servicePrincipals for the sessions in accepts, named
+// as those sessions name themselves (Instance.SessionServices).
+func sessionPrincipals(in Instance, f *config.File) []localiamPrincipal {
 	out := make([]localiamPrincipal, 0, len(f.PodIdentity))
 	for _, a := range f.PodIdentity {
-		out = append(out, localiamPrincipal{Service: serviceName(a)})
+		out = append(out, localiamPrincipal{Service: in.sessionService(a)})
 	}
 	return out
 }
+
+// SessionService is the service name a session for a carries, as an
+// Instance.SessionServices value.
+func SessionService(a config.Association) string { return serviceName(a) }
 
 // keyPrincipals are a services instance's: its static keys, as the role of the
 // association each is for.
@@ -171,13 +181,13 @@ func serviceName(a config.Association) string { return a.Namespace + "." + a.Ser
 // that grants nothing here still authenticates and is refused, as a role
 // without the permission is on AWS.
 func localiamData(
-	f *config.File, r config.RDS, keys iamKeys, sessionKey string,
+	in Instance, f *config.File, r config.RDS, keys iamKeys, sessionKey string,
 ) (data, specs map[string][]byte, err error) {
 	// Static keys (a services instance), sessions (a kind-aws cluster), or
 	// both (an instance on a kind-aws cluster).
 	principals := keyPrincipals(f, keys)
 	if sessionKey != "" {
-		principals = append(principals, servicePrincipals(f)...)
+		principals = append(principals, sessionPrincipals(in, f)...)
 	}
 	data, specs = map[string][]byte{}, map[string][]byte{}
 	for _, a := range f.PodIdentity {
@@ -192,6 +202,9 @@ func localiamData(
 			return nil, nil, merr
 		}
 		specs[serviceName(a)+".yaml"] = spec
+		if s := in.sessionService(a); sessionKey != "" && s != serviceName(a) {
+			specs[s+".yaml"] = spec // the same grants for its sessions
+		}
 	}
 	sort.Slice(principals, func(i, j int) bool { return principals[i].Service < principals[j].Service })
 	b, err := json.Marshal(principals)
@@ -218,7 +231,7 @@ func withLocalIAM(
 	sessionKey string,
 	objs []runtimeObject,
 ) ([]runtimeObject, error) {
-	data, specs, err := localiamData(f, r, keys, sessionKey)
+	data, specs, err := localiamData(in, f, r, keys, sessionKey)
 	if err != nil {
 		return nil, err
 	}

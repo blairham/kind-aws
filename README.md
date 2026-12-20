@@ -155,6 +155,13 @@ targets:
   instance's static keys. The associations a project made are listed in its `kind-aws-project`
   ConfigMap: a re-install replaces them, `down -v` deletes them, and one somebody else made for the
   same service account is refused. On any other cluster the static keys stand in.
+  Install makes each entry's service account in the project's namespace if it is missing (compose has
+  no way to declare one), and `down -v` deletes the ones it made. Under `isolation: vcluster` the
+  services go into the vcluster and the associations are made on its host, for the copy of each
+  service account the vcluster syncs there (kind-compose's `pkg/vcluster.HostName`), which is the one
+  its pods run as: the host's webhook and agent need to know nothing about vclusters. Those pods
+  are given the project's own STS (the cluster's is not resolvable in a vcluster), and the project's
+  STS and RDS IAM hold the sessions under the host copy's name, which is the name a session carries.
 - `describe` names where each service keeps its credentials (the RDS master password, an
   ElastiCache AUTH token, MSK's SCRAM users) and the instance's CA, as Secrets in the project's
   namespace. It never shows a credential's value.

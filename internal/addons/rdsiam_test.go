@@ -140,7 +140,7 @@ func TestInstanceWithoutIAMHasNoLocalIAM(t *testing.T) {
 // (kind-aws#89) keeps them beside the sessions.
 func TestAKindAWSInstanceHoldsServicesNotKeys(t *testing.T) {
 	f, r := iamTestFile()
-	data, specs, err := localiamData(f, r, nil, testSessionKey)
+	data, specs, err := localiamData(Instance{}, f, r, nil, testSessionKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +150,7 @@ func TestAKindAWSInstanceHoldsServicesNotKeys(t *testing.T) {
 	if len(specs) != 2 || string(data[sessionKeyFile]) != testSessionKey {
 		t.Errorf("specs %v, session key %q", specs, data[sessionKeyFile])
 	}
-	withKeys, _, err := localiamData(f, r, iamTestKeys(), testSessionKey)
+	withKeys, _, err := localiamData(Instance{}, f, r, iamTestKeys(), testSessionKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,5 +253,34 @@ func TestIAMUsersAreTheProxysToLogInAs(t *testing.T) {
 		if c.SecurityContext == nil || c.SecurityContext.RunAsUser == nil || *c.SecurityContext.RunAsUser != 999 {
 			t.Errorf("%s does not run as the mysql user (999): %+v", c.Name, c.SecurityContext)
 		}
+	}
+}
+
+// Under a vcluster a session names its ServiceAccount's host copy, so the
+// instance's localiam and STS hold that service, and grant it what the
+// association grants, beside the association's own name for its static keys.
+func TestSessionsUnderAVClusterAreHeldByTheirHostName(t *testing.T) {
+	f, r := iamTestFile()
+	in := Instance{SessionKey: testSessionKey, SessionServices: map[string]string{
+		f.PodIdentity[0].Key(): "host.api-x-app-x-vc",
+	}}
+	data, specs, err := localiamData(in, f, r, iamTestKeys(), testSessionKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := string(data[principalsFile])
+	if !strings.Contains(p, `{"service":"host.api-x-app-x-vc"}`) || !strings.Contains(p, `"service":"app.api"`) {
+		t.Errorf("principals %s: want the session's host name and the key's own", p)
+	}
+	if string(specs["host.api-x-app-x-vc.yaml"]) != string(specs["app.api.yaml"]) {
+		t.Errorf("the session's spec %s, want the association's %s", specs["host.api-x-app-x-vc.yaml"], specs["app.api.yaml"])
+	}
+	sts := instanceSTSPrincipals(in, f, iamTestKeys())
+	if !slices.ContainsFunc(sts, func(l localiamPrincipal) bool { return l.Service == "host.api-x-app-x-vc" }) {
+		t.Errorf("instance STS principals %v: want the session's host name", sts)
+	}
+	if got := instanceSTSPrincipals(Instance{}, f, iamTestKeys()); slices.ContainsFunc(got,
+		func(l localiamPrincipal) bool { return l.AccessKeyID == "" }) {
+		t.Errorf("with no session key, a keyless STS principal: %v", got)
 	}
 }

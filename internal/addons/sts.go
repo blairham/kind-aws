@@ -53,8 +53,13 @@ func STSEndpoint(namespace string) string {
 // instanceSTSPrincipals are a services instance's: its static keys, which are
 // an IAM user's on AWS, so they answer as one. The user is named for the
 // association (<namespace>.<serviceAccount>) in the role's account.
-func instanceSTSPrincipals(f *config.File, keys iamKeys) []localiamPrincipal {
+// With a session key, the sessions for f's associations are principals too,
+// as on the cluster's own STS.
+func instanceSTSPrincipals(in Instance, f *config.File, keys iamKeys) []localiamPrincipal {
 	out := []localiamPrincipal{}
+	if in.SessionKey != "" {
+		out = append(out, sessionPrincipals(in, f)...)
+	}
 	for _, a := range f.PodIdentity {
 		k, ok := keys[a.Key()]
 		if !ok {

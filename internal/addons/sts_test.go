@@ -16,7 +16,7 @@ import (
 // account, as an IAM user's keys would.
 func TestInstanceSTSPrincipalsAreIAMUsers(t *testing.T) {
 	f, _ := iamTestFile()
-	got := instanceSTSPrincipals(f, iamTestKeys())
+	got := instanceSTSPrincipals(Instance{}, f, iamTestKeys())
 	if len(got) != 2 {
 		t.Fatalf("principals %+v", got)
 	}

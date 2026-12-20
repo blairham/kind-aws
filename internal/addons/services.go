@@ -130,7 +130,7 @@ func applyServices(ctx context.Context, w io.Writer, c *kube.Client, in Instance
 		if err := deleteSTS(ctx, w, c, in.Namespace); err != nil {
 			return err
 		}
-	} else if err := applySTS(ctx, w, c, in, instanceSTSPrincipals(f, keys), ""); err != nil {
+	} else if err := applySTS(ctx, w, c, in, instanceSTSPrincipals(in, f, keys), in.SessionKey); err != nil {
 		return err
 	}
 	if err := instanceS3(ctx, w, c, in, f, keys); err != nil {
@@ -300,6 +300,7 @@ func deleteOwned(ctx context.Context, w io.Writer, c *kube.Client, ns string) er
 		{"v1", "Service", sel},
 		{"v1", "ConfigMap", sel},
 		{"v1", "Secret", sel},
+		{"v1", subjectSA, servicesSelector(componentServiceAccount)},
 		{certManagerAPI, kindCertificate, sel},
 		{certManagerAPI, kindIssuer, sel},
 		// A StatefulSet's claims carry its selector's labels.

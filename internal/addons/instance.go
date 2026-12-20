@@ -10,6 +10,8 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"github.com/blairham/kind-aws/internal/config"
 )
 
 // Instance is one install of the data services: the namespace its stand-ins,
@@ -41,6 +43,18 @@ type Instance struct {
 	// the instance's S3 and RDS IAM then also accept the sessions its agent
 	// issues, beside the instance's static keys.
 	SessionKey string
+	// SessionServices names, by association key, the service a session for
+	// that association carries when it is not the association's own: under a
+	// vcluster, the ServiceAccount's host copy (SessionService).
+	SessionServices map[string]string
+}
+
+// sessionService is the service the sessions for a carry.
+func (in Instance) sessionService(a config.Association) string {
+	if s, ok := in.SessionServices[a.Key()]; ok {
+		return s
+	}
+	return serviceName(a)
 }
 
 // DefaultInstance is a kind-aws cluster's own install of the data services,
