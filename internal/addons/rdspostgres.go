@@ -185,6 +185,66 @@ func withPostgresIAM(objs []runtimeObject, r config.RDS) {
 	}
 }
 
+// pgTLSDir holds the certificate Postgres serves without IAM authentication.
+const pgTLSDir = "/etc/postgresql-tls"
+
+// pgHBANoIAM is the instance's pg_hba.conf without IAM authentication: the
+// official image's own (the socket and loopback, inside the pod, trusted;
+// every other address by password), and with rds.force_ssl a client without
+// TLS refused, as RDS refuses one.
+func pgHBANoIAM(r config.RDS) string {
+	hba := "# kind-aws: the official image's pg_hba.conf, with RDS's rds.force_ssl\n" +
+		"local all all trust\n" +
+		"host all all 127.0.0.1/32 trust\n" +
+		"host all all ::1/128 trust\n"
+	if r.ForceSSL() {
+		hba += "hostnossl all all all reject\n"
+	}
+	return hba + "host all all all scram-sha-256\n"
+}
+
+// withPostgresTLS has Postgres serve TLS on the instance's port, as RDS does,
+// with a certificate from the instance's CA for the endpoint name (the one the
+// IAM proxy serves), and honor rds.force_ssl. The key's file is root's, its
+// group postgres's (fsGroup) and mode 0640, which Postgres accepts. The
+// certificate lasts as long as the CA, as the other data services' do, so
+// nothing reloads it. The certificate comes first: the pod mounts its Secret.
+func withPostgresTLS(in Instance, r config.RDS, objs []runtimeObject) []runtimeObject {
+	for _, o := range objs {
+		switch v := o.(type) {
+		case *corev1.Secret:
+			if v.Name == r.ServiceName() {
+				v.StringData[pgHBAKey] = pgHBANoIAM(r)
+			}
+		case *appsv1.StatefulSet:
+			pod := &v.Spec.Template.Spec
+			pg := &pod.Containers[0]
+			pg.Args = append(pg.Args,
+				"-c", "ssl=on",
+				"-c", "ssl_cert_file="+pgTLSDir+"/tls.crt",
+				"-c", "ssl_key_file="+pgTLSDir+"/tls.key",
+				"-c", "hba_file="+pgAuthDir+"/"+pgHBAKey)
+			pg.VolumeMounts = append(pg.VolumeMounts,
+				corev1.VolumeMount{Name: rdsTLSVolume, MountPath: pgTLSDir, ReadOnly: true},
+				corev1.VolumeMount{Name: pgAuthVolume, MountPath: pgAuthDir, ReadOnly: true})
+			mode, group := int32(0o640), int64(pgUID)
+			policy := corev1.FSGroupChangeOnRootMismatch
+			if pod.SecurityContext == nil {
+				pod.SecurityContext = &corev1.PodSecurityContext{}
+			}
+			pod.SecurityContext.FSGroup, pod.SecurityContext.FSGroupChangePolicy = &group, &policy
+			pod.Volumes = append(pod.Volumes,
+				corev1.Volume{Name: rdsTLSVolume, VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{
+					SecretName: rdsTLSSecret(r), DefaultMode: &mode,
+				}}},
+				corev1.Volume{Name: pgAuthVolume, VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{
+					SecretName: r.ServiceName(), Items: []corev1.KeyToPath{{Key: pgHBAKey, Path: pgHBAKey}},
+				}}})
+		}
+	}
+	return append([]runtimeObject{rdsCertificate(in, r)}, objs...)
+}
+
 // pgProxyContainer is localiam's proxy in front of Postgres's socket.
 func pgProxyContainer(in Instance, r config.RDS) corev1.Container {
 	args := []string{

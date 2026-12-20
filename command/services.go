@@ -169,8 +169,8 @@ Usage: kind-aws services install -context <ctx> -namespace <ns> [options]
   are created through a port forward.
 
   TLS (ElastiCache transit encryption, MSK's TLS listeners, the RDS IAM
-  proxy) comes from a CA of the instance's own, a namespaced cert-manager
-  Issuer. The cluster's
+  proxy, RDS for PostgreSQL) comes from a CA of the instance's own, a
+  namespaced cert-manager Issuer. The cluster's
   cert-manager is used when it has one; otherwise kind-aws installs its
   own, which needs cluster-wide rights. docs/rbac.yaml is the role an
   install needs otherwise.
