@@ -200,8 +200,23 @@ func stateObject(in Instance, f *config.File, created bool, eps []endpoint) *cor
 	}
 }
 
-// waitServices waits for each of f's stand-ins in the instance to be ready.
+// waitServices waits for the instance's stand-ins, and when one never gets
+// ready says why: each of kind-aws's pods there that is not, and each refused
+// create (kind-aws#80).
 func waitServices(ctx context.Context, c *kube.Client, in Instance, f *config.File, timeout time.Duration) error {
+	since := time.Now()
+	err := waitStandIns(ctx, c, in, f, timeout)
+	if err == nil || ctx.Err() != nil {
+		return err
+	}
+	if why := c.NotReady(ctx, in.Namespace, managedByLabel+"=kind-aws", since); len(why) > 0 {
+		return fmt.Errorf("%w; not ready: %s", err, strings.Join(why, "; "))
+	}
+	return err
+}
+
+// waitStandIns waits for each of f's stand-ins in the instance to be ready.
+func waitStandIns(ctx context.Context, c *kube.Client, in Instance, f *config.File, timeout time.Duration) error {
 	for _, r := range f.RDS {
 		if err := c.WaitStatefulSet(ctx, in.Namespace, r.ServiceName(), timeout); err != nil {
 			return err

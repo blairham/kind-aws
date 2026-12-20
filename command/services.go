@@ -155,7 +155,11 @@ Usage: kind-aws services install -context <ctx> -namespace <ns> [options]
   namespace as one instance, and wait for them to be ready: each stand-in
   runs there, and CoreDNS answers each endpoint name the file declares with
   it, in the instance's own section of the managed block. Only those names
-  are rewritten. A name another instance already rewrites is refused.
+  are rewritten. A name another instance already rewrites is refused. A
+  stand-in that is not ready within 5 minutes fails the install, which names
+  each of its pods that is not and why: a container's reason and the end of
+  its log once it has crashed, a Pending pod's latest warning, a refused
+  create.
 
   S3 is not rewritten: a pod is pointed at it with AWS_ENDPOINT_URL_S3
   (services status prints the URL) and path-style addressing. Without Pod
