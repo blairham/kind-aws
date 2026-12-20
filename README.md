@@ -144,6 +144,10 @@ targets:
   relative to the file). The provider creates nothing and installs the services into the project's
   namespace, as `kind-aws services install -context` does. The CLI's `create` and `install` refuse
   such a file.
+  When that context is a vcluster someone else made (kind-compose-provider makes one per run),
+  `vcluster:` says so: `name`, and its host's `hostContext`, `hostKubeconfig` and `hostNamespace`.
+  Pod Identity is then made on the host, exactly as under kind-compose's `isolation: vcluster`, and
+  the vcluster must sync ServiceAccounts to its host (`sync.toHost.serviceAccounts`).
 - `down -v` uninstalls the project's services, then deletes the cluster only if the provider created
   it for this project and no other project or services instance is using it. Who uses a cluster is
   recorded in it: the `kind-aws-owner` ConfigMap in the `kind-aws` namespace, and a `kind-aws-project`
