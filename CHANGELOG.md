@@ -8,6 +8,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Pre-stable releases (`v0.x.y`)
 make no API-stability promise.
 
+## [0.12.0](https://github.com/blairham/kind-aws/compare/v0.11.0...v0.12.0) (2026-12-20)
+
+
+### Added
+
+* a provider file can adopt a vcluster, with Pod Identity on its host ([#98](https://github.com/blairham/kind-aws/issues/98)) ([a83885b](https://github.com/blairham/kind-aws/commit/a83885b96e1ccec51c045033144ba60fdd37eb84))
+
 ## [0.11.0](https://github.com/blairham/kind-aws/compare/v0.10.0...v0.11.0) (2026-12-20)
 
 
