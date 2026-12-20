@@ -163,7 +163,8 @@ targets:
   project ensures it next.
 - The compose files may interpolate the file's names: `KIND_AWS_RDS_<ID>_ENDPOINT` and `_PORT`,
   `KIND_AWS_ELASTICACHE_<ID>_PRIMARY_ENDPOINT` and `_READER_ENDPOINT`, `KIND_AWS_MSK_<NAME>_BOOTSTRAP`
-  and `KIND_AWS_S3_<BUCKET>_NAME`. Here `<ID>` is the resource's identifier, uppercased, with `-` and
+  `KIND_AWS_S3_<BUCKET>_NAME` and `KIND_AWS_S3_ENDPOINT` (the project's in-cluster S3, from the
+  namespace kind-compose v0.8.0 or later sends). Here `<ID>` is the resource's identifier, uppercased, with `-` and
   `.` turned into `_`.
 
 ## Install

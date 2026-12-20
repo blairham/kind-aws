@@ -112,7 +112,7 @@ func TestOutputsAreTheFilesNames(t *testing.T) {
 		},
 		S3: &config.S3{Buckets: []string{"my.bucket"}},
 	}
-	got := outputs(f)
+	got := outputs(f, "")
 	want := map[string]string{
 		"KIND_AWS_RDS_ORDERS_DB_ENDPOINT":                "orders-db.abc123.us-east-1.rds.amazonaws.com",
 		"KIND_AWS_RDS_ORDERS_DB_PORT":                    "3306",
@@ -331,5 +331,20 @@ func TestUpgradeUsesTheInstalledFile(t *testing.T) {
 	got = installedOr(context.Background(), &w, &kube.Client{CS: fake.NewClientset()}, joining)
 	if got != joining || !strings.Contains(w.String(), "no recorded install") {
 		t.Errorf("with nothing recorded: %+v and %q, want this file and a warning", got, w.String())
+	}
+}
+
+// With the namespace kind-compose installs into, the project's in-cluster S3
+// endpoint is an output too.
+func TestOutputsNameTheProjectsS3Endpoint(t *testing.T) {
+	f := &config.File{S3: &config.S3{Buckets: []string{"b"}, Port: 8333}}
+	if got := outputs(f, "shop")["KIND_AWS_S3_ENDPOINT"]; got != "http://s3.shop.svc.cluster.local:8333" {
+		t.Errorf("KIND_AWS_S3_ENDPOINT = %q", got)
+	}
+	if _, ok := outputs(f, "")["KIND_AWS_S3_ENDPOINT"]; ok {
+		t.Error("an S3 endpoint with no namespace")
+	}
+	if _, ok := outputs(&config.File{}, "shop")["KIND_AWS_S3_ENDPOINT"]; ok {
+		t.Error("an S3 endpoint with no s3:")
 	}
 }
