@@ -398,6 +398,14 @@ or `kind-aws trust` once, which adds it to the login keychain on macOS (and prin
 `create` and `install` never change what this machine trusts. The CA is kept across `install`s; `kind-aws trust
 -remove` takes it out again.
 
+**In a pod**, label it `kind-aws.blairham.github.io/trust-ca: "true"` and a client that verifies with the system trust
+store connects unchanged, by the AWS names, to every stand-in that serves TLS (ElastiCache, MSK, the RDS proxy, the
+ALB). The pod identity webhook gives it an init container that writes the image's public roots plus kind-aws's CAs
+(the cluster's, and a services instance's in the pod's namespace) to an emptyDir, and every container that bundle
+over `/etc/ssl/certs/ca-certificates.crt` (the system file on Debian, Ubuntu and Alpine) and as `SSL_CERT_FILE`,
+`AWS_CA_BUNDLE` and `REQUESTS_CA_BUNDLE`, with the CAs alone as `NODE_EXTRA_CA_CERTS`. A container keeps a variable it
+sets and its own mount at that file. Java's trust store is not covered.
+
 ### Per-pod credentials
 
 As EKS's `AssumeRoleForPodIdentity` does, the agent issues each pod it TokenReviews its own temporary credentials:
@@ -575,7 +583,8 @@ Servers keep nothing on disk and evict with `volatile-lru`, ElastiCache's defaul
 With `transitEncryptionEnabled`, every node serves TLS on `port` (a plaintext client is refused) with a certificate for
 the endpoint names from the cluster's CA, `kind-aws <name> CA`, which cert-manager installs. Clients that verify the
 certificate need that CA: its `ca.crt` is in the `kind-aws/elasticache-<id>-tls` Secret, and `kind-aws trust` makes
-this machine trust it. That is the one setting a client changes: AWS's certificates chain to a public CA.
+this machine trust it. That is the one setting a client changes: AWS's certificates chain to a public CA. A pod
+labeled `kind-aws.blairham.github.io/trust-ca: "true"` needs not even that (see the ACM stand-in).
 
 Not emulated for ElastiCache: cluster mode enabled (the `clustercfg.` endpoint and shards), IAM authentication and RBAC
 users, `TransitEncryptionMode: preferred`, Multi-AZ failover, backups, and TLS on Redis OSS 4.0.10 and 5.0.6 (their

@@ -59,7 +59,9 @@ func podIdentity(
 	cfg *podidentity.Config,
 	o Options,
 ) error {
-	if len(f.PodIdentity) == 0 && f.S3 == nil {
+	// The webhook also gives pods the CA (trust.go), so anything that serves
+	// the CA's certificates installs it.
+	if len(f.PodIdentity) == 0 && f.S3 == nil && !f.NeedsCA() {
 		// Once installed it stays, so that deleting the last association
 		// takes it out of the webhook's and agent's config too.
 		data, err := existingSecret(ctx, c, PodIdentitySecret)
@@ -121,11 +123,28 @@ func podIdentityObjects(o Options, cfgJSON []byte, tls map[string][]byte) []runt
 			},
 			Subjects: []rbacv1.Subject{{Kind: "ServiceAccount", Name: agentName, Namespace: Namespace}},
 		},
+		// The webhook reads kind-aws's CA certificates (the cluster's, and a
+		// services instance's in a pod's namespace) for a pod that asks to trust
+		// them (#27), and no other Secret by that rule.
+		&rbacv1.ClusterRole{
+			ObjectMeta: metav1.ObjectMeta{Name: "kind-aws:" + webhookName + "-ca", Labels: lbl},
+			Rules: []rbacv1.PolicyRule{{
+				APIGroups: []string{""}, Resources: []string{resSecrets}, Verbs: []string{verbGet},
+				ResourceNames: []string{CASecret},
+			}},
+		},
+		&rbacv1.ClusterRoleBinding{
+			ObjectMeta: metav1.ObjectMeta{Name: "kind-aws:" + webhookName + "-ca", Labels: lbl},
+			RoleRef: rbacv1.RoleRef{
+				APIGroup: "rbac.authorization.k8s.io", Kind: "ClusterRole", Name: "kind-aws:" + webhookName + "-ca",
+			},
+			Subjects: []rbacv1.Subject{{Kind: "ServiceAccount", Name: webhookName, Namespace: Namespace}},
+		},
 		// Both read the config Secret per request, and only it.
 		&rbacv1.Role{
 			ObjectMeta: metav1.ObjectMeta{Name: configReader, Namespace: Namespace, Labels: lbl},
 			Rules: []rbacv1.PolicyRule{{
-				APIGroups: []string{""}, Resources: []string{"secrets"}, Verbs: []string{verbGet},
+				APIGroups: []string{""}, Resources: []string{resSecrets}, Verbs: []string{verbGet},
 				ResourceNames: []string{PodIdentitySecret},
 			}},
 		},
@@ -151,7 +170,10 @@ func podIdentityObjects(o Options, cfgJSON []byte, tls map[string][]byte) []runt
 }
 
 // verbGet is RBAC's get.
-const verbGet = "get"
+const (
+	verbGet    = "get"
+	resSecrets = "secrets"
+)
 
 // configReader is the Role that lets the webhook and the agent read their
 // config Secret.
@@ -203,7 +225,7 @@ func webhookDeployment(o Options) *appsv1.Deployment {
 						ImagePullPolicy: corev1.PullIfNotPresent,
 						Args: []string{
 							"webhook", "-config-secret=" + ConfigSecret, "-tls-dir=" + TLSDir,
-							fmt.Sprintf("-listen=:%d", webhookPort),
+							fmt.Sprintf("-listen=:%d", webhookPort), "-trust-image=" + o.Image,
 						},
 						// Terminating, it keeps serving while the endpoint
 						// removal reaches the API server, then drains (the
