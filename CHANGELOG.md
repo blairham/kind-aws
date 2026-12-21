@@ -8,6 +8,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Pre-stable releases (`v0.x.y`)
 make no API-stability promise.
 
+## [0.13.0](https://github.com/blairham/kind-aws/compare/v0.12.0...v0.13.0) (2026-12-21)
+
+
+### Added
+
+* **elasticache:** cluster mode enabled, with AWS's configuration and node endpoints ([#106](https://github.com/blairham/kind-aws/issues/106)) ([413f75f](https://github.com/blairham/kind-aws/commit/413f75f55cf10018e9a69b065f7607289af4faf8))
+* **elasticache:** IAM users log in with Pod Identity's credentials through localiam ([#104](https://github.com/blairham/kind-aws/issues/104)) ([be6ee75](https://github.com/blairham/kind-aws/commit/be6ee756496f883e8f47d7349e69a0f8e460af9c))
+* **msk:** IAM access control through localiam, on 9098 with both SASL mechanisms ([#105](https://github.com/blairham/kind-aws/issues/105)) ([9e7e861](https://github.com/blairham/kind-aws/commit/9e7e861fefb4d758a7a6cb8dc064d1a1b9339016))
+* **podidentity:** a labeled pod trusts kind-aws's CAs without code changes ([#103](https://github.com/blairham/kind-aws/issues/103)) ([cfa9f1c](https://github.com/blairham/kind-aws/commit/cfa9f1c6d1a5ef5b6734ef1391dd67a16d2b7268))
+* **services:** a stand-in that never gets ready says why ([#102](https://github.com/blairham/kind-aws/issues/102)) ([9619f78](https://github.com/blairham/kind-aws/commit/9619f78692be7e6b2ff12e899782665b3af6656e))
+
+
+### Fixed
+
+* **rds:** Postgres without IAM authentication serves TLS and honors rds.force_ssl ([#100](https://github.com/blairham/kind-aws/issues/100)) ([99cfad6](https://github.com/blairham/kind-aws/commit/99cfad6abb940c87fd31203cc28be55a3e0ef953))
+
 ## [0.12.0](https://github.com/blairham/kind-aws/compare/v0.11.0...v0.12.0) (2026-12-20)
 
 
