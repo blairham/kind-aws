@@ -23,7 +23,7 @@ hostname, bucket name and Pod Identity association.
 | ACM (certificates on an ALB's HTTPS listeners) | With `loadBalancer.alb`, cert-manager and a CA of the cluster's own: an Ingress's `certificate-arn` (or its hosts, as ACM's discovery) gets a certificate for its hosts, served on its HTTPS listeners. `kind-aws trust` makes this machine trust the CA |
 | RDS (MySQL, PostgreSQL) | A MySQL or Postgres per instance with RDS's master user; CoreDNS answers the **real endpoint name** with it, so `DB_HOST` is unchanged; with `iamDatabaseAuthenticationEnabled`, RDS IAM auth tokens through localiam |
 | ElastiCache (Valkey, Redis OSS) | A primary and `numCacheClusters - 1` read replicas per replication group, or with cluster mode enabled shards of a primary and replicas; CoreDNS answers the **real primary, reader, configuration and node endpoint names**, transit encryption serves TLS on the same port from the cluster's CA, and the AUTH token is required as AWS requires it |
-| MSK (provisioned) | A Kafka broker pod per broker (KRaft, the official `apache/kafka` image), each advertising its **real broker name**, which CoreDNS answers, on the ports MSK opens: 9092 plaintext, 9094 TLS (mutual TLS with private CAs), 9096 SASL/SCRAM, 9098 IAM, as `clientBroker` and `clientAuthentication` decide. TLS from the cluster's CA |
+| MSK (provisioned and Serverless) | A Kafka broker pod per broker (three for a Serverless cluster, behind its bootstrap name) (KRaft, the official `apache/kafka` image), each advertising its **real broker name**, which CoreDNS answers, on the ports MSK opens: 9092 plaintext, 9094 TLS (mutual TLS with private CAs), 9096 SASL/SCRAM, 9098 IAM, as `clientBroker` and `clientAuthentication` decide. TLS from the cluster's CA |
 | S3 | An S3 API (SeaweedFS) with the same bucket names, published on this machine |
 | ECR | A registry every node pulls the ECR registries' images from, by their ECR names, and nothing else: an image never pushed fails to pull, as one missing from ECR does. `kind-aws push` fills it from docker |
 | EKS Pod Identity | A webhook that gives pods running as an associated service account EKS's environment and token, and an agent at `169.254.170.23` that exchanges the token for the role's credentials, allowed exactly the buckets the association names |
@@ -847,9 +847,41 @@ the internal listener (19092) as `kind-aws-broker`, for `kafka-*.sh --command-co
 A cluster installed before ACLs restarts all its brokers together on its next install: its internal listeners change
 protocol, and a quorum restarted a broker at a time would be split between the two.
 
-Not emulated for MSK (#37): public access ports (9194, 9196, 9198) and IPv6 ports, MSK Serverless and Express
-brokers, ZooKeeper mode, tiered storage, and the connection to a closed port: AWS's security groups decide that; here
-the broker name's Service has no such port, so the client gets no answer.
+#### MSK Serverless
+
+`mskServerless:` mirrors `aws_msk_serverless_cluster`, with the bootstrap name AWS assigned given as provisioned broker
+names are:
+
+```yaml
+mskServerless:
+  - clusterName: events
+    bootstrap: boot-x7k2m9qa.c2.kafka-serverless.us-east-1.amazonaws.com
+    vpcConfigs:
+      - subnetIds: [subnet-0a1b, subnet-2c3d]       # required as in AWS, unused here
+    clientAuthentication: {sasl: {iam: {enabled: true}}}
+```
+
+| kind-aws.yml | Terraform (`aws_msk_serverless_cluster`) | API (`CreateClusterV2`, `Serverless`) |
+| --- | --- | --- |
+| `clusterName` | `cluster_name` | `ClusterName` |
+| `vpcConfigs[].subnetIds`, `securityGroupIds` | `vpc_config.subnet_ids`, `security_group_ids` | `VpcConfigs` |
+| `clientAuthentication.sasl.iam.enabled` | `client_authentication.sasl.iam.enabled` | `ClientAuthentication.Sasl.Iam` |
+| `bootstrap` | the `bootstrap_brokers_sasl_iam` attribute, without the port | `GetBootstrapBrokers` |
+
+It stands in as three brokers, IAM only on 9098 behind localiam, exactly as a provisioned cluster with
+`sasl.iam` (above): three because Serverless fixes a topic's replication factor at 3, so a client that asks for it gets
+it. The bootstrap name resolves to a Service over all three (`msk-<cluster>-boot`); each broker advertises a name of its
+own under the bootstrap's domain, `b-<n>.<id>.c<N>.kafka-serverless.<region>.amazonaws.com`, which metadata returns
+and CoreDNS answers. Grants are `podIdentity[].msk.statements` with the cluster's ARNs, as for a provisioned cluster,
+and ACLs work the same way. The brokers run Kafka 3.9 (Serverless names no version) with MSK's defaults for three
+zones. A provisioned and a Serverless cluster may not share a name.
+
+Not emulated for MSK Serverless: its quotas (partitions, throughput, connections) and its restrictions on topic
+configuration.
+
+Not emulated for MSK: public access ports (9194, 9196, 9198) and IPv6 ports, Express brokers, ZooKeeper mode, tiered
+storage, and the connection to a closed port: AWS's security groups decide that; here the broker name's Service has no
+such port, so the client gets no answer.
 
 Not emulated: ECR authentication and image digests (`kind-aws push` re-serializes the manifest, so pin tags, not
 digests), IAM policy beyond bucket read/write, security groups and IRSA.

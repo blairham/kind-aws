@@ -279,7 +279,7 @@ func (f *File) ServicesNeedCA() bool {
 			return true
 		}
 	}
-	for _, m := range f.MSK {
+	for _, m := range f.AllMSK() {
 		if m.UsesTLS() {
 			return true
 		}

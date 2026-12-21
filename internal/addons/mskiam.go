@@ -112,7 +112,7 @@ func mskProxyContainer(in Instance, m config.MSK) corev1.Container {
 			localiamProxyCmd, "-verify-url=http://" + localiamAPI,
 			fmt.Sprintf("-kafka-listen=:%d", config.MSKPortIAM),
 			fmt.Sprintf("-kafka-backend=127.0.0.1:%d", mskPortIAMBackend),
-			"-kafka-host=" + strings.Join(m.Brokers, ","),
+			"-kafka-host=" + strings.Join(mskHosts(m), ","),
 			"-kafka-tls-cert=" + mskTLSDir + "/tls.crt", "-kafka-tls-key=" + mskTLSDir + "/tls.key",
 			// A super user of the brokers (mskacl.go): IAM clients are not
 			// held to Kafka ACLs.

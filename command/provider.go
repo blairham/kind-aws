@@ -296,7 +296,7 @@ func describeInstance(f *config.File, ns string, st *addons.Status) *targetv1.De
 			credential(s)
 		}
 	}
-	for _, m := range f.MSK {
+	for _, m := range f.AllMSK() {
 		var eps []*targetv1.Endpoint
 		for _, b := range strings.Split(m.Bootstrap(), ",") {
 			host, p, _ := strings.Cut(b, ":")
@@ -372,7 +372,7 @@ func providerFile(common *targetv1.Common) (*config.File, error) {
 // so the cluster's own instance stays empty.
 func clusterFile(f *config.File) *config.File {
 	c := *f
-	c.RDS, c.ElastiCache, c.MSK, c.S3, c.PodIdentity = nil, nil, nil, nil, nil
+	c.RDS, c.ElastiCache, c.MSK, c.MSKServerless, c.S3, c.PodIdentity = nil, nil, nil, nil, nil, nil
 	return &c
 }
 
@@ -650,7 +650,7 @@ func outputs(f *config.File, ns string) map[string]string {
 			set(e.ReaderEndpoint, "ELASTICACHE", e.ReplicationGroupID(), "READER_ENDPOINT")
 		}
 	}
-	for _, m := range f.MSK {
+	for _, m := range f.AllMSK() {
 		set(m.Bootstrap(), "MSK", m.ClusterName, "BOOTSTRAP")
 	}
 	if f.S3 != nil {
