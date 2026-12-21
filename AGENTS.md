@@ -123,6 +123,11 @@ is always generated under `kind-aws`.
   grants are its session policy (`spol`, `SessionPolicy`) under one `BasePolicy` that allows all of S3, so
   SeaweedFS's config holds no association; every session must carry an `spol`. **The webhook and the agent read
   the config from the `pod-identity` Secret through the API per request** (`SecretConfig`), never from a mount.
+  **Trusting the CAs in a pod** (`trust.go`, #27): a pod labeled `kind-aws.blairham.github.io/trust-ca=true`, with
+  an association or not, gets an init container (`kind-aws ca-bundle`, from the webhook's own image, `-trust-image`)
+  that writes that image's public roots plus the CAs (`KIND_AWS_CA`: the `kind-aws-ca` Secret's certificate in
+  `cert-manager` and in the pod's namespace, read per request under a ClusterRole limited to that name) to an
+  emptyDir, mounted over `/etc/ssl/certs/ca-certificates.crt` and named by `SSL_CERT_FILE` and its kin.
 - `internal/addons/sts.go` — the STS stand-in: localiam's `server -sts-listen` (`LocalIAMImage`), preloaded with the
   associations' services and the session key; a pod's session answers as `eks-<cluster>-<pod>-<uuid>`
   (`podidentity.SessionName`); applied in `podIdentity`, so installs and runtime association changes reach it; it re-reads its files

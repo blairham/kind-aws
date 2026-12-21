@@ -33,6 +33,10 @@ const tokenExpiry = int64(86400)
 type Webhook struct {
 	Log    *log.Logger
 	Config ConfigSource
+	// TrustImage and CAs give a pod labeled TrustLabel kind-aws's CAs
+	// (trust.go); unset, no pod gets them.
+	TrustImage string
+	CAs        CASource
 }
 
 // ServeHTTP handles an AdmissionReview.
@@ -81,14 +85,24 @@ func (h *Webhook) mutate(ctx context.Context, req *admissionv1.AdmissionRequest)
 	if sa == "" {
 		sa = "default"
 	}
-	a, ok := cfg.Find(ns, sa)
-	if !ok {
+	changed := false
+	if a, ok := cfg.Find(ns, sa); ok && Inject(&pod, cfg, a) {
+		changed = true
+		h.Log.Printf("pod %q/%q (service account %q): role %s", ns, podName(&pod), sa, a.RoleARN)
+	}
+	if WantsTrust(&pod) && h.TrustImage != "" && h.CAs != nil {
+		cas, err := h.CAs(ctx, ns)
+		if err != nil {
+			return nil, err
+		}
+		if len(cas) > 0 && InjectTrust(&pod, h.TrustImage, cas) {
+			changed = true
+			h.Log.Printf("pod %q/%q: kind-aws's CAs", ns, podName(&pod))
+		}
+	}
+	if !changed {
 		return nil, nil
 	}
-	if !Inject(&pod, cfg, a) {
-		return nil, nil
-	}
-	h.Log.Printf("pod %q/%q (service account %q): role %s", ns, podName(&pod), sa, a.RoleARN)
 	return json.Marshal([]patchOp{
 		{Op: opAdd, Path: "/spec/volumes", Value: pod.Spec.Volumes},
 		{Op: opAdd, Path: "/spec/containers", Value: pod.Spec.Containers},

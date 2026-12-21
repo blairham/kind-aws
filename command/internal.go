@@ -21,6 +21,7 @@ import (
 
 	"k8s.io/client-go/dynamic"
 
+	"github.com/blairham/kind-aws/internal/addons"
 	"github.com/blairham/kind-aws/internal/alb"
 	"github.com/blairham/kind-aws/internal/kube"
 	"github.com/blairham/kind-aws/internal/lb"
@@ -67,6 +68,9 @@ type WebhookOptions struct {
 	ConfigSecret string `long:"config-secret" required:"true"`
 	TLSDir       string `long:"tls-dir"       required:"true"`
 	Listen       string `long:"listen"                        default:":8443"`
+	// TrustImage is the image a pod labeled for kind-aws's CAs gets its
+	// bundle from (ca-bundle): the webhook's own.
+	TrustImage string `long:"trust-image"`
 }
 
 // WebhookCommand runs the pod identity webhook (in the cluster).
@@ -82,7 +86,7 @@ func (c *WebhookCommand) Synopsis() string {
 
 // Help implements cli.Command.
 func (c *WebhookCommand) Help() string {
-	return "Usage: kind-aws webhook -config-secret=<namespace>/<name> -tls-dir=<dir> [-listen=:8443]"
+	return "Usage: kind-aws webhook -config-secret=<namespace>/<name> -tls-dir=<dir> [-listen=:8443] [-trust-image=<image>]"
 }
 
 // Run implements cli.Command.
@@ -100,7 +104,19 @@ func (c *WebhookCommand) Run(args []string) int {
 	go ensureBuckets(ctx, logger, source)
 	mux := http.NewServeMux()
 	healthz(mux)
-	mux.Handle("/mutate", &podidentity.Webhook{Log: logger, Config: source})
+	wh := &podidentity.Webhook{Log: logger, Config: source}
+	if c.opts.TrustImage != "" {
+		cfg, cerr := kube.Config("")
+		if cerr != nil {
+			return c.result(cerr)
+		}
+		kc, kerr := kube.New(cfg)
+		if kerr != nil {
+			return c.result(kerr)
+		}
+		wh.TrustImage, wh.CAs = c.opts.TrustImage, podidentity.SecretCAs(kc.CS, addons.CertManagerNamespace, addons.CASecret)
+	}
+	mux.Handle("/mutate", wh)
 	var lc net.ListenConfig
 	ln, err := lc.Listen(ctx, "tcp", c.opts.Listen)
 	if err != nil {
@@ -406,4 +422,43 @@ func getenv(name string) string {
 		return v
 	}
 	return os.Getenv("KIND_EKS_" + name)
+}
+
+// CABundleOptions are ca-bundle's.
+type CABundleOptions struct {
+	Out    string `long:"out"    required:"true"`
+	System string `long:"system"                 default:"/etc/ssl/certs/ca-certificates.crt"`
+}
+
+// CABundleCommand writes a pod's trust bundle (podidentity.InjectTrust): this
+// image's public roots plus kind-aws's CAs, from KIND_AWS_CA.
+type CABundleCommand struct {
+	Meta
+	opts CABundleOptions
+}
+
+// Synopsis implements cli.Command.
+func (c *CABundleCommand) Synopsis() string {
+	return "Write a pod's trust bundle with kind-aws's CAs (kind-aws's own init container)"
+}
+
+// Help implements cli.Command.
+func (c *CABundleCommand) Help() string {
+	return "Usage: kind-aws ca-bundle -out=<dir> [-system=/etc/ssl/certs/ca-certificates.crt]"
+}
+
+// Run implements cli.Command.
+func (c *CABundleCommand) Run(args []string) int {
+	if _, ok := c.Parse(cmdCABundle, false, &c.opts, args); !ok {
+		return 1
+	}
+	system, err := os.ReadFile(c.opts.System)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return c.result(err)
+	}
+	write := func(name string) func([]byte) error {
+		return func(b []byte) error { return os.WriteFile(filepath.Join(c.opts.Out, name), b, 0o644) } //nolint:gosec // public certificates
+	}
+	return c.result(podidentity.WriteBundle(system, []byte(os.Getenv(podidentity.CAEnv)),
+		write(podidentity.TrustBundleFile), write(podidentity.TrustCAFile)))
 }

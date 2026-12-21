@@ -107,7 +107,7 @@ func albObjects(f *config.File, o Options) []runtimeObject {
 				APIGroups: []string{"cert-manager.io"}, Resources: []string{"certificates"},
 				Verbs: []string{"get", "list", "create", "update", "delete"},
 			}, {
-				APIGroups: []string{""}, Resources: []string{"secrets"}, Verbs: []string{"get", "delete"},
+				APIGroups: []string{""}, Resources: []string{resSecrets}, Verbs: []string{"get", "delete"},
 			}},
 		},
 		&rbacv1.RoleBinding{
