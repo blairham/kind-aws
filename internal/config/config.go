@@ -212,11 +212,12 @@ func (f *File) MirroredHosts() []string {
 // Association is an EKS Pod Identity association: pods running as the
 // service account get the role's credentials.
 type Association struct {
-	S3             *S3Access  `json:"s3,omitempty"`
-	RDS            *RDSAccess `json:"rds,omitempty"`
-	Namespace      string     `json:"namespace"`
-	ServiceAccount string     `json:"serviceAccount"`
-	RoleARN        string     `json:"roleArn"`
+	S3             *S3Access          `json:"s3,omitempty"`
+	RDS            *RDSAccess         `json:"rds,omitempty"`
+	ElastiCache    *ElastiCacheAccess `json:"elastiCache,omitempty"`
+	Namespace      string             `json:"namespace"`
+	ServiceAccount string             `json:"serviceAccount"`
+	RoleARN        string             `json:"roleArn"`
 	// S3Endpoint is the S3 stand-in this association's pods are given as
 	// AWS_ENDPOINT_URL_S3, when it is not the cluster's own: kind-compose's
 	// provider target points a project's pods at its own instance.
@@ -368,6 +369,7 @@ func (f *File) Validate() error {
 	}
 	errs = append(errs, f.validateAssociations()...)
 	errs = append(errs, f.validateRDSAccess()...)
+	errs = append(errs, f.validateElastiCacheAccess()...)
 	if v := f.AdoptVCluster; v != nil {
 		switch {
 		case f.AdoptContext == "":
@@ -439,6 +441,7 @@ func LoadServices(path string) (*File, error) {
 	f.Path, f.Dir = abs, filepath.Dir(abs)
 	f.defaults()
 	errs := append(f.validateServices(), f.validateRDSAccess()...)
+	errs = append(errs, f.validateElastiCacheAccess()...)
 	if err := errors.Join(append(errs, f.validateInstanceS3()...)...); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}

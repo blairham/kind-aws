@@ -28,7 +28,7 @@ import (
 // LocalIAMImage is localiam (github.com/blairham/localiam), which verifies
 // the RDS IAM auth tokens the AWS SDKs sign, in front of an instance with
 // iamDatabaseAuthenticationEnabled. Pinned like every other image.
-const LocalIAMImage = "ghcr.io/blairham/localiam:0.3.0"
+const LocalIAMImage = "ghcr.io/blairham/localiam:0.4.0"
 
 // IAMKeysSecret holds a services instance's static IAM keys, one pair per
 // podIdentity association: on a cluster without Pod Identity they are what a
@@ -39,12 +39,14 @@ const IAMKeysSecret = "kind-aws-iam"
 const (
 	// mysqlBackendPort is where mysqld listens, on loopback only, once the
 	// proxy takes the instance's port: the proxy is then the only way in.
-	mysqlBackendPort = 3307
-	localiamAPI      = "127.0.0.1:8080"
-	localiamServer   = "server"
-	localiamDir      = "/etc/localiam"
-	localiamVolume   = "localiam"
-	principalsFile   = "principals.json"
+	mysqlBackendPort  = 3307
+	localiamAPI       = "127.0.0.1:8080"
+	localiamServer    = "server"
+	localiamProxyCmd  = "proxy"
+	localiamProxyName = "localiam-proxy"
+	localiamDir       = "/etc/localiam"
+	localiamVolume    = "localiam"
+	principalsFile    = "principals.json"
 	// sessionKeyFile holds the cluster's session key, with which localiam
 	// verifies the agent's per-pod credentials (podidentity/session.go).
 	sessionKeyFile = "session.key"
@@ -183,6 +185,19 @@ func serviceName(a config.Association) string { return a.Namespace + "." + a.Ser
 func localiamData(
 	in Instance, f *config.File, r config.RDS, keys iamKeys, sessionKey string,
 ) (data, specs map[string][]byte, err error) {
+	return localiamFiles(in, f, keys, sessionKey, func(a config.Association) map[string]any {
+		if users := f.RDSConnectUsers(a, r); users != nil {
+			return map[string]any{"rds": map[string]any{"dbUsers": users}}
+		}
+		return nil
+	})
+}
+
+// localiamFiles is a localiam server's config, as localiamData describes,
+// with each association's permissions from grant: nil grants nothing.
+func localiamFiles(
+	in Instance, f *config.File, keys iamKeys, sessionKey string, grant func(config.Association) map[string]any,
+) (data, specs map[string][]byte, err error) {
 	// Static keys (a services instance), sessions (a kind-aws cluster), or
 	// both (an instance on a kind-aws cluster).
 	principals := keyPrincipals(f, keys)
@@ -193,9 +208,9 @@ func localiamData(
 	for _, a := range f.PodIdentity {
 		// A permissions block present but empty denies; absent would mean
 		// localiam's shared role, which grants everything.
-		perms := map[string]any{"elastiCache": false}
-		if users := f.RDSConnectUsers(a, r); users != nil {
-			perms = map[string]any{"rds": map[string]any{"dbUsers": users}}
+		perms := grant(a)
+		if perms == nil {
+			perms = map[string]any{"elastiCache": false}
 		}
 		spec, merr := json.Marshal(map[string]any{"podIdentity": map[string]any{"permissions": perms}})
 		if merr != nil {
@@ -376,10 +391,10 @@ func proxyContainer(in Instance, r config.RDS) corev1.Container {
 		return pgProxyContainer(in, r)
 	}
 	return corev1.Container{
-		Name:  "localiam-proxy",
+		Name:  localiamProxyName,
 		Image: in.image(LocalIAMImage),
 		Args: []string{
-			"proxy", "-verify-url=http://" + localiamAPI,
+			localiamProxyCmd, "-verify-url=http://" + localiamAPI,
 			"-mysql-listen=:3306", fmt.Sprintf("-mysql-backend=127.0.0.1:%d", mysqlBackendPort),
 			// What the SDK signs: the endpoint and port the client dials.
 			"-mysql-host=" + r.Endpoint, "-mysql-port=" + strconv.Itoa(int(r.Port)),

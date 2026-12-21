@@ -111,6 +111,15 @@ is always generated under `kind-aws`.
   keys in its `kind-aws-iam` Secret. Grants are
   `podIdentity[].rds.connect`, rds-db:connect ARNs as IAM writes them, any number of db users per role and instance
   (localiam's `rds.dbUsers`). `LocalIAMImage` is pinned. **Postgres** (`internal/addons/rdspostgres.go`, config `internal/config/rdspostgres.go`: `postgresVersions`, a pinned image per RDS major) has RDS's own IAM model natively: `rds_iam` is a role made at init, Postgres listens on its socket only (an emptyDir shared with the proxy), and `pg_hba.conf` lets `+rds_iam` in there by `peer` for the proxy's OS user (`nobody`, gid `postgres`; `trust` on 14 and 15) and everyone else by `scram-sha-256` (#52). The proxy tells a token from a password by its shape; `rds.force_ssl` is its `-pg-force-ssl`. Without IAM authentication Postgres serves TLS itself (`withPostgresTLS`, #84): the same `rdsCertificate` from the instance's CA, mounted `0640` with the pod's `fsGroup` 999 so the key is root's with postgres's group (which Postgres accepts), and `rds.force_ssl` a `hostnossl ... reject` line in its own `pg_hba.conf`, after the pod's socket and loopback. So every Postgres instance needs the CA (`ServicesNeedCA`).
+- `internal/addons/elasticacheiam.go` (config: `internal/config/elasticacheiam.go`) — ElastiCache IAM users (#26), only
+  for a group with `iamUsers`: localiam's Redis proxy takes the group's port and TLS (`-redis-iam-users`), the server
+  moves to loopback 6380 in plaintext (keeping its certificate for a replica's TLS link, which goes through the
+  primary's proxy), and each IAM user is a `--user` with its access string and the proxy's password
+  (`<group>-localiam-backend`, made once, kept). Each rule word is its own argument: the server reads one with a
+  space as a single word, the user's name. Other logins (the default user's `authToken`, replication) pass through.
+  Grants are `podIdentity[].elastiCache.connect`, replicationgroup and user ARNs; both must match, as in IAM
+  (`ElastiCacheConnectUsers`, localiam's `elastiCacheUsers`). Applied in `applyAssociations`, as RDS is, so a grant
+  change rewrites only its Secrets and restarts nothing; its localiam is one of `localiamHolders`.
 - `internal/podidentity` — the webhook (EKS's env, projected token with audience `pods.eks.amazonaws.com`, plus
   `AWS_ENDPOINT_URL_S3` and `AWS_ENDPOINT_URL_STS`) and the agent (TokenReview → association → the pod's own
   credentials). **Per-pod credentials are stateless** (`session.go`): the session token is SeaweedFS's STS session

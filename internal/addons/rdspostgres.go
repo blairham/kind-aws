@@ -248,7 +248,7 @@ func withPostgresTLS(in Instance, r config.RDS, objs []runtimeObject) []runtimeO
 // pgProxyContainer is localiam's proxy in front of Postgres's socket.
 func pgProxyContainer(in Instance, r config.RDS) corev1.Container {
 	args := []string{
-		"proxy", "-verify-url=http://" + localiamAPI,
+		localiamProxyCmd, "-verify-url=http://" + localiamAPI,
 		fmt.Sprintf("-pg-listen=:%d", config.DefaultPostgresPort), "-pg-backend-socket=" + pgSocket,
 		// What the SDK signs: the endpoint and port the client dials.
 		"-pg-host=" + r.Endpoint, "-pg-port=" + strconv.Itoa(int(r.Port)),
@@ -259,7 +259,7 @@ func pgProxyContainer(in Instance, r config.RDS) corev1.Container {
 	}
 	uid, gid := int64(pgProxyUID), int64(pgUID)
 	return corev1.Container{
-		Name:  "localiam-proxy",
+		Name:  localiamProxyName,
 		Image: in.image(LocalIAMImage),
 		Args:  args,
 		VolumeMounts: []corev1.VolumeMount{
