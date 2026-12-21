@@ -74,6 +74,7 @@ func msk(
 		sts, err := c.CS.AppsV1().StatefulSets(in.Namespace).Get(ctx, m.Name(), metav1.GetOptions{})
 		switch {
 		case apierrors.IsNotFound(err):
+			sts = nil
 		case err != nil:
 			return err
 		default:
@@ -83,6 +84,11 @@ func msk(
 		}
 		if err := applyMSK(ctx, w, c, in, f, m, keys, sessionKey); err != nil {
 			return err
+		}
+		if mskNeedsRestart(sts) {
+			if err := restartMSK(ctx, w, c, in, m); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -95,7 +101,11 @@ func applyMSK(
 	ctx context.Context, w io.Writer, c *kube.Client, in Instance, f *config.File, m config.MSK,
 	keys iamKeys, sessionKey string,
 ) error {
-	secret := mskSecret(in, m)
+	passwords, err := mskPasswords(ctx, c, in, m)
+	if err != nil {
+		return err
+	}
+	secret := mskSecret(in, m, passwords)
 	if err := c.Apply(ctx, w, secret); err != nil {
 		return err
 	}
@@ -125,12 +135,14 @@ func applyMSK(
 }
 
 // mskSecret is a cluster's SCRAM users file.
-func mskSecret(in Instance, m config.MSK) *corev1.Secret {
+func mskSecret(in Instance, m config.MSK, passwords map[string]string) *corev1.Secret {
 	lbl := labels(componentMSK)
 	lbl[mskCluster] = m.Name()
 	return &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{Name: m.Name(), Namespace: in.Namespace, Labels: lbl},
-		StringData: map[string]string{mskVolUsers: mskUsers(m)},
+		StringData: map[string]string{
+			mskVolUsers: mskUsers(m), mskBrokerPWKey: passwords[mskBrokerPWKey], mskIAMPWKey: passwords[mskIAMPWKey],
+		},
 	}
 }
 
@@ -234,7 +246,7 @@ func mskProperties(in Instance, m config.MSK, voter bool) string {
 	}
 	ls := mskClientPorts(m)
 	protos := make([]string, 0, 2+len(ls))
-	protos = append(protos, "INTERNAL:PLAINTEXT", "CONTROLLER:PLAINTEXT")
+	protos = append(protos, "INTERNAL:"+mskSASLPlaintext, "CONTROLLER:"+mskSASLPlaintext)
 	listeners := make([]string, 0, 2+len(ls))
 	listeners = append(listeners, fmt.Sprintf("INTERNAL://:%d", mskPortInternal))
 	advertised := make([]string, 0, 1+len(ls))
@@ -252,7 +264,7 @@ func mskProperties(in Instance, m config.MSK, voter bool) string {
 	if m.IAMListener() {
 		// Behind localiam's proxy (mskiam.go): on loopback only, advertising
 		// the broker's AWS name on the proxy's port.
-		protos = append(protos, mskIAMListener+":PLAINTEXT")
+		protos = append(protos, mskIAMListener+":"+mskSASLPlaintext)
 		listeners = append(listeners, fmt.Sprintf("%s://127.0.0.1:%d", mskIAMListener, mskPortIAMBackend))
 		advertised = append(advertised, fmt.Sprintf("%s://@HOST@:%d", mskIAMListener, config.MSKPortIAM))
 	}
@@ -269,6 +281,7 @@ func mskProperties(in Instance, m config.MSK, voter bool) string {
 		"advertised.listeners=" + strings.Join(advertised, ","),
 		"log.dirs=" + mskDataDir + "/logs",
 	}
+	lines = append(lines, mskAuthProperties(m)...)
 	if m.UsesTLS() {
 		lines = append(lines,
 			"ssl.keystore.type=PKCS12",
@@ -349,6 +362,7 @@ func mskStatefulSet(in Instance, m config.MSK, lbl map[string]string, usersVersi
 			{Name: "MSK_HEAP", Value: mskHeap},
 			{Name: "MSK_TOOL_HEAP", Value: mskToolHeap},
 			{Name: "MSK_INTERNAL_PORT", Value: fmt.Sprint(mskPortInternal)},
+			{Name: mskEnvAdminCfg, Value: mskAdminConfig},
 		},
 		Ports: mskContainerPorts(m),
 		ReadinessProbe: &corev1.Probe{

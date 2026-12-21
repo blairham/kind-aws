@@ -702,9 +702,9 @@ Each broker is its own pod, `msk-<cluster>-<n-1>`, and advertises its AWS name o
 bootstraps from the names and follows the metadata reaches each broker by its real name. CoreDNS answers each broker
 name with a Service of its own (`msk-<cluster>-b-<n>`) exposing just the open ports; a port MSK keeps closed is not
 on it, and the broker does not listen on it either. The first three brokers (of those first installed) are also the
-KRaft controllers (MSK runs its controllers out of sight); brokers reach each other and the controllers on ports MSK gives clients nothing on
-(19092, 19093), in plaintext. Each broker keeps its data on a 1Gi volume of the default
-storage class (local-path on kind).
+KRaft controllers (MSK runs its controllers out of sight); brokers reach each other and the controllers on ports MSK
+gives clients nothing on (19092, 19093), over SASL/PLAIN as a super user (see ACLs). Each broker keeps its data on a
+1Gi volume of the default storage class (local-path on kind).
 
 Each broker's `broker.rack` is the ID of its Availability Zone, as on MSK: b-1 in the first zone, b-2 in the second,
 round the zones (the client subnets, or two or three as the broker count implies). There is no account to ask for the
@@ -789,9 +789,10 @@ cluster UUID in an ARN is not checked (AWS assigns it). `Describe*` and cluster-
 nothing more.
 
 localiam runs only for a cluster with IAM: in each broker pod its Kafka proxy takes 9098 and the TLS, and a localiam
-server beside it holds the principals and the grants. The broker listens behind it on loopback, advertising its AWS
-name on 9098, so metadata sends clients back through the proxies with nothing rewritten. The reason for each refusal
-is in the `localiam-proxy` container's log. A changed grant restarts nothing.
+server beside it holds the principals and the grants. The broker listens behind it on loopback (the proxy logs in to
+it as a super user, see ACLs), advertising its AWS name on 9098, so metadata sends clients back through the proxies with
+nothing rewritten. The reason for each refusal is in the `localiam-proxy` container's log. A changed grant restarts
+nothing.
 
 #### Mutual TLS with AWS Private CA
 
@@ -827,11 +828,28 @@ spec:
 
 The brokers trust exactly the cluster's CAs (their certificates, in the `msk-<cluster>-client-cas` ConfigMap), so a
 certificate from another cluster's CA, or kind-aws's own, is refused. A client's principal is its certificate's
-distinguished name, as on MSK; it decides nothing until the brokers run an authorizer (#38).
+distinguished name, as on MSK, which ACLs name (below).
 
-Not emulated for MSK (#37, #38): Kafka ACLs (the brokers run no authorizer), public access ports
-(9194, 9196, 9198) and IPv6 ports, MSK Serverless and Express brokers, ZooKeeper mode, tiered storage, and the
-connection to a closed port: AWS's security groups decide that; here the broker name's Service has no such port, so the client gets no answer.
+#### ACLs
+
+The brokers authorize with Kafka ACLs, as MSK's do: they run Kafka's `StandardAuthorizer` with MSK's
+`allow.everyone.if.no.acl.found=true`, so a topic, group or cluster no ACL names is open to every client, and one an ACL
+names is open only as its ACLs say. The principals are MSK's: `User:ANONYMOUS` on 9092 and on an unauthenticated 9094,
+`User:<username>` for SCRAM, and the certificate's distinguished name for mutual TLS. Clients manage ACLs as they would
+on MSK, with `kafka-acls.sh` or the AdminClient over any listener; while no ACL names the cluster, any client may. A
+configuration can set `allow.everyone.if.no.acl.found=false`, as on MSK.
+
+IAM clients are not held to ACLs, as on MSK: their grants decide (above). The brokers' own traffic is not either: they
+reach each other and the controllers as `kind-aws-broker`, and localiam's proxy reaches them as `kind-aws-iam`, both
+super users with passwords in the `msk-<cluster>` Secret. In a broker, `/tmp/admin.properties` is a client config for
+the internal listener (19092) as `kind-aws-broker`, for `kafka-*.sh --command-config`.
+
+A cluster installed before ACLs restarts all its brokers together on its next install: its internal listeners change
+protocol, and a quorum restarted a broker at a time would be split between the two.
+
+Not emulated for MSK (#37): public access ports (9194, 9196, 9198) and IPv6 ports, MSK Serverless and Express
+brokers, ZooKeeper mode, tiered storage, and the connection to a closed port: AWS's security groups decide that; here
+the broker name's Service has no such port, so the client gets no answer.
 
 Not emulated: ECR authentication and image digests (`kind-aws push` re-serializes the manifest, so pin tags, not
 digests), IAM policy beyond bucket read/write, security groups and IRSA.
