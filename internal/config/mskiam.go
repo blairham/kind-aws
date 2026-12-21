@@ -143,7 +143,7 @@ func mskActionsFor(pattern string) []string {
 // IAMMSKClusters are the MSK clusters with IAM access control.
 func (f *File) IAMMSKClusters() []MSK {
 	var out []MSK
-	for _, m := range f.MSK {
+	for _, m := range f.AllMSK() {
 		if m.IAMListener() {
 			out = append(out, m)
 		}

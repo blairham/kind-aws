@@ -70,7 +70,7 @@ func msk(
 	if err := applyPrivateCAs(ctx, w, c, in, f); err != nil {
 		return err
 	}
-	for _, m := range f.MSK {
+	for _, m := range f.AllMSK() {
 		sts, err := c.CS.AppsV1().StatefulSets(in.Namespace).Get(ctx, m.Name(), metav1.GetOptions{})
 		switch {
 		case apierrors.IsNotFound(err):
@@ -184,6 +184,9 @@ func mskObjects(in Instance, m config.MSK, usersVersion string) []runtimeObject 
 	)
 	for i := range m.Brokers {
 		objs = append(objs, mskBrokerService(in, m, i, lbl))
+	}
+	if m.ServerlessBootstrap() != "" {
+		objs = append(objs, mskBootstrapService(in, m, lbl))
 	}
 	return append(objs, mskStatefulSet(in, m, lbl, usersVersion))
 }
@@ -449,9 +452,10 @@ func mskTLSSecret(m config.MSK) string { return m.Name() + "-tls" }
 // is) and each broker name, as a PKCS#12 keystore Kafka reads at start.
 func mskCertificate(in Instance, m config.MSK) *unstructured.Unstructured {
 	_, domain, _ := strings.Cut(m.Brokers[0], ".")
-	names := make([]any, 0, 1+len(m.Brokers))
+	hosts := mskHosts(m)
+	names := make([]any, 0, 1+len(hosts))
 	names = append(names, "*."+domain)
-	for _, b := range m.Brokers {
+	for _, b := range hosts {
 		names = append(names, b)
 	}
 	return caCertificate(in, componentMSK, m.Name(), mskTLSSecret(m), names, map[string]any{

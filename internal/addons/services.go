@@ -238,7 +238,7 @@ func waitStandIns(ctx context.Context, c *kube.Client, in Instance, f *config.Fi
 			}
 		}
 	}
-	for _, m := range f.MSK {
+	for _, m := range f.AllMSK() {
 		if err := c.WaitStatefulSet(ctx, in.Namespace, m.Name(), timeout); err != nil {
 			return err
 		}

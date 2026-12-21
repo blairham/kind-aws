@@ -38,20 +38,21 @@ const (
 
 // File is kind-aws.yml.
 type File struct {
-	S3           *S3           `json:"s3,omitempty"`
-	ECR          *ECR          `json:"ecr,omitempty"`
-	Name         string        `json:"name"`
-	NodeImage    string        `json:"nodeImage,omitempty"`
-	Region       string        `json:"region,omitempty"`
-	Path         string        `json:"-"`
-	Dir          string        `json:"-"`
-	NodeGroups   []NodeGroup   `json:"nodeGroups,omitempty"`
-	StorageClass []string      `json:"storageClasses,omitempty"`
-	RDS          []RDS         `json:"rds,omitempty"`
-	ElastiCache  []ElastiCache `json:"elasticache,omitempty"`
-	MSK          []MSK         `json:"msk,omitempty"`
-	PodIdentity  []Association `json:"podIdentity,omitempty"`
-	LoadBalancer LoadBalancer  `json:"loadBalancer"`
+	S3            *S3             `json:"s3,omitempty"`
+	ECR           *ECR            `json:"ecr,omitempty"`
+	Name          string          `json:"name"`
+	NodeImage     string          `json:"nodeImage,omitempty"`
+	Region        string          `json:"region,omitempty"`
+	Path          string          `json:"-"`
+	Dir           string          `json:"-"`
+	NodeGroups    []NodeGroup     `json:"nodeGroups,omitempty"`
+	StorageClass  []string        `json:"storageClasses,omitempty"`
+	RDS           []RDS           `json:"rds,omitempty"`
+	ElastiCache   []ElastiCache   `json:"elasticache,omitempty"`
+	MSK           []MSK           `json:"msk,omitempty"`
+	MSKServerless []MSKServerless `json:"mskServerless,omitempty"`
+	PodIdentity   []Association   `json:"podIdentity,omitempty"`
+	LoadBalancer  LoadBalancer    `json:"loadBalancer"`
 	// AdoptContext and AdoptKubeconfig (context:, kubeconfig:) make a
 	// services-only file for kind-compose's provider target: the services
 	// go into a namespace of that existing cluster, and kind-aws creates
@@ -418,7 +419,8 @@ func (f *File) validateServices() []error {
 	}
 	errs = append(errs, f.validateRDSIAM()...)
 	errs = append(errs, f.validateElastiCache()...)
-	return append(errs, f.validateMSK()...)
+	errs = append(errs, f.validateMSK()...)
+	return append(errs, f.validateMSKServerless()...)
 }
 
 // LoadServices reads the services sections of kind-aws.yml (rds,
@@ -476,7 +478,9 @@ func (f *File) validateInstanceS3() []error {
 }
 
 // HasServices reports whether f asks for any data service.
-func (f *File) HasServices() bool { return len(f.RDS)+len(f.ElastiCache)+len(f.MSK) > 0 || f.S3 != nil }
+func (f *File) HasServices() bool {
+	return len(f.RDS)+len(f.ElastiCache)+len(f.MSK)+len(f.MSKServerless) > 0 || f.S3 != nil
+}
 
 func (f *File) validateECR() []error {
 	if f.ECR == nil {

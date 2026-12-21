@@ -116,7 +116,14 @@ is always generated under `kind-aws`.
   in as (`-kafka-backend-user`, localiam#89), because PLAINTEXT would make them `User:ANONYMOUS` like unauthenticated
   clients. Passwords are in the cluster's Secret (kept across installs), filled into the properties by `msk-start.sh`,
   which also writes `$MSK_ADMIN_CONFIG`. A StatefulSet without `MSK_ADMIN_CONFIG` predates this, and install deletes
-  all its pods at once (`restartMSK`): a rolling restart would split the quorum between protocols. IAM access control (`mskiam.go`, config
+  all its pods at once (`restartMSK`): a rolling restart would split the quorum between protocols. MSK Serverless
+  (`internal/config/mskserverless.go`, `internal/addons/mskserverless.go`, #37): `mskServerless:` entries stand in
+  as provisioned clusters (`MSKServerless.AsMSK`: three IAM-only brokers named `b-<n>.` under the bootstrap's
+  domain, Kafka 3.9), and **everything that runs, routes, grants or reports MSK reads `File.AllMSK()`, never
+  `File.MSK`** (only validation and the provisioned-only features do); the file itself keeps the two lists apart, so a
+  saved config never holds a Serverless cluster twice. What a Serverless cluster adds is its bootstrap name
+  (`MSK.ServerlessBootstrap`): a Service over every broker's 9098, a CoreDNS name, a certificate name and one of
+  localiam's `-kafka-host` names (`mskHosts`). IAM access control (`mskiam.go`, config
   `internal/config/mskiam.go`, #35), only for a cluster with `sasl.iam`: each broker pod gets localiam's server and
   Kafka proxy on 9098 (TLS, the cluster's certificate), in front of a `CLIENT_IAM` SASL_PLAINTEXT listener on loopback
   19098 that advertises the broker's AWS name on 9098, so metadata needs no rewriting. One proxy spec serves every

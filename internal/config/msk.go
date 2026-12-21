@@ -60,6 +60,8 @@ type MSK struct {
 	region string
 	// voters and zones pin an installed cluster's quorum and zones (Grow).
 	voters, zones int
+	// serverlessBootstrap is set for a Serverless cluster (AsMSK).
+	serverlessBootstrap string
 }
 
 // MSKBrokerNodeGroupInfo is broker_node_group_info. Only the number of
@@ -498,6 +500,10 @@ func (f *File) validateMSKSecrets() error {
 // listener (plaintext, else TLS, else SASL/SCRAM, else SASL/IAM), as MSK's
 // GetBootstrapBrokers reports it: every broker's name with the port.
 func (m MSK) Bootstrap() string {
+	if m.serverlessBootstrap != "" {
+		// Serverless gives one name, on IAM's port.
+		return fmt.Sprintf("%s:%d", m.serverlessBootstrap, MSKPortIAM)
+	}
 	port := MSKPortSCRAM
 	switch {
 	case m.PlaintextListener():

@@ -60,9 +60,12 @@ func dataEndpoints(f *config.File) []endpoint {
 			eps = append(eps, endpoint{Name: e.ReaderEndpoint, Service: e.ReaderServiceName()})
 		}
 	}
-	for _, m := range f.MSK {
+	for _, m := range f.AllMSK() {
 		for i, b := range m.Brokers {
 			eps = append(eps, endpoint{Name: b, Service: m.BrokerServiceName(i)})
+		}
+		if b := m.ServerlessBootstrap(); b != "" {
+			eps = append(eps, endpoint{Name: b, Service: mskBootstrapServiceName(m)})
 		}
 	}
 	return eps

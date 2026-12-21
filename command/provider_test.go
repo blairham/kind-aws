@@ -138,9 +138,12 @@ func TestClusterFileHasNoDataServices(t *testing.T) {
 		S3:          &config.S3{},
 		PodIdentity: []config.Association{{Namespace: "n"}},
 		ECR:         &config.ECR{},
+
+		MSKServerless: []config.MSKServerless{{ClusterName: "events"}},
 	}
 	c := clusterFile(f)
-	if c.RDS != nil || c.S3 != nil || c.PodIdentity != nil || c.ElastiCache != nil || c.MSK != nil {
+	if c.RDS != nil || c.S3 != nil || c.PodIdentity != nil || c.ElastiCache != nil || c.MSK != nil ||
+		c.MSKServerless != nil {
 		t.Errorf("clusterFile kept data services: %+v", c)
 	}
 	if c.ECR == nil || len(f.RDS) != 1 {
@@ -426,5 +429,22 @@ func TestOutputsNameACachesConfigurationEndpoint(t *testing.T) {
 	if len(got) != 1 ||
 		got["KIND_AWS_ELASTICACHE_SESSIONS_CONFIGURATION_ENDPOINT"] != want["KIND_AWS_ELASTICACHE_SESSIONS_CONFIGURATION_ENDPOINT"] {
 		t.Errorf("outputs = %v, want %v", got, want)
+	}
+}
+
+// A Serverless cluster's output and endpoint are its one bootstrap name, on
+// IAM's port, over TLS.
+func TestServerlessMSKIsItsBootstrap(t *testing.T) {
+	const boot = "boot-x7k2m9qa.c2.kafka-serverless.us-east-1.amazonaws.com"
+	s := config.MSKServerless{ClusterName: "stream", Bootstrap: boot}
+	f := &config.File{Region: "us-east-1", MSKServerless: []config.MSKServerless{s}}
+	if got := outputs(f, "")["KIND_AWS_MSK_STREAM_BOOTSTRAP"]; got != boot+":9098" {
+		t.Errorf("output %q", got)
+	}
+	r := describeInstance(f, "app", &addons.Status{})
+	if len(r.Services) != 1 || r.Services[0].Type != "msk" || r.Services[0].Name != "stream" ||
+		len(r.Services[0].Endpoints) != 1 || r.Services[0].Endpoints[0].Host != boot ||
+		r.Services[0].Endpoints[0].Port != 9098 || !r.Services[0].Endpoints[0].Tls {
+		t.Errorf("services %v", r.Services)
 	}
 }
