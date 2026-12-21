@@ -97,7 +97,14 @@ is always generated under `kind-aws`.
   MSK's rules, and `kafkaVersions`, the KafkaVersion values MSK accepts, each with its pinned `apache/kafka` image (or
   its end-of-support date). Broker names are given, never derived: AWS picks their cluster id and cell.
   `internal/addons/msk.go` runs a StatefulSet per cluster (KRaft, a pod per broker advertising its AWS name, a Service
-  per broker name) and `msk-start.sh`, the brokers' entrypoint (embedded). IAM (9098) is reserved for localiam (#15).
+  per broker name) and `msk-start.sh`, the brokers' entrypoint (embedded). IAM access control (`mskiam.go`, config
+  `internal/config/mskiam.go`, #35), only for a cluster with `sasl.iam`: each broker pod gets localiam's server and
+  Kafka proxy on 9098 (TLS, the cluster's certificate), in front of a `CLIENT_IAM` PLAINTEXT listener on loopback
+  19098 that advertises the broker's AWS name on 9098, so metadata needs no rewriting. One proxy spec serves every
+  broker: `-kafka-host` lists them all and localiam checks each token against the name the client dialed (its TLS
+  SNI, localiam#87). Grants are `podIdentity[].msk.statements`, IAM's Allow statements (actions with `*`/`?`,
+  kafka ARNs), translated by `MSKPermissions` into localiam's `msk:` policy. Applied in `applyAssociations`, so a
+  grant change rewrites only its Secrets; its localiam is one of `localiamHolders`.
 - `internal/addons/rdsiam.go` (config: `internal/config/rdsiam.go`) — RDS IAM database authentication, only for an
   instance with `iamDatabaseAuthenticationEnabled`: localiam's proxy takes the port (mysqld on loopback 3307), a
   localiam server beside it on loopback is preloaded with the principals (`<instance>-localiam` Secret) and one spec per

@@ -28,7 +28,7 @@ import (
 // LocalIAMImage is localiam (github.com/blairham/localiam), which verifies
 // the RDS IAM auth tokens the AWS SDKs sign, in front of an instance with
 // iamDatabaseAuthenticationEnabled. Pinned like every other image.
-const LocalIAMImage = "ghcr.io/blairham/localiam:0.4.0"
+const LocalIAMImage = "ghcr.io/blairham/localiam:0.5.0"
 
 // IAMKeysSecret holds a services instance's static IAM keys, one pair per
 // podIdentity association: on a cluster without Pod Identity they are what a
@@ -39,14 +39,15 @@ const IAMKeysSecret = "kind-aws-iam"
 const (
 	// mysqlBackendPort is where mysqld listens, on loopback only, once the
 	// proxy takes the instance's port: the proxy is then the only way in.
-	mysqlBackendPort  = 3307
-	localiamAPI       = "127.0.0.1:8080"
-	localiamServer    = "server"
-	localiamProxyCmd  = "proxy"
-	localiamProxyName = "localiam-proxy"
-	localiamDir       = "/etc/localiam"
-	localiamVolume    = "localiam"
-	principalsFile    = "principals.json"
+	mysqlBackendPort   = 3307
+	localiamAPI        = "127.0.0.1:8080"
+	localiamServer     = "server"
+	localiamServerName = "localiam-server"
+	localiamProxyCmd   = "proxy"
+	localiamProxyName  = "localiam-proxy"
+	localiamDir        = "/etc/localiam"
+	localiamVolume     = "localiam"
+	principalsFile     = "principals.json"
 	// sessionKeyFile holds the cluster's session key, with which localiam
 	// verifies the agent's per-pod credentials (podidentity/session.go).
 	sessionKeyFile = "session.key"
@@ -373,7 +374,7 @@ func localiamContainers(in Instance, f *config.File, r config.RDS, token string,
 	}
 	return []corev1.Container{
 		{
-			Name:  "localiam-server",
+			Name:  localiamServerName,
 			Image: in.image(LocalIAMImage),
 			Args: append([]string{
 				localiamServer, "-listen=" + localiamAPI, "-region=" + f.Region, "-token=" + token,

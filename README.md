@@ -705,7 +705,8 @@ The config maps one to one onto Terraform and the MSK API, so a future `kind-aws
 | `encryptionInfo.encryptionInTransit.inCluster` | `encryption_info.encryption_in_transit.in_cluster` | `EncryptionInfo.EncryptionInTransit.InCluster` |
 | `clientAuthentication.unauthenticated` | `client_authentication.unauthenticated` | `ClientAuthentication.Unauthenticated.Enabled` |
 | `clientAuthentication.sasl.scram` | `client_authentication.sasl.scram` | `ClientAuthentication.Sasl.Scram.Enabled` |
-| `clientAuthentication.sasl.iam` (reserved) | `client_authentication.sasl.iam` | `ClientAuthentication.Sasl.Iam.Enabled` |
+| `clientAuthentication.sasl.iam` | `client_authentication.sasl.iam` | `ClientAuthentication.Sasl.Iam.Enabled` |
+| `podIdentity[].msk.statements` | the `Allow` statements of the role's `aws_iam_policy` with `kafka-cluster:*` actions | the role's policy |
 | `clientAuthentication.tls` (reserved) | `client_authentication.tls.certificate_authority_arns` | `ClientAuthentication.Tls.CertificateAuthorityArnList` |
 | `scramSecrets[].username`, `.password` | the `secret_string` (`{"username", "password"}`) of each secret in `aws_msk_scram_secret_association.secret_arn_list` | `BatchAssociateScramSecret`'s `SecretArnList` |
 | `configurationInfo.serverProperties` | `server_properties` of the `aws_msk_configuration` that `configuration_info.arn` names | `CreateConfiguration`'s `ServerProperties` |
@@ -713,11 +714,42 @@ The config maps one to one onto Terraform and the MSK API, so a future `kind-aws
 Arguments with nothing to stand in for locally (`instance_type`, storage and throughput, security groups, encryption at
 rest, monitoring and logging, tags) are not part of the config.
 
-**Reserved and refused:** `clientAuthentication.sasl.iam` (SASL `AWS_MSK_IAM` / OAUTHBEARER on 9098) arrives through
-localiam (#35, #15), and only for a cluster that sets it; until then it is a config error that says so.
-`clientAuthentication.tls` (mutual TLS with AWS Private CA, #36) is refused likewise.
+#### IAM access control
 
-Not emulated for MSK (#35 to #38): IAM access control, mutual TLS, Kafka ACLs (the brokers run no authorizer), public access ports
+`clientAuthentication.sasl.iam` opens 9098, SASL over TLS, with both mechanisms MSK's clients use: `AWS_MSK_IAM`
+(franz-go, aws-msk-iam-auth) and OAUTHBEARER (aws-msk-iam-sasl-signer). As in AWS it needs `clientBroker` TLS or
+TLS_PLAINTEXT. A pod's role grants what it may do with its policy's statements, copied in as IAM writes them:
+
+```yaml
+podIdentity:
+  - namespace: app
+    serviceAccount: api
+    roleArn: arn:aws:iam::111122223333:role/api
+    msk:
+      statements:
+        - actions: [kafka-cluster:Connect]
+          resources: [arn:aws:kafka:us-east-1:111122223333:cluster/orders/*]
+        - actions: [kafka-cluster:DescribeTopic, kafka-cluster:ReadData, kafka-cluster:WriteData]
+          resources: [arn:aws:kafka:us-east-1:111122223333:topic/orders/*/events]
+        - actions: [kafka-cluster:AlterGroup, kafka-cluster:DescribeGroup]
+          resources: [arn:aws:kafka:us-east-1:111122223333:group/orders/*/api-*]
+```
+
+Every connection must authenticate with a token signed for the broker it dialed, and every produce, fetch and group or
+transactional request is authorized against the statements: a role without `kafka-cluster:Connect` is refused at
+login, one without `WriteData` on a topic gets `TOPIC_AUTHORIZATION_FAILED`, and one without a group's
+`AlterGroup` gets `GROUP_AUTHORIZATION_FAILED`. Actions take IAM's `*` and `?`. A resource's name may end in `*`. The
+cluster UUID in an ARN is not checked (AWS assigns it). `Describe*` and cluster-level actions are accepted and grant
+nothing more.
+
+localiam runs only for a cluster with IAM: in each broker pod its Kafka proxy takes 9098 and the TLS, and a localiam
+server beside it holds the principals and the grants. The broker listens behind it on loopback, advertising its AWS
+name on 9098, so metadata sends clients back through the proxies with nothing rewritten. The reason for each refusal
+is in the `localiam-proxy` container's log. A changed grant restarts nothing.
+
+**Reserved and refused:** `clientAuthentication.tls` (mutual TLS with AWS Private CA, #36).
+
+Not emulated for MSK (#36 to #38): mutual TLS, Kafka ACLs (the brokers run no authorizer), public access ports
 (9194, 9196, 9198) and IPv6 ports, MSK Serverless and Express brokers, ZooKeeper mode, `broker.rack` and
 fetch-from-closest-replica, tiered storage, resizing an installed cluster (install refuses a different broker count:
 delete the StatefulSet, its volumes and Services and install again), and the connection to a closed port: AWS's

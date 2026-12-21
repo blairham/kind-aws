@@ -192,6 +192,11 @@ func applyAssociations(
 	if err := elasticache(ctx, w, c, DefaultInstance(), f, nil, shared.SessionKey); err != nil {
 		return nil, err
 	}
+	// Here for the same reason: IAM access control's grants follow the
+	// associations.
+	if err := msk(ctx, w, c, DefaultInstance(), f, nil, shared.SessionKey); err != nil {
+		return nil, err
+	}
 	if err := s3(ctx, w, c, f, shared); err != nil {
 		return nil, err
 	}

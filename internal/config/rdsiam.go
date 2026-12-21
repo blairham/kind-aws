@@ -72,7 +72,8 @@ func (f *File) IAMInstances() []RDS {
 // there are associations to give them to, and a stand-in (RDS with IAM
 // database authentication, or S3) that takes them.
 func (f *File) NeedsIAMKeys() bool {
-	return len(f.PodIdentity) > 0 && (len(f.IAMInstances()) > 0 || len(f.IAMCacheGroups()) > 0 || f.S3 != nil)
+	return len(f.PodIdentity) > 0 &&
+		(len(f.IAMInstances()) > 0 || len(f.IAMCacheGroups()) > 0 || len(f.IAMMSKClusters()) > 0 || f.S3 != nil)
 }
 
 // RDSConnectUsers are the database users association a may connect to

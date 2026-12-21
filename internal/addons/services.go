@@ -139,7 +139,7 @@ func applyServices(ctx context.Context, w io.Writer, c *kube.Client, in Instance
 	if err := elasticache(ctx, w, c, in, f, keys, in.SessionKey); err != nil {
 		return err
 	}
-	return msk(ctx, w, c, in, f)
+	return msk(ctx, w, c, in, f, keys, in.SessionKey)
 }
 
 // ensureNamespace creates the namespace when it is missing and reports
