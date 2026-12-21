@@ -8,6 +8,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Pre-stable releases (`v0.x.y`)
 make no API-stability promise.
 
+## [0.14.0](https://github.com/blairham/kind-aws/compare/v0.13.0...v0.14.0) (2026-12-21)
+
+
+### Added
+
+* **msk:** mutual TLS with AWS Private CA on 9094 ([#107](https://github.com/blairham/kind-aws/issues/107)) ([16679b7](https://github.com/blairham/kind-aws/commit/16679b7740fd397980d345caa163bfad96157871))
+
 ## [0.13.0](https://github.com/blairham/kind-aws/compare/v0.12.0...v0.13.0) (2026-12-21)
 
 
