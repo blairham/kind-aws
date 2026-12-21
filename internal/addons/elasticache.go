@@ -39,9 +39,29 @@ const (
 // elasticache runs each replication group's primary and read replicas,
 // with TLS from the kind-aws CA when transit encryption is on; coredns.go
 // makes its endpoint names resolve to them in the cluster.
-func elasticache(ctx context.Context, w io.Writer, c *kube.Client, in Instance, f *config.File) error {
+//
+// A group with IAM users gets localiam in front (elasticacheiam.go), with
+// keys (a services instance's) or sessionKey (a kind-aws cluster's) for the
+// principals it verifies.
+func elasticache(
+	ctx context.Context, w io.Writer, c *kube.Client, in Instance, f *config.File, keys iamKeys, sessionKey string,
+) error {
 	for _, e := range f.ElastiCache {
-		if err := c.Apply(ctx, w, elasticacheObjects(in, e)...); err != nil {
+		objs := elasticacheObjects(in, e)
+		if len(e.IAMUsers) > 0 {
+			pw, err := cacheProxyPassword(ctx, c, in, e)
+			if err != nil {
+				return err
+			}
+			secrets, err := cacheIAMSecrets(in, f, e, keys, sessionKey)
+			if err != nil {
+				return err
+			}
+			withCacheIAM(in, f, e, sessionKey, objs)
+			// The Secrets first: a new pod mounts them.
+			objs = append(append(secrets, pw), objs...)
+		}
+		if err := c.Apply(ctx, w, objs...); err != nil {
 			return err
 		}
 		if e.Replicas() > 0 {
@@ -177,7 +197,20 @@ func cacheDeployment(
 func cacheServerArgs(in Instance, e config.ElastiCache, role string) []string {
 	port := fmt.Sprint(e.Port)
 	args := []string{e.Server(), "--protected-mode", "no"}
-	if e.TransitEncryptionEnabled {
+	switch {
+	case len(e.IAMUsers) > 0:
+		// Behind localiam's proxy, which serves the TLS: plaintext on
+		// loopback, with the certificate kept for a replica's TLS link to
+		// the primary, which goes through the primary's proxy.
+		args = append(args,
+			"--bind", "127.0.0.1", "--port", fmt.Sprint(cacheBackendPort),
+			"--tls-cert-file", cacheTLSDir+"/tls.crt",
+			"--tls-key-file", cacheTLSDir+"/tls.key",
+			"--tls-ca-cert-file", cacheTLSDir+"/ca.crt",
+			"--tls-replication", "yes",
+		)
+		args = append(args, cacheIAMUserArgs(e)...)
+	case e.TransitEncryptionEnabled:
 		// TLS on the same port, as AWS serves it; no client certificates.
 		args = append(args,
 			"--port", "0", "--tls-port", port,
@@ -187,7 +220,7 @@ func cacheServerArgs(in Instance, e config.ElastiCache, role string) []string {
 			"--tls-auth-clients", "no",
 			"--tls-replication", "yes",
 		)
-	} else {
+	default:
 		args = append(args, "--port", port)
 	}
 	if e.AuthToken != "" {
@@ -223,7 +256,9 @@ func cacheServerArgs(in Instance, e config.ElastiCache, role string) []string {
 // link to the primary is up, so install waits for the replicas to sync.
 func cacheProbe(e config.ElastiCache, role string) string {
 	cli := e.CLI() + " -h 127.0.0.1 -p " + fmt.Sprint(e.Port)
-	if e.TransitEncryptionEnabled {
+	if len(e.IAMUsers) > 0 {
+		cli = e.CLI() + " -h 127.0.0.1 -p " + fmt.Sprint(cacheBackendPort) // plaintext, behind the proxy
+	} else if e.TransitEncryptionEnabled {
 		cli += " --tls --cacert " + cacheTLSDir + "/ca.crt"
 	}
 	if e.AuthToken != "" {

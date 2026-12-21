@@ -93,10 +93,6 @@ func installServices(ctx context.Context, w io.Writer, c *kube.Client, f *config
 	if err := ecr(ctx, w, c, f); err != nil {
 		return err
 	}
-	// After cert-manager: transit encryption's certificates come from its CA.
-	if err := elasticache(ctx, w, c, in, f); err != nil {
-		return err
-	}
 	if err := msk(ctx, w, c, in, f); err != nil {
 		return err
 	}

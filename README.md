@@ -89,7 +89,8 @@ kind-aws services uninstall -context kind-dev -namespace team-a
   Give a pod its association's pair as `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`: one pair signs S3 requests and
   RDS tokens, and the instance's [STS stand-in](#the-sts-stand-in) answers `GetCallerIdentity` for it as an IAM user.
 - **RDS IAM database authentication**: a client signs its token with those keys, and the association's `rds.connect`
-  decides which db user it may connect as, exactly as on a kind-aws cluster.
+  decides which db user it may connect as, exactly as on a kind-aws cluster. ElastiCache IAM users are the same, with
+  `elastiCache.connect`.
 - **S3** is at the instance's own endpoint, which `services status` prints. The real S3 names are not rewritten, as a
   pod would reject the certificate. The association's `s3` grants apply as on a kind-aws cluster, and another
   instance's keys and buckets are separate:
@@ -572,9 +573,7 @@ in camelCase, so translating to and from Terraform, or from `terraform show -jso
 | `parameters` | the `parameter` blocks of the `aws_elasticache_parameter_group` that `parameter_group_name` names | `ModifyCacheParameterGroup`'s `ParameterNameValues` |
 
 Arguments with nothing to stand in for locally (`node_type`, `description`, subnet and security groups, snapshots,
-`at_rest_encryption_enabled`, `multi_az_enabled`, `automatic_failover_enabled`) are not part of the config. IAM
-authentication (#26) will come as ElastiCache users, as `aws_elasticache_user` with `authentication_mode { type = "iam"
-}` and the group's `user_group_ids`; localiam runs only for a group that has such a user.
+`at_rest_encryption_enabled`, `multi_az_enabled`, `automatic_failover_enabled`) are not part of the config.
 
 The primary endpoint name reaches the primary. The reader endpoint name reaches the read replicas, which replicate from
 the primary and refuse writes with `READONLY`; with `numCacheClusters: 1` it reaches the primary, as AWS's does.
@@ -586,7 +585,48 @@ certificate need that CA: its `ca.crt` is in the `kind-aws/elasticache-<id>-tls`
 this machine trust it. That is the one setting a client changes: AWS's certificates chain to a public CA. A pod
 labeled `kind-aws.blairham.github.io/trust-ca: "true"` needs not even that (see the ACM stand-in).
 
-Not emulated for ElastiCache: cluster mode enabled (the `clustercfg.` endpoint and shards), IAM authentication and RBAC
+#### IAM authentication
+
+`iamUsers` are the group's ElastiCache users with IAM authentication (`aws_elasticache_user` with
+`authentication_mode { type = "iam" }`, in the group's `user_group_ids`), each with its `userId` (IAM requires the
+user name to be the same) and its `accessString` (default `on ~* +@all`). As in AWS they need `transitEncryptionEnabled`
+and Valkey 7.2+ or Redis OSS 7.0+. They also need an `authToken`, which stands for the user group's default user's
+password: AWS keeps AUTH tokens and user groups apart, but the stand-in's default user is the one a login that is not
+an IAM user's must know.
+
+```yaml
+elastiCache:
+  - primaryEndpoint: master.my-redis.abc123.use1.cache.amazonaws.com
+    engine: valkey
+    engineVersion: "8.0"
+    transitEncryptionEnabled: true
+    authToken: ${REDIS_AUTH_TOKEN}
+    iamUsers:
+      - userId: app-user
+      - userId: batch
+        accessString: "on ~batch:* +@all"
+podIdentity:
+  - namespace: app
+    serviceAccount: api
+    roleArn: arn:aws:iam::111122223333:role/api
+    elastiCache:
+      connect:                          # elasticache:Connect's resources, as the role's policy writes them
+        - arn:aws:elasticache:us-east-1:111122223333:replicationgroup:my-redis
+        - arn:aws:elasticache:us-east-1:111122223333:user:app-user
+```
+
+A pod signs a `connect` token for the replication group with its credentials, as the SDK does, and sends it as the
+password of `AUTH <userId>` (or `HELLO 3 AUTH`). As with IAM, a role may connect only when its `elastiCache.connect`
+names both the replication group and the user (`*` for either is any); a token for another group, an expired one, or
+one from a role without the grant gets `WRONGPASS`. Once in, the user's access string applies.
+
+localiam (`ghcr.io/blairham/localiam`) runs only for a group with IAM users, as for RDS: its proxy takes `port` and the
+TLS, the servers move to loopback, and a localiam server beside it holds the principals and the grants. It logs a
+verified user in to the server as that user, with a password only it has. Every other login (the default user's
+`authToken`, a replica's link to the primary) goes to the server as it is. The reason for each refusal is in the
+`localiam-proxy` container's log. A changed grant restarts nothing.
+
+Not emulated for ElastiCache: cluster mode enabled (the `clustercfg.` endpoint and shards), password-authenticated RBAC
 users, `TransitEncryptionMode: preferred`, Multi-AZ failover, backups, and TLS on Redis OSS 4.0.10 and 5.0.6 (their
 images cannot serve it, so kind-aws refuses the pair).
 

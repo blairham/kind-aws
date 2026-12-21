@@ -35,7 +35,10 @@ type ElastiCache struct {
 	NumCacheClusters         int               `json:"numCacheClusters,omitempty"`
 	Port                     int32             `json:"port,omitempty"`
 	TransitEncryptionEnabled bool              `json:"transitEncryptionEnabled,omitempty"`
-	authTokenSet             bool
+	// IAMUsers are the users with IAM authentication in the group's user group
+	// (elasticacheiam.go), beside the default user on the authToken.
+	IAMUsers     []CacheUser `json:"iamUsers,omitempty"`
+	authTokenSet bool
 }
 
 // cacheImage is the stand-in's image for an ElastiCache engine version.
@@ -152,6 +155,7 @@ func (e ElastiCache) validate() []error {
 	}
 	e.validateNames(bad)
 	e.validateEngine(bad)
+	e.validateIAMUsers(bad)
 	if e.Port < 1 || e.Port > 65535 {
 		bad("port %d is out of range", e.Port)
 	}

@@ -187,6 +187,11 @@ func applyAssociations(
 	if err := rds(ctx, w, c, DefaultInstance(), f, nil, shared.SessionKey); err != nil {
 		return nil, err
 	}
+	// After cert-manager, as RDS: transit encryption's certificates come
+	// from its CA. Here, so that IAM users' grants follow the associations.
+	if err := elasticache(ctx, w, c, DefaultInstance(), f, nil, shared.SessionKey); err != nil {
+		return nil, err
+	}
 	if err := s3(ctx, w, c, f, shared); err != nil {
 		return nil, err
 	}

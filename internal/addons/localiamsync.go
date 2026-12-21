@@ -71,6 +71,15 @@ func localiamHolders(f *config.File) []localiamHolder {
 			secrets: map[string]string{n: localiamDir, n + "-specs": localiamSpecsDir},
 		})
 	}
+	for _, e := range f.IAMCacheGroups() {
+		n := cacheLocaliamName(e)
+		out = append(out, localiamHolder{
+			selector: k8slabels.SelectorFromSet(k8slabels.Set{
+				cacheGroup: e.ReplicationGroupID(), componentLabel: componentElastiCache,
+			}).String(),
+			secrets: map[string]string{n: localiamDir, n + "-specs": localiamSpecsDir},
+		})
+	}
 	return out
 }
 

@@ -136,7 +136,7 @@ func applyServices(ctx context.Context, w io.Writer, c *kube.Client, in Instance
 	if err := instanceS3(ctx, w, c, in, f, keys); err != nil {
 		return err
 	}
-	if err := elasticache(ctx, w, c, in, f); err != nil {
+	if err := elasticache(ctx, w, c, in, f, keys, in.SessionKey); err != nil {
 		return err
 	}
 	return msk(ctx, w, c, in, f)
