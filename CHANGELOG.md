@@ -8,6 +8,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Pre-stable releases (`v0.x.y`)
 make no API-stability promise.
 
+## [0.15.0](https://github.com/blairham/kind-aws/compare/v0.14.0...v0.15.0) (2026-12-21)
+
+
+### Added
+
+* **msk:** broker.rack and growing an installed cluster ([#109](https://github.com/blairham/kind-aws/issues/109)) ([0557ade](https://github.com/blairham/kind-aws/commit/0557ade83f849dd7d875ad2ab4906d50260d8c14))
+* **msk:** Kafka ACLs with MSK's authorizer defaults ([#111](https://github.com/blairham/kind-aws/issues/111)) ([9b17ba2](https://github.com/blairham/kind-aws/commit/9b17ba2ad5b325e64ff0565d0a988c19dd2a2db2))
+* **msk:** MSK Serverless stand-in ([#112](https://github.com/blairham/kind-aws/issues/112)) ([64bc781](https://github.com/blairham/kind-aws/commit/64bc78128927f95528decc8bdd9cc97a1807bc87))
+
 ## [0.14.0](https://github.com/blairham/kind-aws/compare/v0.13.0...v0.14.0) (2026-12-21)
 
 
