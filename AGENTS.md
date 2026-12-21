@@ -106,7 +106,11 @@ is always generated under `kind-aws`.
   MSK's rules, and `kafkaVersions`, the KafkaVersion values MSK accepts, each with its pinned `apache/kafka` image (or
   its end-of-support date). Broker names are given, never derived: AWS picks their cluster id and cell.
   `internal/addons/msk.go` runs a StatefulSet per cluster (KRaft, a pod per broker advertising its AWS name, a Service
-  per broker name) and `msk-start.sh`, the brokers' entrypoint (embedded). IAM access control (`mskiam.go`, config
+  per broker name) and `msk-start.sh`, the brokers' entrypoint (embedded). Racks and growth
+  (`internal/config/mskresize.go`, #38): `broker.rack` is the region's zone IDs round the zones (`MSK_RACKS`, picked
+  by ordinal in `msk-start.sh`); an installed cluster grows by whole zones, and `installedMSK` reads its broker,
+  voter and zone counts back from the StatefulSet (`MSK_VOTERS`, `MSK_RACKS`) for `MSK.Grow` to pin, since the KRaft
+  quorum is fixed at format time. IAM access control (`mskiam.go`, config
   `internal/config/mskiam.go`, #35), only for a cluster with `sasl.iam`: each broker pod gets localiam's server and
   Kafka proxy on 9098 (TLS, the cluster's certificate), in front of a `CLIENT_IAM` PLAINTEXT listener on loopback
   19098 that advertises the broker's AWS name on 9098, so metadata needs no rewriting. One proxy spec serves every

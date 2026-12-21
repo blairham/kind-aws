@@ -172,3 +172,39 @@ func TestMSKEndpoints(t *testing.T) {
 		t.Errorf("users file %q", got)
 	}
 }
+
+// Each broker's rack comes from MSK_RACKS, round the zones.
+func TestMSKRack(t *testing.T) {
+	t.Parallel()
+	if p := props(mskProperties(DefaultInstance(), testMSK(), false)); p["broker.rack"] != "@RACK@" {
+		t.Errorf("broker.rack %q", p["broker.rack"])
+	}
+	if !strings.Contains(mskStart, `rack=${racks[$((ord % ${#racks[@]}))]}`) ||
+		!strings.Contains(mskStart, `-e "s/@RACK@/$rack/g"`) {
+		t.Error("start.sh does not fill in the rack")
+	}
+}
+
+// An installed cluster's shape comes from its StatefulSet; one installed
+// before the zones were recorded counts them from its brokers.
+func TestInstalledMSK(t *testing.T) {
+	t.Parallel()
+	sts := func(n int32, env ...corev1.EnvVar) *appsv1.StatefulSet {
+		s := &appsv1.StatefulSet{Spec: appsv1.StatefulSetSpec{Replicas: &n}}
+		s.Spec.Template.Spec.Containers = []corev1.Container{{Name: "kafka", Env: env}}
+		return s
+	}
+	for _, tc := range []struct {
+		sts                    *appsv1.StatefulSet
+		brokers, voters, zones int
+	}{
+		{sts(6, corev1.EnvVar{Name: "MSK_VOTERS", Value: "2"}, corev1.EnvVar{Name: "MSK_RACKS", Value: "a,b"}), 6, 2, 2},
+		{sts(6), 6, 3, 3},
+		{sts(4, corev1.EnvVar{Name: "MSK_VOTERS", Value: "3"}), 4, 3, 2},
+	} {
+		if b, v, z := installedMSK(tc.sts); b != tc.brokers || v != tc.voters || z != tc.zones {
+			t.Errorf("%v: %d %d %d, want %d %d %d", tc.sts.Spec.Template.Spec.Containers[0].Env, b, v, z,
+				tc.brokers, tc.voters, tc.zones)
+		}
+	}
+}
