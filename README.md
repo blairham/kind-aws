@@ -23,7 +23,7 @@ hostname, bucket name and Pod Identity association.
 | ACM (certificates on an ALB's HTTPS listeners) | With `loadBalancer.alb`, cert-manager and a CA of the cluster's own: an Ingress's `certificate-arn` (or its hosts, as ACM's discovery) gets a certificate for its hosts, served on its HTTPS listeners. `kind-aws trust` makes this machine trust the CA |
 | RDS (MySQL, PostgreSQL) | A MySQL or Postgres per instance with RDS's master user; CoreDNS answers the **real endpoint name** with it, so `DB_HOST` is unchanged; with `iamDatabaseAuthenticationEnabled`, RDS IAM auth tokens through localiam |
 | ElastiCache (Valkey, Redis OSS) | A primary and `numCacheClusters - 1` read replicas per replication group, or with cluster mode enabled shards of a primary and replicas; CoreDNS answers the **real primary, reader, configuration and node endpoint names**, transit encryption serves TLS on the same port from the cluster's CA, and the AUTH token is required as AWS requires it |
-| MSK (provisioned) | A Kafka broker pod per broker (KRaft, the official `apache/kafka` image), each advertising its **real broker name**, which CoreDNS answers, on the ports MSK opens: 9092 plaintext, 9094 TLS, 9096 SASL/SCRAM, as `clientBroker` and `clientAuthentication` decide. TLS from the cluster's CA |
+| MSK (provisioned) | A Kafka broker pod per broker (KRaft, the official `apache/kafka` image), each advertising its **real broker name**, which CoreDNS answers, on the ports MSK opens: 9092 plaintext, 9094 TLS (mutual TLS with private CAs), 9096 SASL/SCRAM, 9098 IAM, as `clientBroker` and `clientAuthentication` decide. TLS from the cluster's CA |
 | S3 | An S3 API (SeaweedFS) with the same bucket names, published on this machine |
 | ECR | A registry every node pulls the ECR registries' images from, by their ECR names, and nothing else: an image never pushed fails to pull, as one missing from ECR does. `kind-aws push` fills it from docker |
 | EKS Pod Identity | A webhook that gives pods running as an associated service account EKS's environment and token, and an agent at `169.254.170.23` that exchanges the token for the role's credentials, allowed exactly the buckets the association names |
@@ -695,7 +695,7 @@ Which client listeners open is MSK's decision, made from `clientBroker` and `cli
 | Port | Listener | Open when |
 | --- | --- | --- |
 | 9092 | plaintext | `clientBroker` is `PLAINTEXT` or `TLS_PLAINTEXT` |
-| 9094 | TLS, no client authentication | `clientBroker` is `TLS` or `TLS_PLAINTEXT`, and clients may be unauthenticated |
+| 9094 | TLS, with a client certificate under mutual TLS | `clientBroker` is `TLS` or `TLS_PLAINTEXT`, and clients may be unauthenticated or `clientAuthentication.tls` is set |
 | 9096 | SASL/SCRAM (SCRAM-SHA-512) over TLS | `clientAuthentication.sasl.scram` |
 
 Each broker is its own pod, `msk-<cluster>-<n-1>`, and advertises its AWS name on every listener, so a client that
@@ -742,7 +742,7 @@ The config maps one to one onto Terraform and the MSK API, so a future `kind-aws
 | `clientAuthentication.sasl.scram` | `client_authentication.sasl.scram` | `ClientAuthentication.Sasl.Scram.Enabled` |
 | `clientAuthentication.sasl.iam` | `client_authentication.sasl.iam` | `ClientAuthentication.Sasl.Iam.Enabled` |
 | `podIdentity[].msk.statements` | the `Allow` statements of the role's `aws_iam_policy` with `kafka-cluster:*` actions | the role's policy |
-| `clientAuthentication.tls` (reserved) | `client_authentication.tls.certificate_authority_arns` | `ClientAuthentication.Tls.CertificateAuthorityArnList` |
+| `clientAuthentication.tls.certificateAuthorityArns` | `client_authentication.tls.certificate_authority_arns` | `ClientAuthentication.Tls.CertificateAuthorityArnList` |
 | `scramSecrets[].username`, `.password` | the `secret_string` (`{"username", "password"}`) of each secret in `aws_msk_scram_secret_association.secret_arn_list` | `BatchAssociateScramSecret`'s `SecretArnList` |
 | `configurationInfo.serverProperties` | `server_properties` of the `aws_msk_configuration` that `configuration_info.arn` names | `CreateConfiguration`'s `ServerProperties` |
 
@@ -782,9 +782,43 @@ server beside it holds the principals and the grants. The broker listens behind 
 name on 9098, so metadata sends clients back through the proxies with nothing rewritten. The reason for each refusal
 is in the `localiam-proxy` container's log. A changed grant restarts nothing.
 
-**Reserved and refused:** `clientAuthentication.tls` (mutual TLS with AWS Private CA, #36).
+#### Mutual TLS with AWS Private CA
 
-Not emulated for MSK (#36 to #38): mutual TLS, Kafka ACLs (the brokers run no authorizer), public access ports
+`clientAuthentication.tls.certificateAuthorityArns` makes 9094 take clients by certificate, as MSK does: the client
+presents one signed by one of the listed private CAs, or the TLS handshake fails. As in AWS it needs `clientBroker` TLS
+(or TLS_PLAINTEXT with unauthenticated too). With `unauthenticated: true` as well, 9094 still asks for a certificate
+but lets a client in without one, or with one no listed CA signed, as an anonymous client.
+
+```yaml
+msk:
+  - clusterName: orders
+    ...
+    clientAuthentication:
+      tls:
+        certificateAuthorityArns:
+          - arn:aws:acm-pca:us-east-1:111122223333:certificate-authority/11111111-2222-3333-4444-555555555555
+```
+
+Each ARN stands for a CA of its own, made once however many clusters name it: a cert-manager CA whose issuer is named
+`acm-pca-<id>`, a ClusterIssuer on a kind-aws cluster (an Issuer in the instance's namespace for `kind-aws services`).
+A workload gets its client certificate where in AWS it would ask the private CA, from a Certificate on that issuer:
+
+```yaml
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: orders-client, namespace: app}
+spec:
+  secretName: orders-client
+  commonName: app
+  usages: [client auth]
+  issuerRef: {kind: ClusterIssuer, name: acm-pca-11111111-2222-3333-4444-555555555555}
+```
+
+The brokers trust exactly the cluster's CAs (their certificates, in the `msk-<cluster>-client-cas` ConfigMap), so a
+certificate from another cluster's CA, or kind-aws's own, is refused. A client's principal is its certificate's
+distinguished name, as on MSK; it decides nothing until the brokers run an authorizer (#38).
+
+Not emulated for MSK (#37, #38): Kafka ACLs (the brokers run no authorizer), public access ports
 (9194, 9196, 9198) and IPv6 ports, MSK Serverless and Express brokers, ZooKeeper mode, `broker.rack` and
 fetch-from-closest-replica, tiered storage, resizing an installed cluster (install refuses a different broker count:
 delete the StatefulSet, its volumes and Services and install again), and the connection to a closed port: AWS's

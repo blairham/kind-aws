@@ -81,7 +81,7 @@ type MSKEncryptionInTransit struct {
 // clients are unauthenticated.
 type MSKClientAuthentication struct {
 	Sasl *MSKSasl `json:"sasl,omitempty"`
-	// TLS is mutual TLS with AWS Private CA; not emulated yet.
+	// TLS is mutual TLS with AWS Private CA (mskmtls.go).
 	TLS             *MSKTLSAuthentication `json:"tls,omitempty"`
 	Unauthenticated bool                  `json:"unauthenticated,omitempty"`
 }
@@ -160,10 +160,10 @@ func (m MSK) Scram() bool {
 // PlaintextListener reports whether port 9092 (plaintext) is open.
 func (m MSK) PlaintextListener() bool { return m.ClientBroker() != ClientBrokerTLS }
 
-// TLSListener reports whether port 9094 (TLS, no client authentication) is
-// open: TLS is allowed and unauthenticated access is on.
+// TLSListener reports whether port 9094 (TLS) is open: TLS is allowed, and
+// unauthenticated access or mutual TLS is on.
 func (m MSK) TLSListener() bool {
-	return m.ClientBroker() != ClientBrokerPlaintext && m.Unauthenticated()
+	return m.ClientBroker() != ClientBrokerPlaintext && (m.Unauthenticated() || m.MutualTLS())
 }
 
 // ScramListener reports whether port 9096 (SASL/SCRAM over TLS) is open.
@@ -445,7 +445,7 @@ func (m MSK) validateAuth(bad func(string, ...any)) {
 		m.validateSasl(bad)
 	}
 	if a.TLS != nil {
-		bad("clientAuthentication.tls (mutual TLS with a private CA) is not supported yet (#36)")
+		m.validateMutualTLS(bad)
 	}
 }
 
