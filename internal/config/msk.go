@@ -22,6 +22,7 @@ const (
 	MSKPortPlaintext = 9092
 	MSKPortTLS       = 9094
 	MSKPortSCRAM     = 9096
+	MSKPortIAM       = 9098
 )
 
 // MSK's clientBroker values (EncryptionInTransit.ClientBroker).
@@ -37,8 +38,8 @@ const (
 // and so are the rules Validate enforces:
 // https://docs.aws.amazon.com/msk/1.0/apireference/clusters.html
 //
-// IAM access control (clientAuthentication.sasl.iam, port 9098) is reserved:
-// it arrives through localiam (#15) and is refused until then.
+// IAM access control (clientAuthentication.sasl.iam, port 9098) goes through
+// localiam (mskiam.go).
 type MSK struct {
 	BrokerNodeGroupInfo  *MSKBrokerNodeGroupInfo  `json:"brokerNodeGroupInfo,omitempty"`
 	ClientAuthentication *MSKClientAuthentication `json:"clientAuthentication,omitempty"`
@@ -88,7 +89,7 @@ type MSKClientAuthentication struct {
 // MSKSasl is client_authentication.sasl.
 type MSKSasl struct {
 	Scram bool `json:"scram,omitempty"`
-	// IAM is reserved for localiam (#15).
+	// IAM is IAM access control, through localiam (mskiam.go).
 	IAM bool `json:"iam,omitempty"`
 }
 
@@ -169,7 +170,14 @@ func (m MSK) TLSListener() bool {
 func (m MSK) ScramListener() bool { return m.Scram() }
 
 // UsesTLS reports whether any listener serves TLS.
-func (m MSK) UsesTLS() bool { return m.TLSListener() || m.ScramListener() }
+func (m MSK) UsesTLS() bool { return m.TLSListener() || m.ScramListener() || m.IAMListener() }
+
+// IAMListener reports whether port 9098 (SASL/IAM over TLS, through
+// localiam) is open.
+func (m MSK) IAMListener() bool {
+	a := m.ClientAuthentication
+	return a != nil && a.Sasl != nil && a.Sasl.IAM
+}
 
 // Zones is the number of Availability Zones: the client subnets, or when
 // none are given 3 for a broker count that 3 divides and 2 otherwise.
@@ -431,13 +439,10 @@ func (m MSK) validateAuth(bad func(string, ...any)) {
 	}
 	sasl := a.Sasl != nil && (a.Sasl.Scram || a.Sasl.IAM)
 	if !a.Unauthenticated && !sasl && a.TLS == nil {
-		bad("clientAuthentication enables no method: set unauthenticated, sasl.scram or tls")
+		bad("clientAuthentication enables no method: set unauthenticated, sasl.scram, sasl.iam or tls")
 	}
 	if sasl {
 		m.validateSasl(bad)
-	}
-	if a.Sasl != nil && a.Sasl.IAM {
-		bad("clientAuthentication.sasl.iam (port 9098) is not supported yet: it comes with localiam (#35, #15)")
 	}
 	if a.TLS != nil {
 		bad("clientAuthentication.tls (mutual TLS with a private CA) is not supported yet (#36)")
@@ -451,7 +456,7 @@ func (m MSK) validateSasl(bad func(string, ...any)) {
 	}
 	switch cb := m.ClientBroker(); {
 	case cb == ClientBrokerPlaintext:
-		bad("SASL needs clientBroker TLS or TLS_PLAINTEXT, as in AWS (SCRAM runs over TLS)")
+		bad("SASL needs clientBroker TLS or TLS_PLAINTEXT, as in AWS (SCRAM and IAM run over TLS)")
 	case cb == ClientBrokerTLSPlaintext && !m.ClientAuthentication.Unauthenticated:
 		bad("SASL with clientBroker TLS_PLAINTEXT needs unauthenticated too, as in AWS")
 	}
@@ -475,7 +480,7 @@ func (f *File) validateMSKSecrets() error {
 }
 
 // Bootstrap is the cluster's bootstrap broker string on its first client
-// listener (plaintext, else TLS, else SASL/SCRAM), as MSK's
+// listener (plaintext, else TLS, else SASL/SCRAM, else SASL/IAM), as MSK's
 // GetBootstrapBrokers reports it: every broker's name with the port.
 func (m MSK) Bootstrap() string {
 	port := MSKPortSCRAM
@@ -484,6 +489,8 @@ func (m MSK) Bootstrap() string {
 		port = MSKPortPlaintext
 	case m.TLSListener():
 		port = MSKPortTLS
+	case !m.ScramListener() && m.IAMListener():
+		port = MSKPortIAM
 	}
 	hosts := make([]string, len(m.Brokers))
 	for i, b := range m.Brokers {

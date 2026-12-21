@@ -60,8 +60,12 @@ const (
 )
 
 // msk runs each MSK cluster's brokers; coredns.go makes their names resolve
-// to them in the cluster.
-func msk(ctx context.Context, w io.Writer, c *kube.Client, in Instance, f *config.File) error {
+// to them in the cluster. A cluster with IAM access control gets localiam
+// (mskiam.go), with keys (a services instance's) or sessionKey (a kind-aws
+// cluster's) for the principals it verifies.
+func msk(
+	ctx context.Context, w io.Writer, c *kube.Client, in Instance, f *config.File, keys iamKeys, sessionKey string,
+) error {
 	for _, m := range f.MSK {
 		sts, err := c.CS.AppsV1().StatefulSets(in.Namespace).Get(ctx, m.Name(), metav1.GetOptions{})
 		switch {
@@ -74,7 +78,7 @@ func msk(ctx context.Context, w io.Writer, c *kube.Client, in Instance, f *confi
 				"cannot resize one: kubectl -n %s delete statefulset,pvc,service -l %s=%s, then install again",
 				m.ClusterName, *sts.Spec.Replicas, len(m.Brokers), in.Namespace, mskCluster, m.Name())
 		}
-		if err := applyMSK(ctx, w, c, in, m); err != nil {
+		if err := applyMSK(ctx, w, c, in, f, m, keys, sessionKey); err != nil {
 			return err
 		}
 	}
@@ -84,7 +88,10 @@ func msk(ctx context.Context, w io.Writer, c *kube.Client, in Instance, f *confi
 // applyMSK applies the users Secret first: its resourceVersion, which
 // changes only when its content does, rolls the brokers (hashing the
 // passwords into an annotation would publish a fast hash of them).
-func applyMSK(ctx context.Context, w io.Writer, c *kube.Client, in Instance, m config.MSK) error {
+func applyMSK(
+	ctx context.Context, w io.Writer, c *kube.Client, in Instance, f *config.File, m config.MSK,
+	keys iamKeys, sessionKey string,
+) error {
 	secret := mskSecret(in, m)
 	if err := c.Apply(ctx, w, secret); err != nil {
 		return err
@@ -93,7 +100,17 @@ func applyMSK(ctx context.Context, w io.Writer, c *kube.Client, in Instance, m c
 	if err != nil {
 		return err
 	}
-	return c.Apply(ctx, w, mskObjects(in, m, got.ResourceVersion)...)
+	objs := mskObjects(in, m, got.ResourceVersion)
+	if m.IAMListener() {
+		secrets, err := mskIAMSecrets(in, f, m, keys, sessionKey)
+		if err != nil {
+			return err
+		}
+		withMSKIAM(in, f, m, sessionKey, objs)
+		// The Secrets first: a new pod mounts them.
+		objs = append(secrets, objs...)
+	}
+	return c.Apply(ctx, w, objs...)
 }
 
 // mskSecret is a cluster's SCRAM users file.
@@ -178,6 +195,12 @@ func mskBrokerService(in Instance, m config.MSK, i int, lbl map[string]string) *
 			Name: fmt.Sprint("tcp-", l.port), Port: l.port, TargetPort: intstr.FromInt32(l.port),
 		})
 	}
+	if m.IAMListener() {
+		ports = append(ports, corev1.ServicePort{
+			Name: fmt.Sprint("tcp-", config.MSKPortIAM), Port: config.MSKPortIAM,
+			TargetPort: intstr.FromInt32(config.MSKPortIAM),
+		})
+	}
 	return &corev1.Service{
 		ObjectMeta: metav1.ObjectMeta{Name: m.BrokerServiceName(i), Namespace: in.Namespace, Labels: lbl},
 		Spec: corev1.ServiceSpec{
@@ -214,6 +237,13 @@ func mskProperties(in Instance, m config.MSK, voter bool) string {
 		protos = append(protos, l.name+":"+l.protocol)
 		listeners = append(listeners, fmt.Sprintf("%s://:%d", l.name, l.port))
 		advertised = append(advertised, fmt.Sprintf("%s://@HOST@:%d", l.name, l.port))
+	}
+	if m.IAMListener() {
+		// Behind localiam's proxy (mskiam.go): on loopback only, advertising
+		// the broker's AWS name on the proxy's port.
+		protos = append(protos, mskIAMListener+":PLAINTEXT")
+		listeners = append(listeners, fmt.Sprintf("%s://127.0.0.1:%d", mskIAMListener, mskPortIAMBackend))
+		advertised = append(advertised, fmt.Sprintf("%s://@HOST@:%d", mskIAMListener, config.MSKPortIAM))
 	}
 	lines := []string{
 		"# kind-aws: the MSK stand-in for " + m.ClusterName,

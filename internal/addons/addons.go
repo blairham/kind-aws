@@ -93,9 +93,6 @@ func installServices(ctx context.Context, w io.Writer, c *kube.Client, f *config
 	if err := ecr(ctx, w, c, f); err != nil {
 		return err
 	}
-	if err := msk(ctx, w, c, in, f); err != nil {
-		return err
-	}
 	if err := corednsRewrite(ctx, w, c, in, dataEndpoints(f)); err != nil {
 		return err
 	}

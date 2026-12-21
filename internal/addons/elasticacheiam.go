@@ -103,7 +103,7 @@ func withCacheIAM(in Instance, f *config.File, e config.ElastiCache, sessionKey 
 		server.Env = append(server.Env, cacheProxyPassVar(e))
 		pod.Containers = append(pod.Containers,
 			corev1.Container{
-				Name:  "localiam-server",
+				Name:  localiamServerName,
 				Image: in.image(LocalIAMImage),
 				Args: append([]string{
 					localiamServer, "-listen=" + localiamAPI, "-region=" + f.Region, "-token=" + token,

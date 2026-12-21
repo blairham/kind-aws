@@ -80,6 +80,15 @@ func localiamHolders(f *config.File) []localiamHolder {
 			secrets: map[string]string{n: localiamDir, n + "-specs": localiamSpecsDir},
 		})
 	}
+	for _, m := range f.IAMMSKClusters() {
+		n := mskLocaliamName(m)
+		out = append(out, localiamHolder{
+			selector: k8slabels.SelectorFromSet(k8slabels.Set{
+				mskCluster: m.Name(), componentLabel: componentMSK,
+			}).String(),
+			secrets: map[string]string{n: localiamDir, n + "-specs": localiamSpecsDir},
+		})
+	}
 	return out
 }
 

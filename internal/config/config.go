@@ -215,6 +215,7 @@ type Association struct {
 	S3             *S3Access          `json:"s3,omitempty"`
 	RDS            *RDSAccess         `json:"rds,omitempty"`
 	ElastiCache    *ElastiCacheAccess `json:"elastiCache,omitempty"`
+	MSK            *MSKAccess         `json:"msk,omitempty"`
 	Namespace      string             `json:"namespace"`
 	ServiceAccount string             `json:"serviceAccount"`
 	RoleARN        string             `json:"roleArn"`
@@ -369,6 +370,7 @@ func (f *File) Validate() error {
 	}
 	errs = append(errs, f.validateAssociations()...)
 	errs = append(errs, f.validateRDSAccess()...)
+	errs = append(errs, f.validateMSKAccess()...)
 	errs = append(errs, f.validateElastiCacheAccess()...)
 	if v := f.AdoptVCluster; v != nil {
 		switch {
@@ -441,6 +443,7 @@ func LoadServices(path string) (*File, error) {
 	f.Path, f.Dir = abs, filepath.Dir(abs)
 	f.defaults()
 	errs := append(f.validateServices(), f.validateRDSAccess()...)
+	errs = append(errs, f.validateMSKAccess()...)
 	errs = append(errs, f.validateElastiCacheAccess()...)
 	if err := errors.Join(append(errs, f.validateInstanceS3()...)...); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
