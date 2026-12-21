@@ -223,6 +223,12 @@ func waitStandIns(ctx context.Context, c *kube.Client, in Instance, f *config.Fi
 		}
 	}
 	for _, e := range f.ElastiCache {
+		if e.ClusterModeEnabled() {
+			if err := c.WaitStatefulSet(ctx, in.Namespace, e.ServiceName(), timeout); err != nil {
+				return err
+			}
+			continue
+		}
 		if err := c.WaitDeployment(ctx, in.Namespace, e.ServiceName(), timeout); err != nil {
 			return err
 		}

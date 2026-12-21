@@ -15,8 +15,10 @@ import (
 // DefaultCachePort is ElastiCache's default port for Valkey and Redis OSS.
 const DefaultCachePort = 6379
 
-// ElastiCache is one Valkey or Redis OSS replication group with cluster
-// mode disabled, reached by its real endpoint names. The fields are
+// ElastiCache is one Valkey or Redis OSS replication group, with cluster
+// mode disabled (a primary and replicas, primaryEndpoint) or enabled (shards,
+// configurationEndpoint; elasticachecluster.go), reached by its real
+// endpoint names. The fields are
 // CreateReplicationGroup's, and Terraform's aws_elasticache_replication_group
 // arguments in camelCase (README maps each one), and so are the rules
 // Validate enforces:
@@ -27,12 +29,16 @@ const DefaultCachePort = 6379
 type ElastiCache struct {
 	Parameters               map[string]string `json:"parameters,omitempty"`
 	ReplicationGroup         string            `json:"replicationGroupId,omitempty"`
+	ConfigurationEndpoint    string            `json:"configurationEndpoint,omitempty"`
+	ClusterMode              string            `json:"clusterMode,omitempty"`
 	PrimaryEndpoint          string            `json:"primaryEndpoint"`
 	ReaderEndpoint           string            `json:"readerEndpoint,omitempty"`
 	Engine                   string            `json:"engine"`
 	EngineVersion            string            `json:"engineVersion"`
 	AuthToken                string            `json:"authToken,omitempty"`
 	NumCacheClusters         int               `json:"numCacheClusters,omitempty"`
+	NumNodeGroups            int               `json:"numNodeGroups,omitempty"`
+	ReplicasPerNodeGroup     int               `json:"replicasPerNodeGroup,omitempty"`
 	Port                     int32             `json:"port,omitempty"`
 	TransitEncryptionEnabled bool              `json:"transitEncryptionEnabled,omitempty"`
 	// IAMUsers are the users with IAM authentication in the group's user group
@@ -66,7 +72,7 @@ var cacheVersions = map[string]map[string]cacheImage{
 		"9.1": {"valkey/valkey:9.1.5", true},
 		"9.2": {"valkey/valkey:9.2.2", true},
 	},
-	"redis": {
+	engineRedis: {
 		"4.0.10": {"redis:4.0.14", false},
 		"5.0.6":  {"redis:5.0.14", false},
 		"6.0":    {"redis:6.0.20", true},
@@ -90,15 +96,24 @@ func (e ElastiCache) Server() string { return e.Engine + "-server" }
 // CLI is the command-line client in Image.
 func (e ElastiCache) CLI() string { return e.Engine + "-cli" }
 
-// ReplicationGroupID is the replication group's identifier: the primary
-// endpoint's first label, or its second after master. AWS builds the
+// ReplicationGroupID is the replication group's identifier: the endpoint's
+// first label, or its second after master. or clustercfg. AWS builds the
 // endpoint from it, so replicationGroupId, when given, must agree.
 func (e ElastiCache) ReplicationGroupID() string {
-	labels := strings.Split(e.PrimaryEndpoint, ".")
-	if len(labels) > 1 && labels[0] == "master" {
+	labels := strings.Split(e.Endpoint(), ".")
+	if len(labels) > 1 && (labels[0] == "master" || labels[0] == clusterConfigLabel) {
 		return labels[1]
 	}
 	return labels[0]
+}
+
+// Endpoint is the name clients are given: the configuration endpoint with
+// cluster mode enabled, else the primary endpoint.
+func (e ElastiCache) Endpoint() string {
+	if e.ClusterModeEnabled() {
+		return e.ConfigurationEndpoint
+	}
+	return e.PrimaryEndpoint
 }
 
 // ServiceName is the in-cluster Service the primary endpoint resolves to.
@@ -114,7 +129,11 @@ func (e *ElastiCache) defaults() {
 	if e.Port == 0 {
 		e.Port = DefaultCachePort
 	}
-	if e.NumCacheClusters == 0 {
+	if e.ClusterModeEnabled() {
+		if e.NumNodeGroups == 0 {
+			e.NumNodeGroups = 1
+		}
+	} else if e.NumCacheClusters == 0 {
 		e.NumCacheClusters = 1
 	}
 	e.authTokenSet = e.AuthToken != ""
@@ -140,7 +159,7 @@ func (f *File) validateElastiCache() []error {
 	for _, e := range f.ElastiCache {
 		errs = append(errs, e.validate()...)
 		if id := e.ReplicationGroupID(); ids[id] {
-			errs = append(errs, fmt.Errorf("elasticache %s: replication group %q appears twice", e.PrimaryEndpoint, id))
+			errs = append(errs, fmt.Errorf("elasticache %s: replication group %q appears twice", e.Endpoint(), id))
 		} else {
 			ids[id] = true
 		}
@@ -151,16 +170,21 @@ func (f *File) validateElastiCache() []error {
 func (e ElastiCache) validate() []error {
 	var errs []error
 	bad := func(format string, a ...any) {
-		errs = append(errs, fmt.Errorf("elasticache %s: "+format, append([]any{e.PrimaryEndpoint}, a...)...))
+		errs = append(errs, fmt.Errorf("elasticache %s: "+format, append([]any{e.Endpoint()}, a...)...))
 	}
-	e.validateNames(bad)
+	if e.ClusterModeEnabled() {
+		e.validateClusterMode(bad)
+	} else {
+		e.validateNames(bad)
+		e.validateClusterModeDisabled(bad)
+		if e.NumCacheClusters < 1 || e.NumCacheClusters > 6 {
+			bad("numCacheClusters %d must be 1 to 6 (a primary and up to 5 replicas)", e.NumCacheClusters)
+		}
+	}
 	e.validateEngine(bad)
 	e.validateIAMUsers(bad)
 	if e.Port < 1 || e.Port > 65535 {
 		bad("port %d is out of range", e.Port)
-	}
-	if e.NumCacheClusters < 1 || e.NumCacheClusters > 6 {
-		bad("numCacheClusters %d must be 1 to 6 (a primary and up to 5 replicas)", e.NumCacheClusters)
 	}
 	if e.authTokenSet && !e.TransitEncryptionEnabled {
 		bad("authToken can be specified only with transitEncryptionEnabled, as in AWS")
@@ -171,6 +195,10 @@ func (e ElastiCache) validate() []error {
 	for k, v := range e.Parameters {
 		if !cacheParameter.MatchString(k) || strings.ContainsAny(v, "\r\n") {
 			bad("parameter %q: names are lowercase words joined by hyphens, values one line", k)
+		}
+		if k == "cluster-enabled" {
+			// In AWS the parameter group's family picks it (.cluster.on).
+			bad("parameter cluster-enabled follows clusterMode")
 		}
 	}
 	return errs
@@ -219,7 +247,7 @@ func (f *File) validateElastiCacheSecrets() error {
 	for _, e := range f.ElastiCache {
 		if e.authTokenSet && e.AuthToken == "" {
 			errs = append(errs, fmt.Errorf("elasticache %s: authToken is empty (is its environment variable set?)",
-				e.PrimaryEndpoint))
+				e.Endpoint()))
 		}
 	}
 	return errors.Join(errs...)
