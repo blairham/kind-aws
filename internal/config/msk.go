@@ -280,10 +280,12 @@ var (
 // are how it emulates MSK's listeners and KRaft, and MSK does not let a
 // configuration set them either.
 var ownedProperties = []string{
-	"advertised.listeners", "broker.id", "broker.rack", "controller.listener.names", "controller.quorum.bootstrap.servers",
+	"advertised.listeners", "authorizer.class.name", "broker.id", "broker.rack", "controller.listener.names",
+	"controller.quorum.bootstrap.servers",
 	"controller.quorum.voters", "inter.broker.listener.name", "listener.security.protocol.map", "listeners",
 	"log.dir", "log.dirs", "metadata.log.dir", "node.id", "process.roles", "sasl.enabled.mechanisms",
-	"security.inter.broker.protocol",
+	"sasl.mechanism.controller.protocol", "sasl.mechanism.inter.broker.protocol", "security.inter.broker.protocol",
+	"super.users",
 }
 
 func ownedProperty(k string) bool {

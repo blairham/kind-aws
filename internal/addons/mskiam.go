@@ -114,7 +114,16 @@ func mskProxyContainer(in Instance, m config.MSK) corev1.Container {
 			fmt.Sprintf("-kafka-backend=127.0.0.1:%d", mskPortIAMBackend),
 			"-kafka-host=" + strings.Join(m.Brokers, ","),
 			"-kafka-tls-cert=" + mskTLSDir + "/tls.crt", "-kafka-tls-key=" + mskTLSDir + "/tls.key",
+			// A super user of the brokers (mskacl.go): IAM clients are not
+			// held to Kafka ACLs.
+			"-kafka-backend-user=" + mskIAMUser,
 		},
+		Env: []corev1.EnvVar{{
+			Name: "LOCALIAM_KAFKA_BACKEND_PASSWORD",
+			ValueFrom: &corev1.EnvVarSource{SecretKeyRef: &corev1.SecretKeySelector{
+				LocalObjectReference: corev1.LocalObjectReference{Name: m.Name()}, Key: mskIAMPWKey,
+			}},
+		}},
 		VolumeMounts: []corev1.VolumeMount{{Name: cacheVolTLS, MountPath: mskTLSDir, ReadOnly: true}},
 		Ports:        []corev1.ContainerPort{{Name: fmt.Sprint("tcp-", config.MSKPortIAM), ContainerPort: config.MSKPortIAM}},
 		ReadinessProbe: &corev1.Probe{

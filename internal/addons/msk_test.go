@@ -168,7 +168,7 @@ func TestMSKEndpoints(t *testing.T) {
 	if len(eps) != 3 || eps[2] != (endpoint{Name: testBrokers[2], Service: "msk-orders-b-3"}) {
 		t.Errorf("endpoints %v", eps)
 	}
-	if got := mskSecret(DefaultInstance(), testMSK()).StringData["users"]; got != "app app-secret\n" {
+	if got := mskSecret(DefaultInstance(), testMSK(), nil).StringData["users"]; got != "app app-secret\n" {
 		t.Errorf("users file %q", got)
 	}
 }

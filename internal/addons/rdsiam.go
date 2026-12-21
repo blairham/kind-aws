@@ -28,7 +28,7 @@ import (
 // LocalIAMImage is localiam (github.com/blairham/localiam), which verifies
 // the RDS IAM auth tokens the AWS SDKs sign, in front of an instance with
 // iamDatabaseAuthenticationEnabled. Pinned like every other image.
-const LocalIAMImage = "ghcr.io/blairham/localiam:0.5.0"
+const LocalIAMImage = "ghcr.io/blairham/localiam:0.6.0"
 
 // IAMKeysSecret holds a services instance's static IAM keys, one pair per
 // podIdentity association: on a cluster without Pod Identity they are what a

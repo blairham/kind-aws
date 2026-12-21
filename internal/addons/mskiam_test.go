@@ -63,7 +63,7 @@ func TestAnIAMClusterIsFrontedByLocalIAM(t *testing.T) {
 	p := props(mskProperties(DefaultInstance(), m, true))
 	if !strings.Contains(p["listeners"], "CLIENT_IAM://127.0.0.1:19098") ||
 		!strings.Contains(p["advertised.listeners"], "CLIENT_IAM://@HOST@:9098") ||
-		!strings.Contains(p["listener.security.protocol.map"], "CLIENT_IAM:PLAINTEXT") {
+		!strings.Contains(p["listener.security.protocol.map"], "CLIENT_IAM:SASL_PLAINTEXT") {
 		t.Errorf("properties: listeners %q advertised %q", p["listeners"], p["advertised.listeners"])
 	}
 	if strings.Contains(p["listeners"], "://:9098") {

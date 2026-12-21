@@ -18,7 +18,19 @@ if ((ord < MSK_VOTERS)); then
   tmpl=/etc/kind-aws/voter.properties
 fi
 props=/tmp/server.properties
-sed -e "s/@ID@/$id/g" -e "s/@HOST@/$host/g" -e "s/@POD@/$HOSTNAME/g" -e "s/@RACK@/$rack/g" "$tmpl" >"$props"
+# The brokers' and localiam's super users (mskacl.go): hex passwords, so
+# safe in a sed replacement.
+broker_pw=$(cat /etc/kind-aws-users/broker)
+iam_pw=$(cat /etc/kind-aws-users/iam)
+sed -e "s/@ID@/$id/g" -e "s/@HOST@/$host/g" -e "s/@POD@/$HOSTNAME/g" -e "s/@RACK@/$rack/g" \
+  -e "s/@BROKER_PASSWORD@/$broker_pw/g" -e "s/@IAM_PASSWORD@/$iam_pw/g" "$tmpl" >"$props"
+# A client config for the internal listener as the brokers' user, for the
+# tools here and anyone exec'ing into a broker.
+cat >"$MSK_ADMIN_CONFIG" <<EOF
+security.protocol=SASL_PLAINTEXT
+sasl.mechanism=PLAIN
+sasl.jaas.config=org.apache.kafka.common.security.plain.PlainLoginModule required username="kind-aws-broker" password="$broker_pw";
+EOF
 mkdir -p /var/lib/kafka/data/logs
 rm -f /tmp/kind-aws-ready
 
@@ -30,7 +42,8 @@ KAFKA_HEAP_OPTS=$MSK_TOOL_HEAP /opt/kafka/bin/kafka-storage.sh format \
 users() {
   set +e
   export KAFKA_HEAP_OPTS=$MSK_TOOL_HEAP
-  local cfg=(/opt/kafka/bin/kafka-configs.sh --bootstrap-server "localhost:$MSK_INTERNAL_PORT")
+  local cfg=(/opt/kafka/bin/kafka-configs.sh --bootstrap-server "localhost:$MSK_INTERNAL_PORT"
+    --command-config "$MSK_ADMIN_CONFIG")
   local u p want=" "
   until "${cfg[@]}" --describe --entity-type brokers --entity-name "$id" >/dev/null 2>&1; do
     sleep 2

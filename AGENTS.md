@@ -110,9 +110,15 @@ is always generated under `kind-aws`.
   (`internal/config/mskresize.go`, #38): `broker.rack` is the region's zone IDs round the zones (`MSK_RACKS`, picked
   by ordinal in `msk-start.sh`); an installed cluster grows by whole zones, and `installedMSK` reads its broker,
   voter and zone counts back from the StatefulSet (`MSK_VOTERS`, `MSK_RACKS`) for `MSK.Grow` to pin, since the KRaft
-  quorum is fixed at format time. IAM access control (`mskiam.go`, config
+  quorum is fixed at format time. ACLs (`mskacl.go`, #38): `StandardAuthorizer` with MSK's
+  `allow.everyone.if.no.acl.found=true`; the internal and controller listeners are SASL_PLAINTEXT/PLAIN as super user
+  `kind-aws-broker`, and the IAM loopback listener's only user is super user `kind-aws-iam`, which localiam's proxy logs
+  in as (`-kafka-backend-user`, localiam#89), because PLAINTEXT would make them `User:ANONYMOUS` like unauthenticated
+  clients. Passwords are in the cluster's Secret (kept across installs), filled into the properties by `msk-start.sh`,
+  which also writes `$MSK_ADMIN_CONFIG`. A StatefulSet without `MSK_ADMIN_CONFIG` predates this, and install deletes
+  all its pods at once (`restartMSK`): a rolling restart would split the quorum between protocols. IAM access control (`mskiam.go`, config
   `internal/config/mskiam.go`, #35), only for a cluster with `sasl.iam`: each broker pod gets localiam's server and
-  Kafka proxy on 9098 (TLS, the cluster's certificate), in front of a `CLIENT_IAM` PLAINTEXT listener on loopback
+  Kafka proxy on 9098 (TLS, the cluster's certificate), in front of a `CLIENT_IAM` SASL_PLAINTEXT listener on loopback
   19098 that advertises the broker's AWS name on 9098, so metadata needs no rewriting. One proxy spec serves every
   broker: `-kafka-host` lists them all and localiam checks each token against the name the client dialed (its TLS
   SNI, localiam#87). Grants are `podIdentity[].msk.statements`, IAM's Allow statements (actions with `*`/`?`,
