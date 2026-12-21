@@ -328,6 +328,7 @@ func (f *File) defaults() {
 	}
 	for i := range f.MSK {
 		f.MSK[i].defaults()
+		f.MSK[i].region = f.Region
 	}
 	if f.S3 != nil {
 		if f.S3.Port == 0 {

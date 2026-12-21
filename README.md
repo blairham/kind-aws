@@ -701,10 +701,21 @@ Which client listeners open is MSK's decision, made from `clientBroker` and `cli
 Each broker is its own pod, `msk-<cluster>-<n-1>`, and advertises its AWS name on every listener, so a client that
 bootstraps from the names and follows the metadata reaches each broker by its real name. CoreDNS answers each broker
 name with a Service of its own (`msk-<cluster>-b-<n>`) exposing just the open ports; a port MSK keeps closed is not
-on it, and the broker does not listen on it either. The first three brokers are also the KRaft controllers (MSK runs
-its controllers out of sight); brokers reach each other and the controllers on ports MSK gives clients nothing on
+on it, and the broker does not listen on it either. The first three brokers (of those first installed) are also the
+KRaft controllers (MSK runs its controllers out of sight); brokers reach each other and the controllers on ports MSK gives clients nothing on
 (19092, 19093), in plaintext. Each broker keeps its data on a 1Gi volume of the default
 storage class (local-path on kind).
+
+Each broker's `broker.rack` is the ID of its Availability Zone, as on MSK: b-1 in the first zone, b-2 in the second,
+round the zones (the client subnets, or two or three as the broker count implies). There is no account to ask for the
+subnets' real zone IDs, so they are the region's first ones, `use1-az1` upward for us-east-1. A client that sets
+`client.rack` fetches from the closest replica once a configuration sets `replica.selector.class` to
+`org.apache.kafka.common.replica.RackAwareReplicaSelector`, as on MSK.
+
+An installed cluster grows as MSK's UpdateBrokerCount does: name more brokers and install again. Brokers are added in
+multiples of the cluster's zones and join as brokers only (the controllers stay those it was installed with); existing
+partitions stay where they are until reassigned. Install refuses fewer brokers (MSK cannot remove them) and a change of
+zones.
 
 The TLS listeners serve a certificate for `*.<the brokers' domain>` (as AWS's does) and each broker name, from the
 cluster's CA, `kind-aws <name> CA`. Clients that verify it need that CA: its `ca.crt` is in the
@@ -819,10 +830,8 @@ certificate from another cluster's CA, or kind-aws's own, is refused. A client's
 distinguished name, as on MSK; it decides nothing until the brokers run an authorizer (#38).
 
 Not emulated for MSK (#37, #38): Kafka ACLs (the brokers run no authorizer), public access ports
-(9194, 9196, 9198) and IPv6 ports, MSK Serverless and Express brokers, ZooKeeper mode, `broker.rack` and
-fetch-from-closest-replica, tiered storage, resizing an installed cluster (install refuses a different broker count:
-delete the StatefulSet, its volumes and Services and install again), and the connection to a closed port: AWS's
-security groups decide that; here the broker name's Service has no such port, so the client gets no answer.
+(9194, 9196, 9198) and IPv6 ports, MSK Serverless and Express brokers, ZooKeeper mode, tiered storage, and the
+connection to a closed port: AWS's security groups decide that; here the broker name's Service has no such port, so the client gets no answer.
 
 Not emulated: ECR authentication and image digests (`kind-aws push` re-serializes the manifest, so pin tags, not
 digests), IAM policy beyond bucket read/write, security groups and IRSA.

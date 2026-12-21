@@ -4,19 +4,21 @@
 #
 # The MSK stand-in's broker entrypoint (kind-aws, internal/addons/msk.go).
 # Pod <name>-<n> is broker b-<n+1>, advertising the AWS name MSK_BROKERS
-# lists for it on every client listener.
+# lists for it on every client listener, in the zone MSK_RACKS names for it.
 set -euo pipefail
 
 ord=${HOSTNAME##*-}
 id=$((ord + 1))
 IFS=, read -ra brokers <<<"$MSK_BROKERS"
 host=${brokers[$ord]}
+IFS=, read -ra racks <<<"$MSK_RACKS"
+rack=${racks[$((ord % ${#racks[@]}))]}
 tmpl=/etc/kind-aws/broker.properties
 if ((ord < MSK_VOTERS)); then
   tmpl=/etc/kind-aws/voter.properties
 fi
 props=/tmp/server.properties
-sed -e "s/@ID@/$id/g" -e "s/@HOST@/$host/g" -e "s/@POD@/$HOSTNAME/g" "$tmpl" >"$props"
+sed -e "s/@ID@/$id/g" -e "s/@HOST@/$host/g" -e "s/@POD@/$HOSTNAME/g" -e "s/@RACK@/$rack/g" "$tmpl" >"$props"
 mkdir -p /var/lib/kafka/data/logs
 rm -f /tmp/kind-aws-ready
 

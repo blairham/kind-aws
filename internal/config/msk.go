@@ -55,6 +55,11 @@ type MSK struct {
 	// aws_msk_scram_secret_association associates, each {username, password}.
 	ScramSecrets        []MSKScramSecret `json:"scramSecrets,omitempty"`
 	NumberOfBrokerNodes int              `json:"numberOfBrokerNodes,omitempty"`
+
+	// region is the file's, for the brokers' Availability Zone IDs.
+	region string
+	// voters and zones pin an installed cluster's quorum and zones (Grow).
+	voters, zones int
 }
 
 // MSKBrokerNodeGroupInfo is broker_node_group_info. Only the number of
@@ -182,6 +187,9 @@ func (m MSK) IAMListener() bool {
 // Zones is the number of Availability Zones: the client subnets, or when
 // none are given 3 for a broker count that 3 divides and 2 otherwise.
 func (m MSK) Zones() int {
+	if m.zones > 0 {
+		return m.zones
+	}
 	if m.BrokerNodeGroupInfo != nil && len(m.BrokerNodeGroupInfo.ClientSubnets) > 0 {
 		return len(m.BrokerNodeGroupInfo.ClientSubnets)
 	}
@@ -214,7 +222,12 @@ func (m MSK) Name() string {
 func (m MSK) BrokerServiceName(i int) string { return fmt.Sprintf("%s-b-%d", m.Name(), i+1) }
 
 // Voters is how many brokers are also KRaft controllers: up to three.
-func (m MSK) Voters() int { return min(len(m.Brokers), 3) }
+func (m MSK) Voters() int {
+	if m.voters > 0 {
+		return m.voters
+	}
+	return min(len(m.Brokers), 3)
+}
 
 // KafkaClusterID is the Kafka cluster id the brokers format their storage
 // with: stable for a cluster name, in Kafka's base64 UUID form.
@@ -267,7 +280,7 @@ var (
 // are how it emulates MSK's listeners and KRaft, and MSK does not let a
 // configuration set them either.
 var ownedProperties = []string{
-	"advertised.listeners", "broker.id", "controller.listener.names", "controller.quorum.bootstrap.servers",
+	"advertised.listeners", "broker.id", "broker.rack", "controller.listener.names", "controller.quorum.bootstrap.servers",
 	"controller.quorum.voters", "inter.broker.listener.name", "listener.security.protocol.map", "listeners",
 	"log.dir", "log.dirs", "metadata.log.dir", "node.id", "process.roles", "sasl.enabled.mechanisms",
 	"security.inter.broker.protocol",

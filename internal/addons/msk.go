@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -75,11 +76,10 @@ func msk(
 		case apierrors.IsNotFound(err):
 		case err != nil:
 			return err
-		case sts.Spec.Replicas != nil && int(*sts.Spec.Replicas) != len(m.Brokers):
-			// The KRaft quorum is fixed when the brokers format their storage.
-			return fmt.Errorf("msk %s: the installed cluster has %d brokers and kind-aws.yml names %d; the stand-in "+
-				"cannot resize one: kubectl -n %s delete statefulset,pvc,service -l %s=%s, then install again",
-				m.ClusterName, *sts.Spec.Replicas, len(m.Brokers), in.Namespace, mskCluster, m.Name())
+		default:
+			if err := m.Grow(installedMSK(sts)); err != nil {
+				return err
+			}
 		}
 		if err := applyMSK(ctx, w, c, in, f, m, keys, sessionKey); err != nil {
 			return err
@@ -222,7 +222,7 @@ func mskBrokerService(in Instance, m config.MSK, i int, lbl map[string]string) *
 }
 
 // mskProperties is a broker's server.properties, with @ID@, @HOST@ and
-// @POD@ for the entrypoint to fill in: the stand-in's listeners and KRaft
+// @POD@ and @RACK@ for the entrypoint to fill in: the stand-in's listeners and KRaft
 // quorum, then MSK's default configuration, then configurationInfo's, which
 // wins (the last of a repeated key does).
 func mskProperties(in Instance, m config.MSK, voter bool) string {
@@ -259,6 +259,7 @@ func mskProperties(in Instance, m config.MSK, voter bool) string {
 	lines := []string{
 		"# kind-aws: the MSK stand-in for " + m.ClusterName,
 		"node.id=@ID@",
+		"broker.rack=@RACK@",
 		"process.roles=" + roles,
 		"controller.quorum.voters=" + strings.Join(voters, ","),
 		"controller.listener.names=CONTROLLER",
@@ -343,6 +344,7 @@ func mskStatefulSet(in Instance, m config.MSK, lbl map[string]string, usersVersi
 		Env: []corev1.EnvVar{
 			{Name: "MSK_BROKERS", Value: strings.Join(m.Brokers, ",")},
 			{Name: "MSK_VOTERS", Value: fmt.Sprint(m.Voters())},
+			{Name: "MSK_RACKS", Value: strings.Join(m.Racks(), ",")},
 			{Name: "MSK_CLUSTER_ID", Value: m.KafkaClusterID()},
 			{Name: "MSK_HEAP", Value: mskHeap},
 			{Name: "MSK_TOOL_HEAP", Value: mskToolHeap},
@@ -443,4 +445,30 @@ func mskCertificate(in Instance, m config.MSK) *unstructured.Unstructured {
 			keystoreCreate: true, "password": mskKeystorePassword, "profile": "Modern2023",
 		}},
 	})
+}
+
+// installedMSK is an installed cluster's brokers, KRaft voters and
+// Availability Zones. A cluster installed before the zones were recorded
+// counted them from its brokers, as config.MSK.Zones does without subnets.
+func installedMSK(sts *appsv1.StatefulSet) (brokers, voters, zones int) {
+	if sts.Spec.Replicas != nil {
+		brokers = int(*sts.Spec.Replicas)
+	}
+	voters, zones = min(brokers, 3), 2
+	if brokers%3 == 0 {
+		zones = 3
+	}
+	for _, c := range sts.Spec.Template.Spec.Containers {
+		for _, e := range c.Env {
+			switch e.Name {
+			case "MSK_VOTERS":
+				if v, err := strconv.Atoi(e.Value); err == nil && v > 0 {
+					voters = v
+				}
+			case "MSK_RACKS":
+				zones = len(strings.Split(e.Value, ","))
+			}
+		}
+	}
+	return brokers, voters, zones
 }
