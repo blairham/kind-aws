@@ -412,3 +412,19 @@ func TestAFilesAdoptedVCluster(t *testing.T) {
 		}
 	}
 }
+
+// A cluster-mode group is given by its configuration endpoint.
+func TestOutputsNameACachesConfigurationEndpoint(t *testing.T) {
+	f := &config.File{ElastiCache: []config.ElastiCache{{
+		ConfigurationEndpoint: "clustercfg.sessions.abc123.use1.cache.amazonaws.com",
+		ClusterMode:           config.ClusterModeEnabled,
+	}}}
+	got := outputs(f, "")
+	want := map[string]string{
+		"KIND_AWS_ELASTICACHE_SESSIONS_CONFIGURATION_ENDPOINT": "clustercfg.sessions.abc123.use1.cache.amazonaws.com",
+	}
+	if len(got) != 1 ||
+		got["KIND_AWS_ELASTICACHE_SESSIONS_CONFIGURATION_ENDPOINT"] != want["KIND_AWS_ELASTICACHE_SESSIONS_CONFIGURATION_ENDPOINT"] {
+		t.Errorf("outputs = %v, want %v", got, want)
+	}
+}

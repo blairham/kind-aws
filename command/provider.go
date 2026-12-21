@@ -278,8 +278,12 @@ func describeInstance(f *config.File, ns string, st *addons.Status) *targetv1.De
 		credential(addons.RDSCredentials(d))
 	}
 	for _, e := range f.ElastiCache {
+		role := "primary"
+		if e.ClusterModeEnabled() {
+			role = "configuration"
+		}
 		eps := []*targetv1.Endpoint{
-			{Role: "primary", Host: e.PrimaryEndpoint, Port: port(e.Port), Tls: e.TransitEncryptionEnabled},
+			{Role: role, Host: e.Endpoint(), Port: port(e.Port), Tls: e.TransitEncryptionEnabled},
 		}
 		if e.ReaderEndpoint != "" {
 			eps = append(
@@ -637,6 +641,10 @@ func outputs(f *config.File, ns string) map[string]string {
 		set(strconv.Itoa(int(d.Port)), "RDS", d.Identifier(), "PORT")
 	}
 	for _, e := range f.ElastiCache {
+		if e.ClusterModeEnabled() {
+			set(e.ConfigurationEndpoint, "ELASTICACHE", e.ReplicationGroupID(), "CONFIGURATION_ENDPOINT")
+			continue
+		}
 		set(e.PrimaryEndpoint, "ELASTICACHE", e.ReplicationGroupID(), "PRIMARY_ENDPOINT")
 		if e.ReaderEndpoint != "" {
 			set(e.ReaderEndpoint, "ELASTICACHE", e.ReplicationGroupID(), "READER_ENDPOINT")

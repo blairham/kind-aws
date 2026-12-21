@@ -48,6 +48,13 @@ func dataEndpoints(f *config.File) []endpoint {
 		eps = append(eps, endpoint{Name: r.Endpoint, Service: r.ServiceName()})
 	}
 	for _, e := range f.ElastiCache {
+		if e.ClusterModeEnabled() {
+			eps = append(eps, endpoint{Name: e.ConfigurationEndpoint, Service: e.ServiceName()})
+			for i, n := range e.NodeEndpoints() {
+				eps = append(eps, endpoint{Name: n, Service: cacheNodeHost(e, i)})
+			}
+			continue
+		}
 		eps = append(eps, endpoint{Name: e.PrimaryEndpoint, Service: e.ServiceName()})
 		if e.ReaderEndpoint != "" {
 			eps = append(eps, endpoint{Name: e.ReaderEndpoint, Service: e.ReaderServiceName()})

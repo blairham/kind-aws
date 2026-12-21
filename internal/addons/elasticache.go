@@ -47,6 +47,15 @@ func elasticache(
 	ctx context.Context, w io.Writer, c *kube.Client, in Instance, f *config.File, keys iamKeys, sessionKey string,
 ) error {
 	for _, e := range f.ElastiCache {
+		if e.ClusterModeEnabled() {
+			if err := applyCacheCluster(ctx, w, c, in, e); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := deleteCacheCluster(ctx, c, in, e); err != nil {
+			return err
+		}
 		objs := elasticacheObjects(in, e)
 		if len(e.IAMUsers) > 0 {
 			pw, err := cacheProxyPassword(ctx, c, in, e)
@@ -237,9 +246,17 @@ func cacheServerArgs(in Instance, e config.ElastiCache, role string) []string {
 			args = append(args, "--masterauth", "$("+cacheTokenEnv+")")
 		}
 	}
+	return append(args, cacheDefaultArgs(e)...)
+}
+
+// cacheDefaultArgs are ElastiCache's defaults for what clients notice, then
+// the cache parameter group, which wins (the server takes the last of a
+// repeated option).
+func cacheDefaultArgs(e config.ElastiCache) []string {
 	// ElastiCache keeps no data on disk unless backups are asked for, and
 	// its default parameter groups evict volatile keys first:
 	// https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/ParameterGroups.Engine.html
+	args := make([]string, 0, 6+2*len(e.Parameters))
 	args = append(args, "--save", "", "--appendonly", "no", "--maxmemory-policy", "volatile-lru")
 	keys := make([]string, 0, len(e.Parameters))
 	for k := range e.Parameters {

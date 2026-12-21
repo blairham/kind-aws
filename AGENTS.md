@@ -93,6 +93,15 @@ is always generated under `kind-aws`.
   arguments in camelCase (README maps each one, for a future `kind-aws import` from `terraform show -json`), AWS's
   rules (cited in the code), and `cacheVersions`, the engine versions ElastiCache offers, each with its pinned image.
   A version AWS adds goes there with the image that stands in for it.
+- `internal/addons/elasticachecluster.go` (config: `internal/config/elasticachecluster.go`) — cluster mode enabled
+  (#25): a StatefulSet of every node (`Parallel`, each shard's nodes in turn), a headless `-nodes` Service
+  (`publishNotReadyAddresses`) whose pod records the AWS node names (`<group>-0001-001.<domain>`) are rewritten to,
+  and the configuration endpoint's Service over all of them. `elasticache-cluster.sh` (embedded) is each node's
+  entrypoint and probe: it announces the node's AWS name, the first node forms the cluster once every node answers,
+  and a restarted node (always empty: no nodes.conf survives) rejoins its shard, taking over through a surviving
+  replica when it was the primary and forgetting the node it replaces (by name, or failed: a failed node's name is no
+  longer shown). Hostnames in cluster replies with TLS, addresses without, as AWS. The shape is recorded on the
+  StatefulSet and never changed in place.
 - `internal/config/msk.go` — the MSK stand-in's config, the same way: `aws_msk_cluster`'s arguments in camelCase,
   MSK's rules, and `kafkaVersions`, the KafkaVersion values MSK accepts, each with its pinned `apache/kafka` image (or
   its end-of-support date). Broker names are given, never derived: AWS picks their cluster id and cell.

@@ -22,7 +22,7 @@ hostname, bucket name and Pod Identity association.
 | AWS Load Balancer Controller, ALB (`ingressClassName: alb`) | With `loadBalancer.alb`, a router in the cluster serves every alb Ingress's HTTP listeners (`listen-ports`) on this machine, in the controller's rule order, and writes the address to its status |
 | ACM (certificates on an ALB's HTTPS listeners) | With `loadBalancer.alb`, cert-manager and a CA of the cluster's own: an Ingress's `certificate-arn` (or its hosts, as ACM's discovery) gets a certificate for its hosts, served on its HTTPS listeners. `kind-aws trust` makes this machine trust the CA |
 | RDS (MySQL, PostgreSQL) | A MySQL or Postgres per instance with RDS's master user; CoreDNS answers the **real endpoint name** with it, so `DB_HOST` is unchanged; with `iamDatabaseAuthenticationEnabled`, RDS IAM auth tokens through localiam |
-| ElastiCache (Valkey, Redis OSS; cluster mode disabled) | A primary and `numCacheClusters - 1` read replicas per replication group; CoreDNS answers the **real primary and reader endpoint names**, transit encryption serves TLS on the same port from the cluster's CA, and the AUTH token is required as AWS requires it |
+| ElastiCache (Valkey, Redis OSS) | A primary and `numCacheClusters - 1` read replicas per replication group, or with cluster mode enabled shards of a primary and replicas; CoreDNS answers the **real primary, reader, configuration and node endpoint names**, transit encryption serves TLS on the same port from the cluster's CA, and the AUTH token is required as AWS requires it |
 | MSK (provisioned) | A Kafka broker pod per broker (KRaft, the official `apache/kafka` image), each advertising its **real broker name**, which CoreDNS answers, on the ports MSK opens: 9092 plaintext, 9094 TLS, 9096 SASL/SCRAM, as `clientBroker` and `clientAuthentication` decide. TLS from the cluster's CA |
 | S3 | An S3 API (SeaweedFS) with the same bucket names, published on this machine |
 | ECR | A registry every node pulls the ECR registries' images from, by their ECR names, and nothing else: an image never pushed fails to pull, as one missing from ECR does. `kind-aws push` fills it from docker |
@@ -548,7 +548,7 @@ model:
 
 ### The ElastiCache stand-in
 
-Each `elasticache:` entry is a replication group with cluster mode disabled, declared with CreateReplicationGroup's
+Each `elasticache:` entry is a replication group (cluster mode disabled unless `clusterMode: enabled`, below), declared with CreateReplicationGroup's
 field names, and checked with its rules: `engine` is `valkey` or `redis`, `engineVersion` is one ElastiCache offers
 (Valkey 7.2 to 9.2; Redis OSS 4.0.10, 5.0.6, 6.0, 6.2 or 6.x, 7.0 and 7.1), the replication group (the endpoint's first label,
 or its second after `master.`) is 1 to 40 letters, digits or hyphens starting with a letter, `numCacheClusters` is 1 to
@@ -568,6 +568,10 @@ in camelCase, so translating to and from Terraform, or from `terraform show -jso
 | `engineVersion` | `engine_version` (not `engine_version_actual`) | `EngineVersion` |
 | `port` | `port` | `Port` |
 | `numCacheClusters` | `num_cache_clusters` | `NumCacheClusters` |
+| `clusterMode` | `cluster_mode` | `ClusterMode` |
+| `configurationEndpoint` | `configuration_endpoint_address` (attribute) | `ConfigurationEndpoint.Address` |
+| `numNodeGroups` | `num_node_groups` | `NumNodeGroups` |
+| `replicasPerNodeGroup` | `replicas_per_node_group` | `ReplicasPerNodeGroup` |
 | `transitEncryptionEnabled` | `transit_encryption_enabled` | `TransitEncryptionEnabled` |
 | `authToken` | `auth_token` | `AuthToken` |
 | `parameters` | the `parameter` blocks of the `aws_elasticache_parameter_group` that `parameter_group_name` names | `ModifyCacheParameterGroup`'s `ParameterNameValues` |
@@ -584,6 +588,37 @@ the endpoint names from the cluster's CA, `kind-aws <name> CA`, which cert-manag
 certificate need that CA: its `ca.crt` is in the `kind-aws/elasticache-<id>-tls` Secret, and `kind-aws trust` makes
 this machine trust it. That is the one setting a client changes: AWS's certificates chain to a public CA. A pod
 labeled `kind-aws.blairham.github.io/trust-ca: "true"` needs not even that (see the ACM stand-in).
+
+#### Cluster mode enabled
+
+`clusterMode: enabled` makes the group a cluster of `numNodeGroups` shards (1 to 500, default 1), each a primary and
+`replicasPerNodeGroup` replicas (0 to 5), with the hash slots spread evenly over the shards. It is reached by its
+`configurationEndpoint` (`clustercfg.<group>.<hash>.<region>.cache.amazonaws.com`), and has no primary or reader
+endpoint and no `numCacheClusters`, as in AWS:
+
+```yaml
+elasticache:
+  - configurationEndpoint: clustercfg.sessions.abc123.use1.cache.amazonaws.com
+    clusterMode: enabled
+    numNodeGroups: 3
+    replicasPerNodeGroup: 1
+    engine: valkey
+    engineVersion: "8.0"
+    transitEncryptionEnabled: true
+    authToken: ${REDIS_AUTH_TOKEN}
+```
+
+Every node has AWS's name, `<group>-<shard>-<node>` under the configuration endpoint's domain
+(`sessions-0002-001.sessions.abc123.use1.cache.amazonaws.com`), and CoreDNS answers it with that node's pod. With
+transit encryption the cluster names its nodes by those names in `CLUSTER SHARDS`, `CLUSTER SLOTS` and `MOVED`, and the
+certificate is AWS's wildcard over the domain, so a cluster client (go-redis `ClusterClient`, redis-py `RedisCluster`)
+given only the configuration endpoint verifies every node it is redirected to. Without it, nodes are named by address,
+as AWS names them. It needs Valkey or Redis OSS 7.0+ here, the first to announce node names.
+
+Nodes keep nothing on disk, so a restarted node rejoins empty: as a replica of its shard (a surviving replica takes over
+first if it was the primary, so no data is lost), or as the primary again, empty, when its shard had no replica. The
+shape cannot change on an installed cluster (install says how to recreate it), and switching `clusterMode` replaces the
+group's nodes.
 
 #### IAM authentication
 
@@ -626,7 +661,7 @@ verified user in to the server as that user, with a password only it has. Every 
 `authToken`, a replica's link to the primary) goes to the server as it is. The reason for each refusal is in the
 `localiam-proxy` container's log. A changed grant restarts nothing.
 
-Not emulated for ElastiCache: cluster mode enabled (the `clustercfg.` endpoint and shards), password-authenticated RBAC
+Not emulated for ElastiCache: resharding an installed cluster, IAM users with cluster mode enabled, `clusterMode: compatible`, password-authenticated RBAC
 users, `TransitEncryptionMode: preferred`, Multi-AZ failover, backups, and TLS on Redis OSS 4.0.10 and 5.0.6 (their
 images cannot serve it, so kind-aws refuses the pair).
 

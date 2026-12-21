@@ -135,10 +135,8 @@ func (e ElastiCache) validateIAMUsers(bad func(string, ...any)) {
 	if !e.TransitEncryptionEnabled {
 		bad("iamUsers needs transitEncryptionEnabled, as in AWS")
 	}
-	if e.Engine == "redis" {
-		if major, _, _ := strings.Cut(e.EngineVersion, "."); atoi(major) < 7 {
-			bad("iamUsers needs redis 7.0 or later (or valkey), as in AWS")
-		}
+	if e.redisBefore7() {
+		bad("iamUsers needs redis 7.0 or later (or valkey), as in AWS")
 	}
 	if !e.authTokenSet {
 		bad("iamUsers needs an authToken, the password of the user group's default user")
