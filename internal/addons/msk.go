@@ -66,6 +66,9 @@ const (
 func msk(
 	ctx context.Context, w io.Writer, c *kube.Client, in Instance, f *config.File, keys iamKeys, sessionKey string,
 ) error {
+	if err := applyPrivateCAs(ctx, w, c, in, f); err != nil {
+		return err
+	}
 	for _, m := range f.MSK {
 		sts, err := c.CS.AppsV1().StatefulSets(in.Namespace).Get(ctx, m.Name(), metav1.GetOptions{})
 		switch {
@@ -109,6 +112,14 @@ func applyMSK(
 		withMSKIAM(in, f, m, sessionKey, objs)
 		// The Secrets first: a new pod mounts them.
 		objs = append(secrets, objs...)
+	}
+	if m.MutualTLS() {
+		cas, err := mskClientCAs(ctx, c, in, m)
+		if err != nil {
+			return err
+		}
+		withMSKMutualTLS(cas, objs)
+		objs = append([]runtimeObject{cas}, objs...)
 	}
 	return c.Apply(ctx, w, objs...)
 }
@@ -264,6 +275,7 @@ func mskProperties(in Instance, m config.MSK, voter bool) string {
 			"ssl.keystore.password="+mskKeystorePassword,
 			"ssl.client.auth=none",
 		)
+		lines = append(lines, mskMutualTLSProperties(m)...)
 	}
 	if m.ScramListener() {
 		// MSK's SASL/SCRAM is SCRAM-SHA-512.

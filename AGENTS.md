@@ -113,7 +113,12 @@ is always generated under `kind-aws`.
   broker: `-kafka-host` lists them all and localiam checks each token against the name the client dialed (its TLS
   SNI, localiam#87). Grants are `podIdentity[].msk.statements`, IAM's Allow statements (actions with `*`/`?`,
   kafka ARNs), translated by `MSKPermissions` into localiam's `msk:` policy. Applied in `applyAssociations`, so a
-  grant change rewrites only its Secrets; its localiam is one of `localiamHolders`.
+  grant change rewrites only its Secrets; its localiam is one of `localiamHolders`. Mutual TLS (`mskmtls.go`, config
+  `internal/config/mskmtls.go`, #36): each `clientAuthentication.tls` ARN is a cert-manager CA of its own with an
+  issuer named `acm-pca-<id>` (a ClusterIssuer, or an Issuer in a services instance), made once per file
+  (`PrivateCAs`); install waits for its Secret and copies the CAs' public certificates into
+  `msk-<cluster>-client-cas`, which 9094 (`listener.name.client_secure.*`, a PEM truststore) trusts alone, with
+  `ssl.client.auth=required`, or `requested` beside unauthenticated access. Other listeners keep `none`.
 - `internal/addons/rdsiam.go` (config: `internal/config/rdsiam.go`) — RDS IAM database authentication, only for an
   instance with `iamDatabaseAuthenticationEnabled`: localiam's proxy takes the port (mysqld on loopback 3307), a
   localiam server beside it on loopback is preloaded with the principals (`<instance>-localiam` Secret) and one spec per

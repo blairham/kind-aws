@@ -105,7 +105,7 @@ func TestMSKValidation(t *testing.T) {
 		mskTwo + "    encryptionInfo: {encryptionInTransit: {clientBroker: SSL}}\n":                                                      "must be TLS, TLS_PLAINTEXT or PLAINTEXT",
 		mskTwo + "    clientAuthentication: {unauthenticated: false}\n":                                                                  "enables no method",
 		mskTwo + "    encryptionInfo: {encryptionInTransit: {clientBroker: PLAINTEXT}}\n    clientAuthentication: {sasl: {iam: true}}\n": "SCRAM and IAM run over TLS",
-		mskTwo + "    clientAuthentication: {tls: {certificateAuthorityArns: [arn]}}\n":                                                  "mutual TLS",
+		mskTwo + "    clientAuthentication: {tls: {certificateAuthorityArns: [arn]}}\n":                                                  "not an AWS Private CA ARN",
 		mskTwo + "    scramSecrets: [{username: app, password: x}]\n":                                                                    "need clientAuthentication.sasl.scram",
 		mskTwo + scram + "    scramSecrets: [{username: 'a b', password: x}]\n":                                                          `username "a b"`,
 		mskTwo + scram + "    scramSecrets: [{username: app, password: 'a,b'}]\n":                                                        "password must not contain",
