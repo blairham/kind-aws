@@ -8,6 +8,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Pre-stable releases (`v0.x.y`)
 make no API-stability promise.
 
+## [0.17.1](https://github.com/blairham/kind-aws/compare/v0.17.0...v0.17.1) (2026-12-22)
+
+
+### Fixed
+
+* **provider:** record the project before waiting, so a failed install keeps the cluster owned ([#130](https://github.com/blairham/kind-aws/issues/130)) ([cb5e019](https://github.com/blairham/kind-aws/commit/cb5e0198b02c583610199fefe29dcd3efa19f8da)), closes [#129](https://github.com/blairham/kind-aws/issues/129)
+
 ## [0.17.0](https://github.com/blairham/kind-aws/compare/v0.16.0...v0.17.0) (2026-12-22)
 
 
