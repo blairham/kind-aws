@@ -5,6 +5,7 @@ package addons
 
 import (
 	"context"
+	"errors"
 	"io"
 	"slices"
 	"strings"
@@ -139,4 +140,47 @@ func TestAStoreCorefileSomeoneElseSetIsKept(t *testing.T) {
 	if !store.held || store.corefile != theirs {
 		t.Errorf("want their Corefile back exactly, still held:\n%s", store.corefile)
 	}
+}
+
+// failingStore refuses every write.
+type failingStore struct{ fakeStore }
+
+func (s *failingStore) SetCorefile(context.Context, string) error {
+	return errors.New("update refused")
+}
+
+// A store that refuses the write is the install's error, on the way in and
+// on the way out, never a silent success.
+func TestAStoreWriteThatFailsIsAnError(t *testing.T) {
+	ctx := context.Background()
+	cs := fake.NewClientset(corefileCM(kindCorefile), coreDNSDeployment(false))
+	c := &kube.Client{CS: cs}
+	in := Instance{Namespace: "team-a", Corefile: &failingStore{}}
+	if err := corednsRewrite(
+		ctx,
+		io.Discard,
+		c,
+		in,
+		dataEndpoints(twoRDS()),
+	); err == nil ||
+		err.Error() != "update refused" {
+		t.Errorf("adding a section: %v", err)
+	}
+	held := withSection(t, kindCorefile, "team-a", rewriteBlock(in, dataEndpoints(twoRDS())))
+	in.Corefile = &failingStore{fakeStore{corefile: held, held: true}}
+	if err := corednsRewrite(ctx, io.Discard, c, in, nil); err == nil || err.Error() != "update refused" {
+		t.Errorf("removing the last section: %v", err)
+	}
+	if !storeRecorded(t, cs) {
+		t.Error("the record went before the store was handed back")
+	}
+}
+
+func withSection(t *testing.T, corefile, ns string, lines []string) string {
+	t.Helper()
+	s, err := SetCorefileSection(corefile, ns, lines)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
 }
