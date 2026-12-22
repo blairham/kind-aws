@@ -26,7 +26,7 @@ concurrency:
 env:
   # The plugin-registry release that publishes; go.sum's checksum database
   # pins its content.
-  PLUGIN_REGISTRY: github.com/blairham/plugin-registry/cmd/plugin-registry@v0.1.0
+  PLUGIN_REGISTRY: github.com/blairham/plugin-registry/cmd/plugin-registry@v0.4.2
   ADDRESS: blairham/kind-compose/provider/kind-aws
   BINARY: kind-aws
   # The plugin's archives among the release's assets (releases before the
