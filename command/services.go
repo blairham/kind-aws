@@ -75,12 +75,9 @@ func servicesOptionsUsage(file bool) string {
 	return s
 }
 
-// EKSAddonOptions name an EKS cluster whose managed CoreDNS add-on holds the
-// instance's CoreDNS section (#43).
-type EKSAddonOptions struct {
-	EKSCluster string `long:"eks-cluster"`
-	EKSRegion  string `long:"eks-region"`
-}
+// eksAddon names, by -eks-cluster and -eks-region, an EKS cluster whose
+// managed CoreDNS add-on holds the instance's CoreDNS section (#43).
+type eksAddon struct{ cluster, region string }
 
 const eksAddonUsage = `
 
@@ -97,14 +94,14 @@ const eksAddonUsage = `
 
 // setCorefileStore sets in.Corefile to the add-on the options name, and leaves
 // it nil without -eks-cluster.
-func (o *EKSAddonOptions) setCorefileStore(in *addons.Instance) error {
-	if o.EKSCluster == "" {
-		if o.EKSRegion != "" {
+func (o eksAddon) setCorefileStore(in *addons.Instance) error {
+	if o.cluster == "" {
+		if o.region != "" {
 			return errors.New("-eks-region needs -eks-cluster")
 		}
 		return nil
 	}
-	a, err := eksaddon.New(ctx(), o.EKSCluster, o.EKSRegion)
+	a, err := eksaddon.New(ctx(), o.cluster, o.region)
 	if err != nil {
 		return err
 	}
@@ -136,7 +133,8 @@ type ServicesInstallOptions struct {
 	StorageClass  string   `long:"storage-class"`
 	NodeSelector  []string `long:"node-selector"`
 	Tolerations   []string `long:"toleration"`
-	EKSAddonOptions
+	EKSCluster    string   `long:"eks-cluster"`
+	EKSRegion     string   `long:"eks-region"`
 }
 
 // path is the config file named by -f or -config.
@@ -255,7 +253,7 @@ func (c *ServicesInstallCommand) Run(args []string) int {
 	if err != nil {
 		return c.result(err)
 	}
-	if err = c.opts.setCorefileStore(&in); err != nil {
+	if err = (eksAddon{c.opts.EKSCluster, c.opts.EKSRegion}).setCorefileStore(&in); err != nil {
 		return c.result(err)
 	}
 	f, err := config.LoadServices(c.opts.path())
@@ -276,7 +274,8 @@ func (c *ServicesInstallCommand) Run(args []string) int {
 // ServicesUninstallOptions are services uninstall's options.
 type ServicesUninstallOptions struct {
 	ServicesOptions
-	EKSAddonOptions
+	EKSCluster string `long:"eks-cluster"`
+	EKSRegion  string `long:"eks-region"`
 }
 
 // ServicesUninstallCommand removes an instance.
@@ -315,7 +314,7 @@ func (c *ServicesUninstallCommand) Run(args []string) int {
 		return c.result(err)
 	}
 	var in addons.Instance
-	err = c.opts.setCorefileStore(&in)
+	err = (eksAddon{c.opts.EKSCluster, c.opts.EKSRegion}).setCorefileStore(&in)
 	if err != nil {
 		return c.result(err)
 	}
