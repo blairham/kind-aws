@@ -58,6 +58,7 @@ const (
 const (
 	appsAPI         = "apps/v1"
 	kindStatefulSet = "StatefulSet"
+	kindPVC         = "PersistentVolumeClaim"
 	kindDeployment  = "Deployment"
 )
 
@@ -315,21 +316,34 @@ func deleteOwned(ctx context.Context, w io.Writer, c *kube.Client, ns string) er
 	if err != nil {
 		return err
 	}
-	for _, d := range []struct{ apiVersion, kind, selector string }{
-		{appsAPI, kindStatefulSet, sel},
-		{appsAPI, kindDeployment, sel},
-		{"v1", "Service", sel},
-		{"v1", "ConfigMap", sel},
-		{"v1", "Secret", sel},
-		{"v1", subjectSA, servicesSelector(componentServiceAccount)},
-		{certManagerAPI, kindCertificate, sel},
-		{certManagerAPI, kindIssuer, sel},
+	for _, d := range []struct {
+		apiVersion, kind, selector string
+		// mayBeForbidden: only a kind-compose project's install makes these, so
+		// an identity bound to docs/rbac.yaml cannot list them and made none.
+		mayBeForbidden bool
+	}{
+		{appsAPI, kindStatefulSet, sel, false},
+		{appsAPI, kindDeployment, sel, false},
+		{"v1", "Service", sel, false},
+		{"v1", "ConfigMap", sel, false},
+		{"v1", "Secret", sel, false},
+		{"v1", subjectSA, servicesSelector(componentServiceAccount), true},
+		{certManagerAPI, kindCertificate, sel, false},
+		{certManagerAPI, kindIssuer, sel, false},
 		// A StatefulSet's claims carry its selector's labels.
-		{"v1", "PersistentVolumeClaim", rdsInstance},
-		{"v1", "PersistentVolumeClaim", mskCluster},
-		{"v1", "PersistentVolumeClaim", servicesSelector(componentS3)},
+		{"v1", kindPVC, rdsInstance, false},
+		{"v1", kindPVC, mskCluster, false},
+		{"v1", kindPVC, servicesSelector(componentS3), false},
 	} {
 		names, derr := c.DeleteAll(ctx, d.apiVersion, d.kind, ns, d.selector)
+		if d.mayBeForbidden && apierrors.IsForbidden(derr) {
+			output.Progress(
+				w,
+				"  skipped %ss: this identity may not list them (only a kind-compose project's install makes any)",
+				d.kind,
+			)
+			continue
+		}
 		if derr != nil {
 			return derr
 		}
