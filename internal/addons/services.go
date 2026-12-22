@@ -17,6 +17,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 
 	"github.com/blairham/kind-aws/internal/config"
 	"github.com/blairham/kind-aws/internal/kube"
@@ -73,8 +74,14 @@ var errDefaultInstance = errors.New("namespace " + Namespace + " is a kind-aws c
 	"kind-aws install manages it")
 
 // InstallServices installs f's data services as the instance in, and waits
-// for them to be ready. Re-running it updates the instance.
-func InstallServices(ctx context.Context, w io.Writer, c *kube.Client, f *config.File, in Instance) error {
+// for them to be ready. Re-running it updates the instance. records are
+// applied with the instance's state, before the wait: whatever says whose
+// the instance is must be there as soon as the state is, or an install that
+// fails while waiting leaves an instance that reads as someone else's
+// (kind-aws#129).
+func InstallServices(
+	ctx context.Context, w io.Writer, c *kube.Client, f *config.File, in Instance, records ...runtime.Object,
+) error {
 	if in.Namespace == Namespace {
 		return errDefaultInstance
 	}
@@ -100,7 +107,7 @@ func InstallServices(ctx context.Context, w io.Writer, c *kube.Client, f *config
 	if err := corednsRewrite(ctx, w, c, in, eps); err != nil {
 		return err
 	}
-	if err := c.Apply(ctx, w, stateObject(in, f, created, eps)); err != nil {
+	if err := c.Apply(ctx, w, append([]runtime.Object{stateObject(in, f, created, eps)}, records...)...); err != nil {
 		return err
 	}
 	output.Progress(w, "waiting for the services to be ready")

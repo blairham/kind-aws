@@ -174,21 +174,29 @@ func (*Provider) Install(req *targetv1.InstallRequest, s targetv1.TargetProvider
 	if err != nil {
 		return err
 	}
-	if err := addons.InstallServices(ctx, w, kc, f, in); err != nil {
+	// The project's record goes in with the instance's state, after the
+	// install has created the namespace (and recorded that it did) and before
+	// it waits: an install that fails while waiting must still leave the
+	// namespace the project's, or the next Ensure counts it as another user's
+	// and the project's own cluster is never deleted (#129).
+	if err := addons.InstallServices(ctx, w, kc, f, in, projectRecord(req.GetCommon(), ns, keys)); err != nil {
 		return err
 	}
-	if err := addons.EnsureServiceAccounts(ctx, w, kc, ns, serviceAccountsIn(f, ns)); err != nil {
-		return err
-	}
-	// After the install, which records whether it created the namespace.
-	return kc.Apply(ctx, w, &corev1.ConfigMap{
+	return addons.EnsureServiceAccounts(ctx, w, kc, ns, serviceAccountsIn(f, ns))
+}
+
+// projectRecord is the ConfigMap that makes an instance's namespace the
+// project's: otherUsers reads it, and the associations it lists are the ones
+// Install made for the project.
+func projectRecord(common *targetv1.Common, ns string, keys []string) *corev1.ConfigMap {
+	return &corev1.ConfigMap{
 		TypeMeta:   metav1.TypeMeta{APIVersion: "v1", Kind: "ConfigMap"},
 		ObjectMeta: metav1.ObjectMeta{Name: projectConfigMap, Namespace: ns},
 		Data: map[string]string{
-			"project": req.GetCommon().GetProject(), "target": req.GetCommon().GetTarget(),
+			"project": common.GetProject(), "target": common.GetTarget(),
 			associationsKey: strings.Join(keys, ","),
 		},
-	})
+	}
 }
 
 // Uninstall removes one namespace's data services, and the project from the
