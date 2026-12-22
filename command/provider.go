@@ -84,7 +84,23 @@ func (*Provider) Configure(_ context.Context, req *targetv1.ConfigureRequest) (*
 		VclusterInstall: true,
 		OutputPrefix:    outputPrefix,
 		Outputs:         outputs(f, req.GetCommon().GetNamespace()),
+		Provided:        provided(f),
 	}, nil
+}
+
+// provided are the services a project's fragments may use in place of a
+// fragment (kind-compose's docs/design-fragments.md, *Instances a target
+// provides*), named <kind>/<name>. For now each MSK cluster provides kafka;
+// a database waits on credentials, which outputs never carry.
+func provided(f *config.File) map[string]*targetv1.ProvidedService {
+	out := map[string]*targetv1.ProvidedService{}
+	for _, m := range f.MSK {
+		out["msk/"+m.ClusterName] = &targetv1.ProvidedService{
+			Capabilities: map[string]*targetv1.Capability{"kafka": {Outputs: []string{"bootstrap"}}},
+			Outputs:      map[string]string{"bootstrap": m.Bootstrap()},
+		}
+	}
+	return out
 }
 
 // Ensure creates the cluster when it is missing, or adopts it.

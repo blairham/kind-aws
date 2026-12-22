@@ -178,6 +178,11 @@ targets:
   `KIND_AWS_S3_<BUCKET>_NAME` and `KIND_AWS_S3_ENDPOINT` (the project's in-cluster S3, from the
   namespace kind-compose v0.8.0 or later sends). Here `<ID>` is the resource's identifier, uppercased, with `-` and
   `.` turned into `_`.
+- kind-compose fragments can use a service in place of a fragment: each provisioned MSK cluster is
+  `msk/<name>`, which provides the `kafka` capability with its `bootstrap`. A project names it as an
+  instance (`fragments: {events: {target: <this target>, service: msk/events}}`), and a fragment that
+  requires `kafka` uses it instead of making its own broker. Databases come later: they need
+  credentials, which these values never carry.
 
 ## Install
 

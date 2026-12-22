@@ -248,6 +248,27 @@ func TestEventWriterSendsWholeLines(t *testing.T) {
 	}
 }
 
+// Each MSK cluster provides kafka, guaranteeing its bootstrap, which is the
+// value its compose output has; nothing else provides anything yet.
+func TestProvided(t *testing.T) {
+	f := &config.File{
+		RDS: []config.RDS{{Endpoint: "orders-db.abc123.us-east-1.rds.amazonaws.com", Port: 5432}},
+		MSK: []config.MSK{{
+			ClusterName: "events",
+			Brokers:     []string{"b-1.events.x.kafka.us-east-1.amazonaws.com", "b-2.events.x.kafka.us-east-1.amazonaws.com"},
+		}},
+	}
+	got := provided(f)
+	if len(got) != 1 {
+		t.Fatalf("provided = %v; want msk/events alone", got)
+	}
+	s := got["msk/events"]
+	if !slices.Equal(s.GetCapabilities()["kafka"].GetOutputs(), []string{"bootstrap"}) ||
+		s.GetOutputs()["bootstrap"] != outputs(f, "")["KIND_AWS_MSK_EVENTS_BOOTSTRAP"] {
+		t.Fatalf("msk/events = %v", s)
+	}
+}
+
 func TestConfigureOfAClusterFileIsAKindHandle(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "kind-aws.yml")
 	if err := os.WriteFile(path, []byte("name: shop\nnodeGroups:\n  - name: apps\n"), 0o600); err != nil {
