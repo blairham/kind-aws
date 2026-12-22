@@ -18,11 +18,11 @@ keeps it when it is one of the two names, falling back to `command.Name` for any
 a user's own symlink); `RunAs` rewrites the help's command invocations to it (`TestHelpNamesTheAlias`). docs/cli.md
 is always generated under `kind-aws`.
 
-- **Homebrew:** the `kind-aws` formula must never install `bin/kind-eks`: two formulae may not own one path, and with
-  a `kind-eks` keg installed (which every current user has) the link fails. `kind-eks` becomes a hand-written
-  transitional formula in the tap that depends on `kind-aws` and contributes only `bin/kind-eks`, landing in the same
-  step as the first `kind-aws` formula (the follow-up issue for the first release). Release asset names follow
-  `project_name`, so they become `kind-aws_<Os>_<arch>.tar.gz`.
+- **No Homebrew formula.** kind-aws is a kind-compose plugin and reaches users only through the plugin registry,
+  the way Terraform installs a provider: kind-compose resolves, verifies and pins
+  `kind-compose/provider/kind-aws`, and `kind-compose plugin exec kind-aws -- <command>` runs its CLI. The tap's
+  `kind-aws` and transitional `kind-eks` formulae were removed; do not add `brews:` or `homebrew_bottles:` back.
+  Release asset names follow `project_name` (`kind-aws_<Os>_<arch>.tar.gz`), which `publish-plugin.yml` matches.
 - **Files and variables take the new name first and keep reading the old:** `kind-aws.yml`, else `kind-eks.yml`
   (`config.DefaultPath`); `KIND_AWS_<x>`, else `KIND_EKS_<x>` (`command.getenv`).
 - **In-cluster identities moved and are not migrated:** namespace, labels and annotations, field manager, CoreDNS
@@ -232,7 +232,7 @@ is always generated under `kind-aws`.
 ## Releases
 
 release-please from the first commit (`initial-version` 0.0.0, empty manifest): merging its pull request tags
-`vX.Y.Z` and runs `release.yml`, which publishes the archives, the Homebrew formula with bottles, and the multi-arch
+`vX.Y.Z` and runs `release.yml`, which publishes the archives and the multi-arch
 image `ghcr.io/blairham/kind-aws:X.Y.Z`, all signed and attested (SECURITY.md). A released binary defaults
 `-image` to that image (`DefaultImage`); anything that is not a plain `X.Y.Z` build uses `kind-aws:dev`. PR titles are
 Conventional Commits (CONTRIBUTING.md).
