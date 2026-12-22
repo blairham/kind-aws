@@ -656,7 +656,9 @@ Usage: kind-aws services install -context <ctx> -namespace <ns> [options]
   On k3s, which applies its CoreDNS manifest again whenever the server
   starts, the section is instead a key of its own in the coredns-custom
   ConfigMap (kind-aws-<namespace>.override), which k3s imports and keeps.
-  When CoreDNS is EKS's managed add-on, install warns: an add-on update can
+  When CoreDNS is EKS's managed add-on, -eks-cluster keeps the section in
+  the add-on's own configuration values, where an add-on update keeps it.
+  Without it, install warns: an add-on update can
   overwrite the Corefile.
 
 Options:
@@ -692,6 +694,17 @@ Options:
   -toleration=<key[=value]:Effect>
     Let the stand-ins run on nodes with this taint (key:Effect for any
     value, key alone for any effect, * for every taint). Repeatable.
+
+  -eks-cluster=<name>
+    The EKS cluster this is, when its CoreDNS is EKS's managed add-on: the
+    instance's section is then kept in the add-on's configuration values
+    (its corefile key, beside any values already set) instead of the
+    coredns ConfigMap, so an add-on update keeps it, OVERWRITE included.
+    Needs AWS credentials (the SDK's usual chain: AWS_PROFILE, ~/.aws, ...)
+    allowed eks:DescribeAddon, eks:UpdateAddon and eks:DescribeUpdate.
+
+  -eks-region=<region>
+    The EKS cluster's region. Defaults to the AWS configuration's.
 ```
 
 ## services status
@@ -748,6 +761,17 @@ Options:
   -kubeconfig=<path>
     The kubeconfig holding the context. Defaults to KUBECONFIG's files, else
     ~/.kube/config, as kubectl reads them. It is only read.
+
+  -eks-cluster=<name>
+    The EKS cluster this is, when its CoreDNS is EKS's managed add-on: the
+    instance's section is then kept in the add-on's configuration values
+    (its corefile key, beside any values already set) instead of the
+    coredns ConfigMap, so an add-on update keeps it, OVERWRITE included.
+    Needs AWS credentials (the SDK's usual chain: AWS_PROFILE, ~/.aws, ...)
+    allowed eks:DescribeAddon, eks:UpdateAddon and eks:DescribeUpdate.
+
+  -eks-region=<region>
+    The EKS cluster's region. Defaults to the AWS configuration's.
 ```
 
 ## status

@@ -12,6 +12,7 @@ import (
 
 	"github.com/blairham/kind-aws/internal/addons"
 	"github.com/blairham/kind-aws/internal/config"
+	"github.com/blairham/kind-aws/internal/eksaddon"
 	"github.com/blairham/kind-aws/internal/kube"
 )
 
@@ -74,6 +75,43 @@ func servicesOptionsUsage(file bool) string {
 	return s
 }
 
+// EKSAddonOptions name an EKS cluster whose managed CoreDNS add-on holds the
+// instance's CoreDNS section (#43).
+type EKSAddonOptions struct {
+	EKSCluster string `long:"eks-cluster"`
+	EKSRegion  string `long:"eks-region"`
+}
+
+const eksAddonUsage = `
+
+  -eks-cluster=<name>
+    The EKS cluster this is, when its CoreDNS is EKS's managed add-on: the
+    instance's section is then kept in the add-on's configuration values
+    (its corefile key, beside any values already set) instead of the
+    coredns ConfigMap, so an add-on update keeps it, OVERWRITE included.
+    Needs AWS credentials (the SDK's usual chain: AWS_PROFILE, ~/.aws, ...)
+    allowed eks:DescribeAddon, eks:UpdateAddon and eks:DescribeUpdate.
+
+  -eks-region=<region>
+    The EKS cluster's region. Defaults to the AWS configuration's.`
+
+// setCorefileStore sets in.Corefile to the add-on the options name, and leaves
+// it nil without -eks-cluster.
+func (o *EKSAddonOptions) setCorefileStore(in *addons.Instance) error {
+	if o.EKSCluster == "" {
+		if o.EKSRegion != "" {
+			return errors.New("-eks-region needs -eks-cluster")
+		}
+		return nil
+	}
+	a, err := eksaddon.New(ctx(), o.EKSCluster, o.EKSRegion)
+	if err != nil {
+		return err
+	}
+	in.Corefile = a
+	return nil
+}
+
 // client is a kube client for the named context.
 func (o *ServicesOptions) client() (*kube.Client, error) {
 	if o.Context == "" {
@@ -98,6 +136,7 @@ type ServicesInstallOptions struct {
 	StorageClass  string   `long:"storage-class"`
 	NodeSelector  []string `long:"node-selector"`
 	Tolerations   []string `long:"toleration"`
+	EKSAddonOptions
 }
 
 // path is the config file named by -f or -config.
@@ -182,7 +221,9 @@ Usage: kind-aws services install -context <ctx> -namespace <ns> [options]
   On k3s, which applies its CoreDNS manifest again whenever the server
   starts, the section is instead a key of its own in the coredns-custom
   ConfigMap (kind-aws-<namespace>.override), which k3s imports and keeps.
-  When CoreDNS is EKS's managed add-on, install warns: an add-on update can
+  When CoreDNS is EKS's managed add-on, -eks-cluster keeps the section in
+  the add-on's own configuration values, where an add-on update keeps it.
+  Without it, install warns: an add-on update can
   overwrite the Corefile.
 
 Options:
@@ -202,7 +243,7 @@ Options:
 
   -toleration=<key[=value]:Effect>
     Let the stand-ins run on nodes with this taint (key:Effect for any
-    value, key alone for any effect, * for every taint). Repeatable.`)
+    value, key alone for any effect, * for every taint). Repeatable.` + eksAddonUsage)
 }
 
 // Run implements cli.Command.
@@ -212,6 +253,9 @@ func (c *ServicesInstallCommand) Run(args []string) int {
 	}
 	in, err := c.opts.instance()
 	if err != nil {
+		return c.result(err)
+	}
+	if err = c.opts.setCorefileStore(&in); err != nil {
 		return c.result(err)
 	}
 	f, err := config.LoadServices(c.opts.path())
@@ -229,10 +273,16 @@ func (c *ServicesInstallCommand) Run(args []string) int {
 	return 0
 }
 
+// ServicesUninstallOptions are services uninstall's options.
+type ServicesUninstallOptions struct {
+	ServicesOptions
+	EKSAddonOptions
+}
+
 // ServicesUninstallCommand removes an instance.
 type ServicesUninstallCommand struct {
 	Meta
-	opts ServicesOptions
+	opts ServicesUninstallOptions
 }
 
 // Synopsis implements cli.Command.
@@ -252,7 +302,7 @@ Usage: kind-aws services uninstall -context <ctx> -namespace <ns> [options]
   their sections, and anything else in the namespace are left alone.
 
 Options:
-` + servicesOptionsUsage(false))
+` + servicesOptionsUsage(false) + eksAddonUsage)
 }
 
 // Run implements cli.Command.
@@ -264,7 +314,12 @@ func (c *ServicesUninstallCommand) Run(args []string) int {
 	if err != nil {
 		return c.result(err)
 	}
-	if err := addons.UninstallServices(ctx(), c.Out, kc, c.opts.Namespace); err != nil {
+	var in addons.Instance
+	err = c.opts.setCorefileStore(&in)
+	if err != nil {
+		return c.result(err)
+	}
+	if err := addons.UninstallServices(ctx(), c.Out, kc, c.opts.Namespace, in.Corefile); err != nil {
 		return c.result(err)
 	}
 	c.UI.Output("uninstalled services instance " + c.opts.Namespace)

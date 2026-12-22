@@ -94,7 +94,7 @@ func InstallServices(
 	if err := checkSection(ctx, c, in.Namespace, rewriteBlock(in, eps)); err != nil {
 		return err
 	}
-	if msg := EKSCoreDNSWarning(ctx, c); msg != "" {
+	if msg := EKSCoreDNSWarning(ctx, c); msg != "" && in.Corefile == nil {
 		output.Progress(w, "%s", msg)
 	}
 	created, err := ensureNamespace(ctx, w, c, in.Namespace)
@@ -272,12 +272,12 @@ func waitStandIns(ctx context.Context, c *kube.Client, in Instance, f *config.Fi
 // its CA, its volumes, its state, and its namespace when it created it. Any
 // other instance, anything else in the namespace, and cert-manager are left
 // alone.
-func UninstallServices(ctx context.Context, w io.Writer, c *kube.Client, ns string) error {
+func UninstallServices(ctx context.Context, w io.Writer, c *kube.Client, ns string, store CorefileStore) error {
 	if ns == Namespace {
 		return errDefaultInstance
 	}
 	output.Progress(w, "uninstalling the services in namespace %s", ns)
-	if err := corednsRewrite(ctx, w, c, Instance{Namespace: ns}, nil); err != nil {
+	if err := corednsRewrite(ctx, w, c, Instance{Namespace: ns, Corefile: store}, nil); err != nil {
 		return err
 	}
 	created, err := createdNamespace(ctx, c, ns)

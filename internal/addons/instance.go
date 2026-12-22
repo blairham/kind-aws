@@ -47,6 +47,9 @@ type Instance struct {
 	// that association carries when it is not the association's own: under a
 	// vcluster, the ServiceAccount's host copy (SessionService).
 	SessionServices map[string]string
+	// Corefile, when set, keeps the instance's CoreDNS section in the cluster's
+	// CoreDNS manager's own configuration rather than the coredns ConfigMap.
+	Corefile CorefileStore
 }
 
 // sessionService is the service the sessions for a carry.

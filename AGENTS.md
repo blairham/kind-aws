@@ -76,7 +76,11 @@ is always generated under `kind-aws`.
   (`refuseShared`). On k3s (detected in `customImportDir`: CoreDNS mounts the whole `coredns-custom` ConfigMap and the
   `.:53` block imports its `*.override` files), which re-applies its CoreDNS manifest on every server start, each
   section is a key of its own there, `kind-aws-<namespace>.override` (`internal/addons/corednscustom.go`), and the
-  Corefile is never written. Names in the shared code (Instance, endpoints, sections, CA, state) stay cloud-neutral
+  Corefile is never written. With `-eks-cluster` (#43) the Corefile lives in EKS's managed CoreDNS add-on's
+  `configurationValues.corefile` instead (`addons.CorefileStore`, `Instance.Corefile`; `internal/eksaddon` is the
+  AWS side, `corefilestore.go` the neutral one): read, given the section, written back with every other value and
+  `PRESERVE`, waited for; `kube-system/kind-aws-corefile-store` records that kind-aws added the key, so the last
+  instance out removes it. Names in the shared code (Instance, endpoints, sections, CA, state) stay cloud-neutral
   for a later kind-gcp or kind-azure; AWS-specific things are named as AWS. A wait that fails says why
   (`waitServices` → `kube.Client.NotReady`, #80): each of kind-aws's pods in the namespace that is not ready,
   by a container's waiting reason (with its last exit and the end of its previous log), else its latest
