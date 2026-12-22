@@ -8,6 +8,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Pre-stable releases (`v0.x.y`)
 make no API-stability promise.
 
+## [0.16.0](https://github.com/blairham/kind-aws/compare/v0.15.0...v0.16.0) (2026-12-22)
+
+
+### Added
+
+* **provider:** MSK clusters provide the kafka capability ([#114](https://github.com/blairham/kind-aws/issues/114)) ([ded9d4c](https://github.com/blairham/kind-aws/commit/ded9d4c396165c83a9d7a322f585136bf56be229))
+
+
+### Fixed
+
+* **services:** uninstall as an identity bound to docs/rbac.yaml ([#117](https://github.com/blairham/kind-aws/issues/117)) ([c820831](https://github.com/blairham/kind-aws/commit/c8208314d55c4a97e85bfd47147e26d0dcf720c0))
+
 ## [0.15.0](https://github.com/blairham/kind-aws/compare/v0.14.0...v0.15.0) (2026-12-21)
 
 
