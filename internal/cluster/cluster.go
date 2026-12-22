@@ -8,8 +8,10 @@ package cluster
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -169,6 +171,9 @@ func (c *Cluster) Delete(w io.Writer) error {
 	if err := c.provider.Delete(c.f.ClusterName(), c.kubeconfig); err != nil {
 		return err
 	}
+	if err := forgetKubeconfig(c.kubeconfig, c.f.ClusterName()); err != nil {
+		return err
+	}
 	dest := userKubeconfig()
 	removed, err := removeContext(dest, c.f.Context())
 	if err != nil {
@@ -321,4 +326,31 @@ func loadInto(ctx context.Context, n nodes.Node, image, arch string) error {
 		return fmt.Errorf("loading %s into %s: %w", image, n, loadErr)
 	}
 	return nil
+}
+
+// forgetKubeconfig removes the kubeconfig kind-aws keeps for a deleted
+// cluster, and its directory once nothing else is in it. kind's delete only
+// takes the cluster's entries out of the file, leaving an empty one behind
+// (kind-aws#129). A kubeconfig the user named (-kubeconfig) is theirs, and
+// only kind's own edit to it is made.
+func forgetKubeconfig(path, name string) error {
+	if path != DefaultKubeconfig(name) {
+		return nil
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	// Anything else there was not kind-aws's to delete, so only an empty
+	// directory goes.
+	dir := filepath.Dir(path)
+	entries, err := os.ReadDir(dir)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil
+	case err != nil:
+		return err
+	case len(entries) > 0:
+		return nil
+	}
+	return os.Remove(dir)
 }
