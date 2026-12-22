@@ -9,6 +9,9 @@
 #   encryption, an MSK TLS listener) needs it, and only when the cluster has
 #   none: installing it takes cluster-admin. With cert-manager already there,
 #   the namespaced Issuers below suffice.
+# - ServiceAccounts. Only a kind-compose project's install makes them (for
+#   its podIdentity entries); services uninstall skips them, and says so, when
+#   it may not list them.
 # Discovery (to see whether cert-manager is there) is open to every
 # authenticated user by default.
 ---
