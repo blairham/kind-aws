@@ -8,6 +8,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Pre-stable releases (`v0.x.y`)
 make no API-stability promise.
 
+## [0.17.0](https://github.com/blairham/kind-aws/compare/v0.16.0...v0.17.0) (2026-12-22)
+
+
+### Added
+
+* **provider:** RDS instances provide postgres and mysql, with the password as a secret ([#120](https://github.com/blairham/kind-aws/issues/120)) ([f069305](https://github.com/blairham/kind-aws/commit/f069305e7217b298bf593a12a7596929a79ec124)), closes [#119](https://github.com/blairham/kind-aws/issues/119)
+
 ## [0.16.0](https://github.com/blairham/kind-aws/compare/v0.15.0...v0.16.0) (2026-12-22)
 
 

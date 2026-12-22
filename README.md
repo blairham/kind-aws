@@ -181,8 +181,11 @@ targets:
 - kind-compose fragments can use a service in place of a fragment: each provisioned MSK cluster is
   `msk/<name>`, which provides the `kafka` capability with its `bootstrap`. A project names it as an
   instance (`fragments: {events: {target: <this target>, service: msk/events}}`), and a fragment that
-  requires `kafka` uses it instead of making its own broker. Databases come later: they need
-  credentials, which these values never carry.
+  requires `kafka` uses it instead of making its own broker. Each RDS instance is `rds/<identifier>`,
+  providing `postgres` or `mysql` (its engine) with `host`, `port` and `user` (and `database` when
+  `dbName` is set), and its master password as the secret `password`: a reference to the instance's
+  Secret in the project's namespace, which a fragment reads through `x-kind-compose.secretEnv`, never
+  the value.
 
 ## Install
 

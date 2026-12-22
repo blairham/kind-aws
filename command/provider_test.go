@@ -249,23 +249,60 @@ func TestEventWriterSendsWholeLines(t *testing.T) {
 }
 
 // Each MSK cluster provides kafka, guaranteeing its bootstrap, which is the
-// value its compose output has; nothing else provides anything yet.
+// value its compose output has; each RDS instance provides its engine with
+// host, port and user, and its master password as a reference to the
+// instance's Secret in the project's namespace, never the value (#119).
 func TestProvided(t *testing.T) {
 	f := &config.File{
-		RDS: []config.RDS{{Endpoint: "orders-db.abc123.us-east-1.rds.amazonaws.com", Port: 5432}},
+		RDS: []config.RDS{
+			{
+				Endpoint: "orders-db.abc123.us-east-1.rds.amazonaws.com", Port: 5432, Engine: config.EnginePostgres,
+				MasterUsername: "app", MasterPassword: "hunter2", DBName: "orders",
+			},
+			{Endpoint: "legacy.abc123.us-east-1.rds.amazonaws.com", Port: 3306, MasterUsername: "root"},
+		},
 		MSK: []config.MSK{{
 			ClusterName: "events",
 			Brokers:     []string{"b-1.events.x.kafka.us-east-1.amazonaws.com", "b-2.events.x.kafka.us-east-1.amazonaws.com"},
 		}},
 	}
-	got := provided(f)
-	if len(got) != 1 {
-		t.Fatalf("provided = %v; want msk/events alone", got)
+	got := provided(f, "shop")
+	if len(got) != 3 {
+		t.Fatalf("provided = %v; want msk/events, rds/orders-db and rds/legacy", got)
 	}
 	s := got["msk/events"]
 	if !slices.Equal(s.GetCapabilities()["kafka"].GetOutputs(), []string{"bootstrap"}) ||
 		s.GetOutputs()["bootstrap"] != outputs(f, "")["KIND_AWS_MSK_EVENTS_BOOTSTRAP"] {
 		t.Fatalf("msk/events = %v", s)
+	}
+	pg := got["rds/orders-db"]
+	c := pg.GetCapabilities()["postgres"]
+	o := pg.GetOutputs()
+	if !slices.Equal(c.GetOutputs(), []string{"host", "port", "user"}) ||
+		!slices.Equal(c.GetSecrets(), []string{"password"}) ||
+		o["host"] != outputs(f, "")["KIND_AWS_RDS_ORDERS_DB_ENDPOINT"] ||
+		o["port"] != "5432" ||
+		o["user"] != "app" ||
+		o["database"] != "orders" {
+		t.Fatalf("rds/orders-db = %v", pg)
+	}
+	want := addons.RDSCredentials(f.RDS[0])
+	if r := pg.GetSecrets()["password"]; r.GetNamespace() != "shop" || r.GetName() != want.Name ||
+		!slices.Equal(r.GetKeys(), []string{"POSTGRES_PASSWORD"}) {
+		t.Fatalf("rds/orders-db's password = %v", r)
+	}
+	for _, v := range o {
+		if v == "hunter2" {
+			t.Fatal("the master password is an output")
+		}
+	}
+	my := got["rds/legacy"]
+	if my.GetCapabilities()["mysql"] == nil ||
+		!slices.Equal(my.GetSecrets()["password"].GetKeys(), []string{"MYSQL_ROOT_PASSWORD"}) {
+		t.Fatalf("rds/legacy = %v; want mysql, the default engine", my)
+	}
+	if _, ok := my.GetOutputs()["database"]; ok {
+		t.Fatalf("rds/legacy has a database with no dbName: %v", my.GetOutputs())
 	}
 }
 

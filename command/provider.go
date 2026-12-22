@@ -84,20 +84,44 @@ func (*Provider) Configure(_ context.Context, req *targetv1.ConfigureRequest) (*
 		VclusterInstall: true,
 		OutputPrefix:    outputPrefix,
 		Outputs:         outputs(f, req.GetCommon().GetNamespace()),
-		Provided:        provided(f),
+		Provided:        provided(f, req.GetCommon().GetNamespace()),
 	}, nil
 }
 
 // provided are the services a project's fragments may use in place of a
 // fragment (kind-compose's docs/design-fragments.md, *Instances a target
-// provides*), named <kind>/<name>. For now each MSK cluster provides kafka;
-// a database waits on credentials, which outputs never carry.
-func provided(f *config.File) map[string]*targetv1.ProvidedService {
+// provides*), named <kind>/<name>. Each MSK cluster provides kafka, and each
+// RDS instance its engine (postgres or mysql) with the master user's password
+// as a secret (kind-compose #92): a reference to the instance's Secret in the
+// project's namespace ns, which Install makes, never the value.
+func provided(f *config.File, ns string) map[string]*targetv1.ProvidedService {
 	out := map[string]*targetv1.ProvidedService{}
 	for _, m := range f.MSK {
 		out["msk/"+m.ClusterName] = &targetv1.ProvidedService{
 			Capabilities: map[string]*targetv1.Capability{"kafka": {Outputs: []string{"bootstrap"}}},
 			Outputs:      map[string]string{"bootstrap": m.Bootstrap()},
+		}
+	}
+	for _, d := range f.RDS {
+		engine := d.Engine
+		if engine == "" {
+			engine = config.EngineMySQL
+		}
+		outputs := map[string]string{
+			"host": d.Endpoint, "port": strconv.Itoa(int(d.Port)), "user": d.MasterUsername,
+		}
+		if d.DBName != "" {
+			outputs["database"] = d.DBName
+		}
+		cred := addons.RDSCredentials(d)
+		out["rds/"+d.Identifier()] = &targetv1.ProvidedService{
+			Capabilities: map[string]*targetv1.Capability{engine: {
+				Outputs: []string{"host", "port", "user"}, Secrets: []string{"password"},
+			}},
+			Outputs: outputs,
+			Secrets: map[string]*targetv1.SecretRef{
+				"password": {Namespace: ns, Name: cred.Name, Keys: cred.Keys},
+			},
 		}
 	}
 	return out
