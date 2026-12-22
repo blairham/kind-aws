@@ -33,14 +33,14 @@ body:
         - load balancer controller (published ports, Service status)
         - storage classes, GPUs or metrics-server
         - kind-aws.yml
-        - Homebrew formula or the image
+        - the published plugin (kind-compose plugin exec) or the image
     validations:
       required: true
   - type: input
     id: env
     attributes:
       label: Operating system, container runtime and install method
-      description: e.g. macOS 15 / colima 0.9 / Homebrew; Ubuntu 24.04 / Docker 29 / go install
+      description: e.g. macOS 15 / colima 0.9 / kind-compose plugin; Ubuntu 24.04 / Docker 29 / go install
     validations:
       required: true
   - type: textarea

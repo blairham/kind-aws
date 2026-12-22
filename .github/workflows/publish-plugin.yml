@@ -30,7 +30,7 @@ env:
   ADDRESS: blairham/kind-compose/provider/kind-aws
   BINARY: kind-aws
   # The plugin's archives among the release's assets (releases before the
-  # registry also carry Homebrew bottles and a source tarball), as
+  # registry also carry Homebrew bottles, and every release a source tarball), as
   # .goreleaser.yaml names them.
   ARCHIVES: '^kind-aws_(Darwin|Linux)_(x86_64|arm64)\.tar\.gz$'
   PROTOCOL: '1' # kind-compose's target provider ProtocolVersion (pkg/plugin)

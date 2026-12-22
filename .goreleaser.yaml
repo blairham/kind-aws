@@ -109,31 +109,12 @@ snapshot:
 # list. Do not set `changelog.disable`: it skips the stage that reads
 # --release-notes too.
 
-# A formula, not a cask: it builds from the source archive below
-# (`brew install -s`) and pours bottles made from the release's darwin and
-# linux binaries. homebrew_bottles comes from blairham/goreleaser
-# (goreleaser/goreleaser#7342), which release.yml selects with goreleaser-ref;
-# official GoReleaser rejects this key.
-homebrew_bottles:
-  - name: kind-aws
-    ids:
-      - kind-aws
-    repository:
-      owner: blairham
-      name: homebrew-tap
-      token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
-    homepage: https://github.com/blairham/kind-aws
-    description: A kind cluster shaped like EKS, with local stand-ins for RDS, S3, Pod Identity and load balancers
-    license: Apache-2.0
-    # Bottles live on ghcr.io, so Homebrew reads their manifests.
-    bottles:
-      github_packages: blairham/kind-aws
-    # A prerelease does not move the formula.
-    skip_upload: auto
-    test: |
-      system "#{bin}/kind-aws", "version"
+# No Homebrew formula: kind-aws is a kind-compose plugin, and users get it the
+# way Terraform gets a provider. publish-plugin.yml publishes these archives as
+# the signed plugin ghcr.io/blairham/kind-compose/provider/kind-aws, and
+# kind-compose resolves, verifies and pins it.
 
-# The tarball the formula's `url` points at, for building from source.
+# The source tarball, for building from a release without a checkout.
 source:
   enabled: true
 

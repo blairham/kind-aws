@@ -189,21 +189,28 @@ targets:
 
 ## Install
 
-```sh
-brew install blairham/tap/kind-aws
-make install          # from a checkout, into $(go env GOPATH)/bin, with kind-eks beside it
+kind-compose installs it, the way Terraform installs a provider. Install kind-compose
+(`brew install blairham/tap/kind-compose`) and require kind-aws in your project's `kind-compose.yml`:
+
+```yaml
+requires:
+  providers:
+    kind-compose/provider/kind-aws: "~> 0.16"
 ```
 
-If you installed the old `kind-eks` formula, this moves you over, and also adds the `kind-eks` command to a new install:
+`kind-compose init` (or the first command that needs it) fetches the signed build from
+`ghcr.io/blairham/kind-compose/provider/kind-aws`, verifies it and pins it in `kind-compose.lock`. Run its own command
+line at the locked version with `kind-compose plugin exec kind-aws -- <command>`, for example
+`kind-compose plugin exec kind-aws -- create -c kind-aws.yml`; `kind-compose providers path kind-aws` prints the binary.
+The commands in this README are written as `kind-aws <command>` for short.
 
 ```sh
-brew install blairham/tap/kind-aws blairham/tap/kind-eks
+make install          # a local build, into $(go env GOPATH)/bin, with kind-eks beside it
+kind-compose dev link kind-compose/provider/kind-aws "$(go env GOPATH)/bin/kind-aws"   # and have kind-compose run it
 ```
 
-`kind-eks` is now a small formula that depends on `kind-aws` and only adds the `kind-eks` command. Name both: Homebrew
-trusts the formulae you name, not what they depend on, so `brew upgrade kind-eks` alone stops with "Refusing to load
-formula blairham/tap/kind-aws from untrusted tap" unless you have run `brew trust blairham/tap`. If it stops on a link
-conflict, run `brew uninstall kind-eks` and then the command again.
+There is no Homebrew formula any more. If you installed `kind-aws` or `kind-eks` from `blairham/tap`, remove them
+(`brew uninstall kind-eks kind-aws`); kind-compose's copy replaces them.
 
 Needs docker (colima, Docker Desktop, ...) and nothing else: kind is used as a library. A release pulls its own
 image, `ghcr.io/blairham/kind-aws:<version>`, the first time it needs it. A build from a checkout uses the locally
