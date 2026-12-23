@@ -27,11 +27,11 @@ import (
 // Corefile (or defaultCorefile once none is stored) into the coredns
 // ConfigMap, unless a manager other than eks owns the ConfigMap's fields.
 type fakeStore struct {
+	cs              *fake.Clientset
 	corefile        string
+	defaultCorefile string
 	writes          []string
 	held            bool
-	cs              *fake.Clientset
-	defaultCorefile string
 }
 
 func (s *fakeStore) Corefile(context.Context) (string, bool, error) { return s.corefile, s.held, nil }

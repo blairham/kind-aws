@@ -63,13 +63,9 @@ func corednsRewriteStore(
 		// direct path's to remove.
 		return corednsRewrite(ctx, w, c, Instance{Namespace: in.Namespace}, eps)
 	}
-	base := held
-	if !has {
-		cm, gerr := c.CS.CoreV1().ConfigMaps(kubeSystem).Get(ctx, coreDNS, metav1.GetOptions{})
-		if gerr != nil {
-			return fmt.Errorf("reading the coredns ConfigMap: %w", gerr)
-		}
-		base = cm.Data["Corefile"]
+	base, err := storeBase(ctx, c, held, has)
+	if err != nil {
+		return err
 	}
 	if len(lines) == 0 && CorefileSection(base, in.Namespace) == nil {
 		return nil
@@ -221,4 +217,18 @@ func coreDNSManagers(ctx context.Context, c *kube.Client) string {
 		names = append(names, m.Manager)
 	}
 	return strings.Join(names, ", ")
+}
+
+// storeBase is the Corefile a section is set in: the store's, else, before
+// it holds one, the one CoreDNS runs (the ConfigMap's, which holds any
+// section written there before), so nothing the cluster already has is lost.
+func storeBase(ctx context.Context, c *kube.Client, held string, has bool) (string, error) {
+	if has {
+		return held, nil
+	}
+	cm, err := c.CS.CoreV1().ConfigMaps(kubeSystem).Get(ctx, coreDNS, metav1.GetOptions{})
+	if err != nil {
+		return "", fmt.Errorf("reading the coredns ConfigMap: %w", err)
+	}
+	return cm.Data["Corefile"], nil
 }
