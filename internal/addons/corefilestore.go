@@ -7,10 +7,14 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"slices"
+	"strings"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/util/retry"
 
 	"github.com/blairham/kind-aws/internal/kube"
 	"github.com/blairham/kind-aws/internal/output"
@@ -74,10 +78,19 @@ func corednsRewriteStore(
 	if err != nil {
 		return err
 	}
-	if has && updated == held {
+	if has && updated == held && rendered(ctx, c, in.Namespace, updated) {
 		return nil
 	}
+	// A manager that keeps other managers' edits (EKS's PRESERVE) leaves
+	// alone a field kind-aws took on the direct path, so the Corefile it
+	// renders would never reach CoreDNS.
+	if err := releaseCoreDNSConfigMap(ctx, c); err != nil {
+		return err
+	}
 	if err := writeStore(ctx, c, store, updated, has); err != nil {
+		return err
+	}
+	if err := waitRendered(ctx, c, in.Namespace, updated); err != nil {
 		return err
 	}
 	if len(eps) == 0 {
@@ -137,4 +150,75 @@ func recordStoreAdded(ctx context.Context, c *kube.Client) error {
 		return nil
 	}
 	return err
+}
+
+// corefileRendered bounds the wait for the store's manager to write the
+// ConfigMap once the store reports a change applied, and corefilePoll is how
+// often the ConfigMap is read meanwhile.
+var corefileRendered, corefilePoll = 2 * time.Minute, 2 * time.Second
+
+// releaseCoreDNSConfigMap gives up the fields of the coredns ConfigMap that
+// kind-aws owns, which a write on the direct path takes, so the store's
+// manager may write them. Other managers' fields stay theirs.
+func releaseCoreDNSConfigMap(ctx context.Context, c *kube.Client) error {
+	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		cm, err := c.CS.CoreV1().ConfigMaps(kubeSystem).Get(ctx, coreDNS, metav1.GetOptions{})
+		if err != nil {
+			return fmt.Errorf("reading the coredns ConfigMap: %w", err)
+		}
+		keep := make([]metav1.ManagedFieldsEntry, 0, len(cm.ManagedFields))
+		for _, m := range cm.ManagedFields {
+			if m.Manager != kube.FieldManager {
+				keep = append(keep, m)
+			}
+		}
+		if len(keep) == len(cm.ManagedFields) {
+			return nil
+		}
+		if len(keep) == 0 {
+			keep = []metav1.ManagedFieldsEntry{{}} // one empty entry clears them all
+		}
+		cm.ManagedFields = keep
+		_, err = c.CS.CoreV1().ConfigMaps(kubeSystem).Update(ctx, cm, metav1.UpdateOptions{})
+		return err
+	})
+}
+
+// rendered reports whether the coredns ConfigMap holds namespace's section
+// of corefile, exactly, or, when corefile has none, no section for it.
+func rendered(ctx context.Context, c *kube.Client, namespace, corefile string) bool {
+	cm, err := c.CS.CoreV1().ConfigMaps(kubeSystem).Get(ctx, coreDNS, metav1.GetOptions{})
+	return err == nil &&
+		slices.Equal(CorefileSection(cm.Data["Corefile"], namespace), CorefileSection(corefile, namespace))
+}
+
+// waitRendered waits for the store's manager to write the stored Corefile's
+// section into the ConfigMap CoreDNS reads: a store can take a change its
+// manager then never applies.
+func waitRendered(ctx context.Context, c *kube.Client, namespace, corefile string) error {
+	wctx, cancel := context.WithTimeout(ctx, corefileRendered)
+	defer cancel()
+	for !rendered(wctx, c, namespace, corefile) {
+		select {
+		case <-wctx.Done():
+			return fmt.Errorf("the CoreDNS add-on took instance %s's section, but the coredns ConfigMap CoreDNS "+
+				"reads still does not have it as stored after %s; its field managers are %s, and one keeping "+
+				"its own edit of the Corefile stops the add-on writing it (update the add-on once with "+
+				"OVERWRITE to give it back)", namespace, corefileRendered, coreDNSManagers(ctx, c))
+		case <-time.After(corefilePoll):
+		}
+	}
+	return nil
+}
+
+func coreDNSManagers(ctx context.Context, c *kube.Client) string {
+	cm, err := c.CS.CoreV1().ConfigMaps(kubeSystem).Get(ctx, coreDNS, metav1.GetOptions{})
+	if err != nil {
+		return "unknown (" + err.Error() + ")"
+	}
+	var names []string
+	for _, m := range cm.ManagedFields {
+		names = append(names, m.Manager)
+	}
+	return strings.Join(names, ", ")
 }

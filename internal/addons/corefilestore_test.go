@@ -6,23 +6,32 @@ package addons
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 
 	"github.com/blairham/kind-aws/internal/kube"
 )
 
-// fakeStore is a managed add-on's corefile value.
+// fakeStore is a managed add-on's corefile value. With cs set, it is also the
+// add-on's manager as EKS runs it under PRESERVE: it writes the stored
+// Corefile (or defaultCorefile once none is stored) into the coredns
+// ConfigMap, unless a manager other than eks owns the ConfigMap's fields.
 type fakeStore struct {
-	corefile string
-	writes   []string
-	held     bool
+	corefile        string
+	writes          []string
+	held            bool
+	cs              *fake.Clientset
+	defaultCorefile string
 }
 
 func (s *fakeStore) Corefile(context.Context) (string, bool, error) { return s.corefile, s.held, nil }
@@ -30,7 +39,45 @@ func (s *fakeStore) Corefile(context.Context) (string, bool, error) { return s.c
 func (s *fakeStore) SetCorefile(_ context.Context, corefile string) error {
 	s.writes = append(s.writes, corefile)
 	s.corefile, s.held = corefile, corefile != ""
-	return nil
+	if s.cs == nil {
+		return nil
+	}
+	gvr := corev1.SchemeGroupVersion.WithResource("configmaps")
+	obj, err := s.cs.Tracker().Get(gvr, kubeSystem, coreDNS)
+	if err != nil {
+		return err
+	}
+	cm, ok := obj.(*corev1.ConfigMap)
+	if !ok {
+		return fmt.Errorf("the tracker holds a %T", obj)
+	}
+	cm = cm.DeepCopy()
+	for _, m := range cm.ManagedFields {
+		if m.Manager != "eks" {
+			return nil
+		}
+	}
+	cm.Data["Corefile"] = corefile
+	if corefile == "" {
+		cm.Data["Corefile"] = s.defaultCorefile
+	}
+	return s.cs.Tracker().Update(gvr, cm, kubeSystem, metav1.UpdateOptions{FieldManager: "eks"})
+}
+
+// kindAWSWroteCoreDNS reports whether kind-aws itself updated the coredns
+// ConfigMap's data (the fake manager writes through the tracker, which
+// records no action).
+func kindAWSWroteCoreDNS(cs *fake.Clientset) bool {
+	for _, a := range cs.Actions() {
+		u, ok := a.(k8stesting.UpdateAction)
+		if !ok || u.GetResource().Resource != "configmaps" {
+			continue
+		}
+		if cm, ok := u.GetObject().(*corev1.ConfigMap); ok && cm.Name == coreDNS && cm.Data != nil {
+			return true
+		}
+	}
+	return false
 }
 
 func storeRecorded(t *testing.T, cs *fake.Clientset) bool {
@@ -51,7 +98,7 @@ func TestSectionsGoIntoTheStore(t *testing.T) {
 	ctx := context.Background()
 	cs := fake.NewClientset(corefileCM(kindCorefile), coreDNSDeployment(false))
 	c := &kube.Client{CS: cs}
-	store := &fakeStore{}
+	store := &fakeStore{cs: cs, defaultCorefile: kindCorefile}
 	a := Instance{Namespace: "team-a", Corefile: store}
 	b := Instance{Namespace: "team-b", Corefile: store}
 
@@ -73,8 +120,8 @@ func TestSectionsGoIntoTheStore(t *testing.T) {
 	if CorefileSection(store.corefile, "team-a") == nil || CorefileSection(store.corefile, "team-b") == nil {
 		t.Fatalf("want both sections:\n%s", store.corefile)
 	}
-	if got := corefileData(t, cs); got != kindCorefile {
-		t.Errorf("the ConfigMap was written; the store's manager renders it:\n%s", got)
+	if got := corefileData(t, cs); got != store.corefile || kindAWSWroteCoreDNS(cs) {
+		t.Errorf("want the ConfigMap as the store's manager rendered it, never written by kind-aws:\n%s", got)
 	}
 
 	// A name team-a owns is refused to team-c before anything is written.
@@ -122,7 +169,7 @@ func TestAStoreCorefileSomeoneElseSetIsKept(t *testing.T) {
 	}
 	cs := fake.NewClientset(corefileCM(kindCorefile), coreDNSDeployment(false))
 	c := &kube.Client{CS: cs}
-	store := &fakeStore{corefile: theirs, held: true}
+	store := &fakeStore{corefile: theirs, held: true, cs: cs, defaultCorefile: kindCorefile}
 	a := Instance{Namespace: "team-a", Corefile: store}
 
 	if err := corednsRewrite(ctx, io.Discard, c, a, dataEndpoints(twoRDS())); err != nil {
@@ -183,4 +230,75 @@ func withSection(t *testing.T, corefile, ns string, lines []string) string {
 		t.Fatal(err)
 	}
 	return s
+}
+
+// owned is the coredns ConfigMap with its fields owned by managers.
+func owned(managers ...string) *corev1.ConfigMap {
+	cm := corefileCM(kindCorefile)
+	for _, m := range managers {
+		cm.ManagedFields = append(
+			cm.ManagedFields,
+			metav1.ManagedFieldsEntry{Manager: m, Operation: metav1.ManagedFieldsOperationUpdate},
+		)
+	}
+	return cm
+}
+
+func managersOf(t *testing.T, cs *fake.Clientset) []string {
+	t.Helper()
+	cm, err := cs.CoreV1().ConfigMaps(kubeSystem).Get(context.Background(), coreDNS, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := make([]string, 0, len(cm.ManagedFields))
+	for _, m := range cm.ManagedFields {
+		names = append(names, m.Manager)
+	}
+	return names
+}
+
+// A ConfigMap kind-aws wrote on the direct path is kind-aws's field, which
+// EKS's PRESERVE leaves alone: found on a real EKS cluster, where the update
+// succeeded and CoreDNS never saw the section. kind-aws gives its fields up
+// first, so the add-on renders the section, and other managers keep theirs.
+func TestTheStoreTakesOverADirectWrite(t *testing.T) {
+	shortRenderWait(t)
+	ctx := context.Background()
+	cs := fake.NewClientset(owned("eks", "kind-aws"), coreDNSDeployment(false))
+	c := &kube.Client{CS: cs}
+	in := Instance{Namespace: "team-a", Corefile: &fakeStore{cs: cs, defaultCorefile: kindCorefile}}
+	if err := corednsRewrite(ctx, io.Discard, c, in, dataEndpoints(twoRDS())); err != nil {
+		t.Fatal(err)
+	}
+	if CorefileSection(corefileData(t, cs), "team-a") == nil {
+		t.Errorf("the add-on did not render the section:\n%s", corefileData(t, cs))
+	}
+	if got := managersOf(t, cs); !slices.Equal(got, []string{"eks"}) {
+		t.Errorf("managers = %v, want only eks", got)
+	}
+}
+
+// A section the add-on takes but never renders is an error naming who holds
+// the ConfigMap, not a success CoreDNS never sees; someone else's fields are
+// never taken from them.
+func TestASectionNeverRenderedIsAnError(t *testing.T) {
+	shortRenderWait(t)
+	ctx := context.Background()
+	cs := fake.NewClientset(owned("eks", "kubectl-edit"), coreDNSDeployment(false))
+	c := &kube.Client{CS: cs}
+	in := Instance{Namespace: "team-a", Corefile: &fakeStore{cs: cs, defaultCorefile: kindCorefile}}
+	err := corednsRewrite(ctx, io.Discard, c, in, dataEndpoints(twoRDS()))
+	if err == nil || !strings.Contains(err.Error(), "eks, kubectl-edit") || !strings.Contains(err.Error(), "OVERWRITE") {
+		t.Errorf("err = %v", err)
+	}
+	if got := managersOf(t, cs); !slices.Equal(got, []string{"eks", "kubectl-edit"}) {
+		t.Errorf("managers = %v: someone else's were changed", got)
+	}
+}
+
+func shortRenderWait(t *testing.T) {
+	t.Helper()
+	r, p := corefileRendered, corefilePoll
+	corefileRendered, corefilePoll = 50*time.Millisecond, 10*time.Millisecond
+	t.Cleanup(func() { corefileRendered, corefilePoll = r, p })
 }
