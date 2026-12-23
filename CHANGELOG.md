@@ -8,6 +8,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Pre-stable releases (`v0.x.y`)
 make no API-stability promise.
 
+## [0.18.0](https://github.com/blairham/kind-aws/compare/v0.17.1...v0.18.0) (2026-12-23)
+
+
+### Added
+
+* **services:** keep CoreDNS sections in the EKS add-on's configuration values ([#132](https://github.com/blairham/kind-aws/issues/132)) ([9b8d0a6](https://github.com/blairham/kind-aws/commit/9b8d0a6ab2b84f7939ad84b998adda4b55843a11))
+
+
+### Fixed
+
+* **provider:** let a project's pods use another project's S3 ([#134](https://github.com/blairham/kind-aws/issues/134)) ([a875feb](https://github.com/blairham/kind-aws/commit/a875febd61332e51e9e281e5acfef49f65744841)), closes [#124](https://github.com/blairham/kind-aws/issues/124)
+
 ## [0.17.1](https://github.com/blairham/kind-aws/compare/v0.17.0...v0.17.1) (2026-12-22)
 
 
