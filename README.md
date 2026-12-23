@@ -111,10 +111,16 @@ kind-aws services uninstall -context kind-dev -namespace team-a
   machine, `kind-aws s3 sync -context <ctx> -namespace <ns> ./data s3://<bucket>/data` seeds a bucket through a
   port-forward it opens, and `kind-aws s3 env` with the same options prints the admin's variables for a port-forward
   you keep running. Changing a grant and installing again restarts the stand-in, which keeps its objects.
-- **EKS's managed CoreDNS add-on** can overwrite the Corefile on an add-on update. Install and status detect it (the
-  add-on applies as field manager `eks`) and say how to keep the sections: update the add-on with
-  `--resolve-conflicts PRESERVE`, and run `services install` again after an update that rewrote it (`services status`
-  exits 1 when a section is missing).
+- **EKS's managed CoreDNS add-on** can overwrite the Corefile on an add-on update. With `-eks-cluster=<name>`
+  (and `-eks-region` if the AWS configuration's is not the cluster's), `services install` and `uninstall` keep each
+  instance's section in the add-on's own configuration values instead, as its `corefile` key, which EKS applies on
+  every update, `OVERWRITE` included. Every other value already set on the add-on is kept, a `corefile` someone else
+  set is extended rather than replaced, and when the last instance goes the key goes too if kind-aws added it, so
+  the add-on renders its default again. It needs AWS credentials (the SDK's usual chain) allowed
+  `eks:DescribeAddon`, `eks:UpdateAddon` and `eks:DescribeUpdate`; updates use `--resolve-conflicts PRESERVE`.
+  Without the option, install and status detect the add-on (it applies as field manager `eks`) and say how to keep
+  the sections: update the add-on with `--resolve-conflicts PRESERVE`, and run `services install` again after an
+  update that rewrote it (`services status` exits 1 when a section is missing).
 
 A kind-aws cluster's own data services are simply the default instance, in its `kind-aws` namespace with the
 cluster's CA; `kind-aws install` manages it, and the services commands refuse that namespace for install and

@@ -34,7 +34,7 @@ var optionsOf = map[string]any{
 	cmdCABundle:     CABundleOptions{},
 	cmdTrust:        TrustOptions{},
 	cmdSvcInstall:   ServicesInstallOptions{},
-	cmdSvcUninstall: ServicesOptions{},
+	cmdSvcUninstall: ServicesUninstallOptions{},
 	cmdSvcStatus:    ServicesOptions{},
 	cmdPICreate:     PodIdentityCreateOptions{},
 	cmdPIDelete:     PodIdentityDeleteOptions{},

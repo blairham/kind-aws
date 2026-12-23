@@ -89,6 +89,9 @@ func rewriteBlock(in Instance, eps []endpoint) []string {
 // restarts: the Corefile's managed block, or on k3s a key of its own in
 // coredns-custom (corednscustom.go).
 func corednsRewrite(ctx context.Context, w io.Writer, c *kube.Client, in Instance, eps []endpoint) error {
+	if in.Corefile != nil {
+		return corednsRewriteStore(ctx, w, c, in, eps, in.Corefile)
+	}
 	lines := rewriteBlock(in, eps)
 	changed := false
 	// Instances share the ConfigMap: another one's edit in between is read

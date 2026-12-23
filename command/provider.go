@@ -228,7 +228,7 @@ func (*Provider) Uninstall(req *targetv1.UninstallRequest, s targetv1.TargetProv
 			return cerr
 		}
 	}
-	if uerr := addons.UninstallServices(ctx, w, kc, ns); uerr != nil {
+	if uerr := addons.UninstallServices(ctx, w, kc, ns, nil); uerr != nil {
 		return uerr
 	}
 	err = kc.CS.CoreV1().ConfigMaps(ns).Delete(ctx, projectConfigMap, metav1.DeleteOptions{})
