@@ -52,9 +52,12 @@ is always generated under `kind-aws`.
   CLI). It never re-installs a cluster that has no `kind-aws-owner` record: one `kind-aws create` made
   would lose its own instance. `Install`/`Uninstall` are the services layer in the project's
   namespace. On a kind-aws cluster `Install` also makes the file's `podIdentity:` entries runtime
-  associations (`podIdentityFor`), each with its own `S3Endpoint` (the instance's, which the webhook gives
+  associations (`podIdentityFor`), each with its own `S3Endpoint` (the one the entry names, another project's
+  instance it is granted buckets in (#124), else the instance's, which the webhook gives
   its pods in place of the cluster's), and installs the instance with the cluster's session key
-  (`Instance.SessionKey`), so its SeaweedFS and localiam accept sessions beside the static keys. The
+  (`Instance.SessionKey`), so its SeaweedFS and localiam accept sessions beside the static keys; a project with
+  S3 on a cluster with no key yet makes it (`addons.EnsureSessionKey`, under the associations' lease), since the
+  key otherwise comes only with the first association and its S3 would never verify sessions (#124). The
   associations it made are the `kind-aws-project` ConfigMap's `associations` (`addons.ReplaceRuntime`).
   An upgrade re-installs from the cluster's saved file (`installedOr`), never the joining project's.
   Ownership (`otherUsers`) is recomputed from the cluster on every `Ensure` and `Delete`, never trusted

@@ -135,7 +135,7 @@ func TestClusterFileHasNoDataServices(t *testing.T) {
 	f := &config.File{
 		Name:        "t",
 		RDS:         []config.RDS{{Endpoint: "a.b.c"}},
-		S3:          &config.S3{},
+		S3:          &config.S3{Port: config.DefaultS3Port},
 		PodIdentity: []config.Association{{Namespace: "n"}},
 		ECR:         &config.ECR{},
 
@@ -504,5 +504,35 @@ func TestServerlessMSKIsItsBootstrap(t *testing.T) {
 		len(r.Services[0].Endpoints) != 1 || r.Services[0].Endpoints[0].Host != boot ||
 		r.Services[0].Endpoints[0].Port != 9098 || !r.Services[0].Endpoints[0].Tls {
 		t.Errorf("services %v", r.Services)
+	}
+}
+
+// An association that names another project's S3 instance keeps it (#124):
+// a project granted a platform project's buckets is pointed there, not at
+// its own instance or at none. Without one, the project's own instance's
+// endpoint is filled in, "" when it runs no S3.
+func TestProjectS3EndpointKeepsAnotherInstances(t *testing.T) {
+	platform := addons.InstanceS3Endpoint(&config.File{S3: &config.S3{Port: config.DefaultS3Port}}, "platform")
+	if platform == "" {
+		t.Fatal("the platform instance has no S3 endpoint to name")
+	}
+	withS3, noS3 := &config.File{S3: &config.S3{Port: config.DefaultS3Port}}, &config.File{}
+	for _, c := range []struct {
+		name string
+		a    config.Association
+		f    *config.File
+		want string
+	}{
+		{"another instance's, project without S3", config.Association{S3Endpoint: platform}, noS3, platform},
+		{"another instance's, project with S3", config.Association{S3Endpoint: platform}, withS3, platform},
+		{"none named, project with S3", config.Association{}, withS3, addons.InstanceS3Endpoint(withS3, "login")},
+		{"none named, project without S3", config.Association{}, noS3, ""},
+	} {
+		if got := projectS3Endpoint(c.a, c.f, "login"); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+	if own := addons.InstanceS3Endpoint(withS3, "login"); own == platform || !strings.Contains(own, "login") {
+		t.Errorf("the project's own endpoint %q does not tell the two apart", own)
 	}
 }

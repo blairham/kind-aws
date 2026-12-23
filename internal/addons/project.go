@@ -5,6 +5,7 @@ package addons
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"reflect"
@@ -13,6 +14,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	corev1ac "k8s.io/client-go/applyconfigurations/core/v1"
 
 	"github.com/blairham/kind-aws/internal/config"
 	"github.com/blairham/kind-aws/internal/kube"
@@ -29,6 +31,44 @@ func SessionKey(ctx context.Context, c *kube.Client) (string, error) {
 		return "", err
 	}
 	return cfg.SessionKey, nil
+}
+
+// EnsureSessionKey is the cluster's session key, made and kept in the
+// pod-identity Secret when the cluster has none yet. A services instance's S3
+// verifies the cluster's sessions only with it, and a project that runs S3
+// before any association exists (the first one brings Pod Identity, and the
+// key with it) must still hold it from its first install, or another
+// project's pods granted its buckets get InvalidAccessKeyId (#124). Pod
+// Identity, when it comes, keeps the key (sharedConfig reads it first). Held
+// under the associations' lease, so a concurrent change cannot make another.
+func EnsureSessionKey(ctx context.Context, w io.Writer, c *kube.Client) (string, error) {
+	var key string
+	err := withLease(ctx, w, c, func(ctx context.Context) error {
+		cfg, err := previousConfig(ctx, c)
+		if err != nil {
+			return err
+		}
+		if cfg.SessionKey != "" {
+			key = cfg.SessionKey
+			return nil
+		}
+		cfg.SessionKey = podidentity.NewSessionKey()
+		b, err := json.MarshalIndent(cfg, "", "  ") //nolint:gosec // the pod-identity Secret is where the session key lives
+		if err != nil {
+			return err
+		}
+		secret := corev1ac.Secret(PodIdentitySecret, Namespace).
+			WithLabels(labels("pod-identity")).
+			WithData(map[string][]byte{podidentity.ConfigKey: b})
+		if _, err := c.CS.CoreV1().Secrets(Namespace).Apply(ctx, secret,
+			metav1.ApplyOptions{FieldManager: kube.FieldManager, Force: true}); err != nil {
+			return err
+		}
+		output.Progress(w, "  applied Secret %s/%s (the cluster's session key)", Namespace, PodIdentitySecret)
+		key = cfg.SessionKey
+		return nil
+	})
+	return key, err
 }
 
 // InstanceS3Endpoint is the in-cluster URL of the S3 stand-in a services
