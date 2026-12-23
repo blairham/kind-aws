@@ -163,7 +163,21 @@ targets:
   `podIdentity:` entries become runtime associations, as `kind-aws pod-identity create` makes, so a
   pod with the service account gets its own session exactly as on EKS. Its `AWS_ENDPOINT_URL_S3` is
   the project's own S3, and the project's S3 and RDS IAM accept those sessions as well as the
-  instance's static keys. The associations a project made are listed in its `kind-aws-project`
+  instance's static keys. An entry may instead grant buckets in another project's S3 on the same
+  cluster, as separate workloads in one AWS account share buckets, by naming that instance in
+  `s3Endpoint` (the project needs no `s3:` of its own); its grants apply there as they would at home:
+
+  ```yaml
+  podIdentity:
+    - namespace: login
+      serviceAccount: app
+      roleArn: arn:aws:iam::111122223333:role/login
+      s3: { read: [shared] }
+      s3Endpoint: http://s3.platform.svc.cluster.local:8333   # the platform project's instance
+  ```
+
+  A project that runs S3 makes the cluster's session key on its first install, even before any
+  association exists, so its S3 accepts the sessions other projects' associations bring later. The associations a project made are listed in its `kind-aws-project`
   ConfigMap: a re-install replaces them, `down -v` deletes them, and one somebody else made for the
   same service account is refused. On any other cluster the static keys stand in.
   Install makes each entry's service account in the project's namespace if it is missing (compose has

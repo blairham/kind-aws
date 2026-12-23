@@ -869,7 +869,7 @@ func podIdentityFor(
 	want := make([]config.Association, 0, len(f.PodIdentity))
 	keys := make([]string, 0, len(f.PodIdentity))
 	for _, a := range f.PodIdentity {
-		a.S3Endpoint = addons.InstanceS3Endpoint(f, ns)
+		a.S3Endpoint = projectS3Endpoint(a, f, ns)
 		// rds-db:connect is the instance's localiam's, which reads this file:
 		// the cluster's own RDS instances are not the project's.
 		a.RDS = nil
@@ -895,6 +895,22 @@ func podIdentityFor(
 		}
 	}
 	key, err := addons.SessionKey(ctx, kc)
+	if err == nil && key == "" && f.S3 != nil {
+		// The project runs S3 before any association brought Pod Identity:
+		// its instance must verify the sessions later ones bring (#124).
+		key, err = addons.EnsureSessionKey(ctx, w, kc)
+	}
 	in.SessionKey = key
 	return in, keys, err
+}
+
+// projectS3Endpoint is the S3 stand-in an association's pods are given on a
+// provider target: the one the association names itself, another project's
+// instance whose buckets it is granted (#124), else the project's own
+// instance's ("" when the project runs none).
+func projectS3Endpoint(a config.Association, f *config.File, ns string) string {
+	if a.S3Endpoint != "" {
+		return a.S3Endpoint
+	}
+	return addons.InstanceS3Endpoint(f, ns)
 }
