@@ -7,7 +7,7 @@ INSTALL_DIR ?= $(shell go env GOPATH)/bin
 LDFLAGS := -ldflags "-X github.com/blairham/kind-aws/command.Version=$(VERSION)"
 IMAGE ?= kind-aws:$(VERSION)
 
-.PHONY: all build install image test fmt vet tidy clean check docs
+.PHONY: all build install image test e2e fmt vet tidy clean check docs
 
 all: build
 
@@ -27,6 +27,10 @@ image:
 
 test:
 	go test -race ./...
+
+# Real kind clusters, made and deleted: needs docker and the image (make build image). CI runs it (e2e.yml).
+e2e:
+	KIND_AWS_E2E=1 go test ./e2e -count=1 -v -timeout 35m
 
 fmt:
 	go tool gofumpt -w . 2>/dev/null || gofmt -w .

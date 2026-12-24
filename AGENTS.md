@@ -37,6 +37,7 @@ is always generated under `kind-aws`.
 | --- | --- |
 | `build` | `build/kind-aws` |
 | `image` | `kind-aws:<version>` and `kind-aws:dev`, the image the webhook, agent, load balancer controller and proxies run from |
+| `e2e` | the `e2e` package against real kind clusters (needs docker, `make build image`); CI runs it, so leave it to CI |
 | `docs` | regenerate `docs/cli.md` from the commands' help (`TestCLIReferenceIsCurrent` fails while it is stale) |
 | `test`, `vet`, `fmt`, `tidy` | as everywhere |
 
@@ -265,6 +266,12 @@ image `ghcr.io/blairham/kind-aws:X.Y.Z`, all signed and attested (SECURITY.md). 
 Conventional Commits (CONTRIBUTING.md).
 
 ## Testing
+
+The `e2e` package (`.github/workflows/e2e.yml`) drives the built binary against real kind clusters, with `HOME`,
+`KUBECONFIG` and `XDG_STATE_HOME` in a temporary directory. It skips unless `KIND_AWS_E2E=1`, so the workflow requires
+the `--- PASS:` line. Pull requests run `TestKindAWSCluster` (kind only); the grid (`KIND_AWS_E2E_GRID=1`: services on
+a plain kind cluster, more providers as they land) runs nightly and on demand. A real-cluster check that a pull
+request proves by hand belongs there once it can.
 
 Unit tests cover the CLI plumbing; the add-ons are tested against a real cluster. When changing one, prove it both
 ways: an associated service account reads its bucket and a `default` one gets no credentials; a read-only role's
