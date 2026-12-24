@@ -275,3 +275,10 @@ func InstalledConfig(ctx context.Context, c *kube.Client) (*config.File, error) 
 	f, _, err := loadClusterConfig(ctx, c)
 	return f, err
 }
+
+// InstalledImage is the kind-aws image the cluster's last install ran its
+// components from.
+func InstalledImage(ctx context.Context, c *kube.Client) (string, error) {
+	_, o, err := loadClusterConfig(ctx, c)
+	return o.Image, err
+}

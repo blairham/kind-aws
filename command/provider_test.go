@@ -127,7 +127,7 @@ func TestKindHandleRegistryPush(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			h := kindHandle(clusterFile(f), "kubeconfig", nil, nil).GetKind()
+			h := kindHandle(clusterFile(f), "kubeconfig", nil).GetKind()
 			if got := h.GetRegistryPush(); !maps.Equal(got, c.want) {
 				t.Errorf("registry_push = %v, want %v", got, c.want)
 			}
@@ -241,7 +241,10 @@ func TestOtherUsers(t *testing.T) {
 	}{
 		{"created by me, my instance only", owner(mine), []*corev1.ConfigMap{state("shop"), project("shop", "shop", "local")}, nil},
 		{"made by kind-aws create", nil, nil, []string{"whoever made it with kind-aws create"}},
-		{"created by another project", owner(map[string]string{ownerCreator: "blog/local"}), nil, []string{"blog/local"}},
+		// The creator is a user by its user key only: once it has left, it no
+		// longer holds the cluster (the orphan this replaced).
+		{"created by another project, which left", owner(map[string]string{ownerCreator: "blog/local"}), nil, nil},
+		{"created by another project", owner(map[string]string{ownerCreator: "blog/local", "user.blog.local": "blog/local"}), nil, []string{"blog/local"}},
 		{"another project joined", owner(map[string]string{ownerCreator: "shop/local", "user.blog.local": "blog/local"}), nil, []string{"blog/local"}},
 		{"another project's instance", owner(mine), []*corev1.ConfigMap{state("blog"), project("blog", "blog", "local")}, []string{"blog/local"}},
 		{"an instance services install made", owner(mine), []*corev1.ConfigMap{state("team")}, []string{"the services in namespace team"}},

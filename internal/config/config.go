@@ -64,6 +64,12 @@ type File struct {
 	// kind-compose's isolation: vcluster. A caller that makes its own
 	// vclusters (kind-compose-provider) sets it.
 	AdoptVCluster *AdoptedVCluster `json:"vcluster,omitempty"`
+	// TakeOwnership (takeOwnership:) lets kind-compose's provider target take
+	// over a cluster kind-aws create made: its first up records the project
+	// as the cluster's creator, provided the file's cluster sections match
+	// what is installed, and the cluster is then upgraded and deleted as one
+	// the provider made. The CLI ignores it.
+	TakeOwnership bool `json:"takeOwnership,omitempty"`
 	// HostMounts are host paths mounted on every node at the same path. Only
 	// kind-compose's provider target sets them (the home directory, so a
 	// project's bind mounts reach its pods); the CLI mounts nothing.
