@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"maps"
 	"os"
@@ -575,5 +576,31 @@ func TestProjectS3EndpointKeepsAnotherInstances(t *testing.T) {
 	}
 	if own := addons.InstanceS3Endpoint(withS3, "login"); own == platform || !strings.Contains(own, "login") {
 		t.Errorf("the project's own endpoint %q does not tell the two apart", own)
+	}
+}
+
+// An MSK Serverless cluster provides kafka as a provisioned one does, with
+// its bootstrap name on IAM's port: everything that offers MSK reads AllMSK,
+// never MSK alone, or a Serverless cluster is installed but never offered.
+func TestProvidedOffersMSKServerless(t *testing.T) {
+	const boot = "boot-x7k2m9qa.c2.kafka-serverless.us-east-1.amazonaws.com"
+	f := &config.File{
+		Region: "us-east-1",
+		MSKServerless: []config.MSKServerless{{
+			ClusterName: "events",
+			Bootstrap:   boot,
+			VPCConfigs:  []config.MSKVPCConfig{{SubnetIDs: []string{"a", "b"}}},
+		}},
+	}
+	s, ok := provided(f, "shop")["msk/events"]
+	if !ok {
+		t.Fatalf("msk/events is not provided: %v", provided(f, "shop"))
+	}
+	if !slices.Equal(s.GetCapabilities()["kafka"].GetOutputs(), []string{"bootstrap"}) {
+		t.Errorf("msk/events capabilities = %v", s.GetCapabilities())
+	}
+	want := fmt.Sprintf("%s:%d", boot, config.MSKPortIAM)
+	if got := s.GetOutputs()["bootstrap"]; got != want || got != outputs(f, "")["KIND_AWS_MSK_EVENTS_BOOTSTRAP"] {
+		t.Errorf("bootstrap = %q, want %q (and the compose output's value)", got, want)
 	}
 }

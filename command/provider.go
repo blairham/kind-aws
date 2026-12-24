@@ -96,13 +96,14 @@ func (*Provider) Configure(_ context.Context, req *targetv1.ConfigureRequest) (*
 
 // provided are the services a project's fragments may use in place of a
 // fragment (kind-compose's docs/design-fragments.md, *Instances a target
-// provides*), named <kind>/<name>. Each MSK cluster provides kafka, and each
+// provides*), named <kind>/<name>. Each MSK cluster provides kafka (Serverless
+// ones too, through AllMSK, with their bootstrap name), and each
 // RDS instance its engine (postgres or mysql) with the master user's password
 // as a secret (kind-compose #92): a reference to the instance's Secret in the
 // project's namespace ns, which Install makes, never the value.
 func provided(f *config.File, ns string) map[string]*targetv1.ProvidedService {
 	out := map[string]*targetv1.ProvidedService{}
-	for _, m := range f.MSK {
+	for _, m := range f.AllMSK() {
 		out["msk/"+m.ClusterName] = &targetv1.ProvidedService{
 			Capabilities: map[string]*targetv1.Capability{"kafka": {Outputs: []string{"bootstrap"}}},
 			Outputs:      map[string]string{"bootstrap": m.Bootstrap()},
