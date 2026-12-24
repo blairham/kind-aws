@@ -147,6 +147,11 @@ targets:
   ECR, ALB, ACM, the load balancer controller), then puts the file's RDS, ElastiCache, MSK and S3
   stand-ins in the project's namespace. A cluster you made with `kind-aws create` keeps mounting
   nothing: the provider uses an existing cluster as it is.
+  With `ecr:`, the target's `registry:` can keep its EKS value
+  (`<account>.dkr.ecr.<region>.amazonaws.com/team`): the provider tells kind-compose (a release with
+  [kind-compose#121](https://github.com/blairham/kind-compose/issues/121); older ones ignore it) to
+  push built images for each `ecr.registries` name to the ECR stand-in at `127.0.0.1:<ecr.port>`, and the
+  pods pull them under the ECR name through the nodes' mirror, so nothing is pushed to AWS.
 - **A services-only file** names an existing cluster with `context:` (and optionally `kubeconfig:`,
   relative to the file). The provider creates nothing and installs the services into the project's
   namespace, as `kind-aws services install -context` does. The CLI's `create` and `install` refuse

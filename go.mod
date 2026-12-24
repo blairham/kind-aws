@@ -10,7 +10,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/eks v1.108.3
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.118.1
 	github.com/aws/smithy-go v1.32.0
-	github.com/blairham/kind-compose v0.13.1-0.20261222074747-6c9cd0e2ff83
+	github.com/blairham/kind-compose v0.15.1-0.20261224140941-1e52552ca027
 	github.com/google/go-containerregistry v0.22.1
 	github.com/hashicorp/cli v1.1.7
 	github.com/jessevdk/go-flags v1.6.1

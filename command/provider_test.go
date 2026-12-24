@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -94,6 +95,43 @@ func TestProviderFileResolvesAnAdoptedKubeconfig(t *testing.T) {
 	}
 	if _, err := providerFile(&targetv1.Common{Config: path}); status.Code(err) != codes.InvalidArgument {
 		t.Errorf("kubeconfig: without context: = %v, want InvalidArgument", err)
+	}
+}
+
+// The kind handle maps every ECR registry to the stand-in's address on this
+// machine (kind-compose#121), so kind-compose pushes there under a
+// registry: that keeps the ECR name; without ecr: there is no map.
+func TestKindHandleRegistryPush(t *testing.T) {
+	const a = "123456789012.dkr.ecr.us-east-1.amazonaws.com"
+	const b = "210987654321.dkr.ecr.eu-west-1.amazonaws.com"
+	for name, c := range map[string]struct {
+		want map[string]string
+		yml  string
+	}{
+		"ecr": {
+			yml:  "name: t\necr:\n  registries: [" + a + ", " + b + "]\n",
+			want: map[string]string{a: "127.0.0.1:5001", b: "127.0.0.1:5001"},
+		},
+		"ecr on port": {
+			yml:  "name: t\necr:\n  registries: [" + a + "]\n  port: 5555\n",
+			want: map[string]string{a: "127.0.0.1:5555"},
+		},
+		"no ecr": {yml: "name: t\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := filepath.Join(t.TempDir(), config.DefaultFile)
+			if err := os.WriteFile(p, []byte(c.yml), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			f, err := config.Load(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			h := kindHandle(clusterFile(f), "kubeconfig", nil, nil).GetKind()
+			if got := h.GetRegistryPush(); !maps.Equal(got, c.want) {
+				t.Errorf("registry_push = %v, want %v", got, c.want)
+			}
+		})
 	}
 }
 
