@@ -169,3 +169,41 @@ func TestUpgradeKeepsTheClustersOwnInstance(t *testing.T) {
 		t.Errorf("upgraded from %+v, want the installed RDS kept", got)
 	}
 }
+
+// A joining file whose cluster sections differ from the installed ones is
+// told which, and whose config the cluster runs; a matching one is not (#128).
+func TestWarnClusterDrift(t *testing.T) {
+	installed := &config.File{Name: "t", ECR: &config.ECR{Port: 5001}}
+	saved, err := json.Marshal(map[string]any{"file": installed, "image": "i"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: addons.ClusterConfigSecret, Namespace: addons.Namespace},
+		Data:       map[string][]byte{"config.json": saved},
+	}
+	host := &kube.Client{CS: fake.NewClientset(secret)}
+	rec := ownerRecord("shop/local", originEnsure, nil, "")
+	for name, c := range map[string]struct {
+		file *config.File
+		rec  *corev1.ConfigMap
+		want string
+	}{
+		"same":                 {file: &config.File{Name: "t", ECR: &config.ECR{Port: 5001}}, rec: rec},
+		"node group added":     {file: &config.File{Name: "t", ECR: &config.ECR{Port: 5001}, NodeGroups: []config.NodeGroup{{Name: "gpu", Count: 1}}}, rec: rec, want: "warning: kind cluster t runs the cluster config of shop/local, which created it; this file's nodeGroups differ and are not applied"},
+		"kind-aws create made": {file: &config.File{Name: "t"}, want: "warning: kind cluster t runs the cluster config kind-aws create installed; this file's ecr differ and are not applied"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var w bytes.Buffer
+			warnClusterDrift(context.Background(), &w, host, c.file, c.rec)
+			if got := strings.TrimSpace(w.String()); got != c.want {
+				t.Errorf("warning = %q, want %q", got, c.want)
+			}
+		})
+	}
+	var w bytes.Buffer
+	warnClusterDrift(context.Background(), &w, &kube.Client{CS: fake.NewClientset()}, &config.File{Name: "t"}, rec)
+	if w.Len() != 0 {
+		t.Errorf("no recorded install: %q, want nothing", w.String())
+	}
+}

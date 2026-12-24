@@ -152,6 +152,9 @@ targets:
   [kind-compose#121](https://github.com/blairham/kind-compose/issues/121); older ones ignore it) to
   push built images for each `ecr.registries` name to the ECR stand-in at `127.0.0.1:<ecr.port>`, and the
   pods pull them under the ECR name through the nodes' mirror, so nothing is pushed to AWS.
+  On a cluster that already exists, the file's cluster sections (node groups, ECR, load balancer,
+  ...) are not applied: the cluster keeps the config it was created with, and upgrades re-install that
+  one. `up` warns naming each section that differs and the project whose config the cluster runs.
 - **A services-only file** names an existing cluster with `context:` (and optionally `kubeconfig:`,
   relative to the file). The provider creates nothing and installs the services into the project's
   namespace, as `kind-aws services install -context` does. The CLI's `create` and `install` refuse
