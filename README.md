@@ -14,7 +14,7 @@ hostname, bucket name and Pod Identity association.
 
 | On EKS | kind-aws stand-in |
 | --- | --- |
-| Managed node groups (labels, taints) | A kind worker per node, labeled `eks.amazonaws.com/nodegroup=<group>` plus the group's labels and taints |
+| Managed node groups (labels, taints, zones, instance types) | A kind worker per node, labeled `eks.amazonaws.com/nodegroup=<group>`, EKS's `topology.kubernetes.io/region` and `zone` (the group's nodes in turn round its zones) and `node.kubernetes.io/instance-type` (only the label: a node is as big as docker makes it), plus the group's labels and taints. The control plane is in the region's first zone |
 | GPU node group + NVIDIA device plugin | `nvidia.com/gpu` advertised on the group's nodes (the pods run on the CPU) |
 | metrics-server add-on | metrics-server, always (pinned release manifest, `--kubelet-insecure-tls` for kind's kubelets) |
 | EBS CSI storage classes (`gp3`, ...) | Classes of those names on kind's local-path provisioner |
@@ -288,6 +288,10 @@ name: forever                  # kind cluster "forever", context kind-forever
 region: us-east-1
 nodeGroups:
   - name: default
+    count: 3                   # optional (default 1)
+    instanceType: m5.large     # optional: node.kubernetes.io/instance-type (default t3.medium)
+    zones: [us-east-1a, us-east-1b]   # optional: nodes go round these, as topology.kubernetes.io/zone
+                               # (default the region's a, b and c)
   - name: gpu
     labels: { forever/workload: gpu }
     taints: [{ key: nvidia.com/gpu, value: "true", effect: NoSchedule }]

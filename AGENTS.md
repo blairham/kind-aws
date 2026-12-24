@@ -74,7 +74,10 @@ is always generated under `kind-aws`.
   instance's data services. `up` on an existing cluster warns naming each cluster section of the file that
   differs from the installed config, and whose config it runs (`warnClusterDrift`, #128): those are never applied. A file with `context:` is services-only (`config.File.Adopted`),
   and `config.Load` refuses it.
-- `internal/cluster` — kind cluster creation (node groups → workers with labels and kubeadm taints) and image loading.
+- `internal/cluster` — kind cluster creation (node groups → workers with labels and kubeadm taints, and EKS's
+  region, zone and instance-type labels: `topologyLabels`) and image loading. The zone and instance-type defaults are
+  computed (`File.GroupZones`, `NodeGroup.Type`), never written into the file, so an installed config does not look
+  changed to a newer kind-aws.
 - `internal/addons` — every add-on's objects, applied with server-side apply (field manager `kind-aws`). Every data
   service's endpoint names (RDS, ElastiCache, MSK's brokers, ...) reach CoreDNS through `dataEndpoints` →
   `corednsRewrite`, one managed block; add a new data service there rather than writing a second block.

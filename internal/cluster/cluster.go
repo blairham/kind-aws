@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/tools/clientcmd"
 	"sigs.k8s.io/kind/pkg/apis/config/v1alpha4"
@@ -195,15 +197,17 @@ func (c *Cluster) InternalKubeconfig() (string, error) {
 func KindConfig(f *config.File) (*v1alpha4.Cluster, error) {
 	cfg := &v1alpha4.Cluster{
 		TypeMeta: v1alpha4.TypeMeta{Kind: "Cluster", APIVersion: "kind.x-k8s.io/v1alpha4"},
-		Nodes:    []v1alpha4.Node{{Role: v1alpha4.ControlPlaneRole}},
+		Nodes: []v1alpha4.Node{{
+			Role: v1alpha4.ControlPlaneRole,
+			// Workloads run here when there are no node groups, so it is
+			// placed like a node too: the region's first zone.
+			Labels: topologyLabels(f.RegionName(), config.DefaultZones(f.RegionName())[0], config.DefaultInstanceType),
+		}},
 		// Always, so an ecr: section added later needs no new cluster.
 		ContainerdConfigPatches: []string{containerdRegistryConfig},
 	}
 	for _, g := range f.NodeGroups {
-		labels := map[string]string{NodeGroupLabel: g.Name}
-		for k, v := range g.Labels {
-			labels[k] = v
-		}
+		zones := f.GroupZones(g)
 		var patches []string
 		if len(g.Taints) > 0 {
 			p, err := joinTaints(g.Taints)
@@ -212,7 +216,12 @@ func KindConfig(f *config.File) (*v1alpha4.Cluster, error) {
 			}
 			patches = append(patches, p)
 		}
-		for range g.Count {
+		for i := range g.Count {
+			// In turn round the zones, as EKS spreads a group over its
+			// subnets; the file's own labels win.
+			labels := topologyLabels(f.RegionName(), zones[i%len(zones)], g.Type())
+			labels[NodeGroupLabel] = g.Name
+			maps.Copy(labels, g.Labels)
 			cfg.Nodes = append(cfg.Nodes, v1alpha4.Node{
 				Role:                 v1alpha4.WorkerRole,
 				Labels:               labels,
@@ -353,4 +362,15 @@ func forgetKubeconfig(path, name string) error {
 		return nil
 	}
 	return os.Remove(dir)
+}
+
+// topologyLabels are the well-known labels a node on EKS carries for its
+// placement and size, which topology spread constraints, zone-aware
+// clients and node selectors read.
+func topologyLabels(region, zone, instanceType string) map[string]string {
+	return map[string]string{
+		corev1.LabelTopologyRegion:     region,
+		corev1.LabelTopologyZone:       zone,
+		corev1.LabelInstanceTypeStable: instanceType,
+	}
 }

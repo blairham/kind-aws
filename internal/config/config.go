@@ -26,11 +26,14 @@ const LegacyFile = "kind-eks.yml"
 
 // Defaults.
 const (
-	DefaultRegion    = "us-east-1"
-	DefaultAddress   = "127.0.0.1"
-	DefaultS3Port    = 8333
-	DefaultMySQLPort = 3306
-	DefaultECRPort   = 5001
+	DefaultRegion = "us-east-1"
+	// DefaultInstanceType is what a node group's nodes stand in for without
+	// instanceType:, EKS's own default for a managed node group.
+	DefaultInstanceType = "t3.medium"
+	DefaultAddress      = "127.0.0.1"
+	DefaultS3Port       = 8333
+	DefaultMySQLPort    = 3306
+	DefaultECRPort      = 5001
 	// OwnClass is the load balancer class of kind-aws's own Services (the S3
 	// endpoint); the load balancer controller always serves it.
 	OwnClass = "kind-aws.blairham.github.io/lb"
@@ -82,9 +85,48 @@ type File struct {
 type NodeGroup struct {
 	Labels map[string]string `json:"labels,omitempty"`
 	Name   string            `json:"name"`
-	Taints []Taint           `json:"taints,omitempty"`
-	Count  int               `json:"count,omitempty"`
-	GPUs   int               `json:"gpus,omitempty"`
+	// InstanceType (instanceType:) is the EC2 instance type the nodes stand
+	// in for, their node.kubernetes.io/instance-type label; default
+	// DefaultInstanceType. Only the label: a node is as big as docker makes it.
+	InstanceType string  `json:"instanceType,omitempty"`
+	Taints       []Taint `json:"taints,omitempty"`
+	// Zones (zones:) are the Availability Zones the nodes are spread over in
+	// turn, as EKS spreads a group over its subnets' zones: each node's
+	// topology.kubernetes.io/zone label. Default: the region's a, b and c.
+	Zones []string `json:"zones,omitempty"`
+	Count int      `json:"count,omitempty"`
+	GPUs  int      `json:"gpus,omitempty"`
+}
+
+// Type is the instance type the group's nodes stand in for.
+func (g NodeGroup) Type() string {
+	if g.InstanceType == "" {
+		return DefaultInstanceType
+	}
+	return g.InstanceType
+}
+
+// GroupZones are the zones a node group's nodes are spread over: its own, or
+// the region's first three. They are computed, never written into the file,
+// so a saved config stays as the user wrote it.
+func (f *File) GroupZones(g NodeGroup) []string {
+	if len(g.Zones) > 0 {
+		return g.Zones
+	}
+	return DefaultZones(f.RegionName())
+}
+
+// DefaultZones are a region's first three Availability Zones.
+func DefaultZones(region string) []string {
+	return []string{region + "a", region + "b", region + "c"}
+}
+
+// RegionName is the file's region, defaulted for a file that was not loaded.
+func (f *File) RegionName() string {
+	if f.Region == "" {
+		return DefaultRegion
+	}
+	return f.Region
 }
 
 // Taint is a node taint.
@@ -357,6 +399,17 @@ func (f *File) defaults() {
 
 var dnsLabel = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`)
 
+// instanceType is an EC2 instance type: family (with generation and
+// attributes) and size, as m5.large, m7gd.2xlarge or u-6tb1.metal.
+var instanceType = regexp.MustCompile(`^[a-z][a-z0-9-]*\.[a-z0-9]+$`)
+
+// isZoneOf reports whether z is an Availability Zone name of region: the
+// region and one letter, as us-east-1a.
+func isZoneOf(z, region string) bool {
+	l, ok := strings.CutPrefix(z, region)
+	return ok && len(l) == 1 && l[0] >= 'a' && l[0] <= 'z'
+}
+
 // Validate reports every problem in the file at once.
 func (f *File) Validate() error {
 	var errs []error
@@ -521,6 +574,35 @@ func (f *File) validateNodeGroups() []error {
 			errs = append(errs, fmt.Errorf("nodeGroups: %q appears twice", g.Name))
 		}
 		seen[g.Name] = true
+		if g.InstanceType != "" && !instanceType.MatchString(g.InstanceType) {
+			errs = append(
+				errs,
+				fmt.Errorf(
+					"nodeGroups %s: instanceType %q is not an EC2 instance type (family.size, as m5.large)",
+					g.Name,
+					g.InstanceType,
+				),
+			)
+		}
+		zoneSeen := map[string]bool{}
+		for _, z := range g.Zones {
+			if !isZoneOf(z, f.RegionName()) {
+				errs = append(
+					errs,
+					fmt.Errorf(
+						"nodeGroups %s: zone %q is not an Availability Zone of %s (as %sa)",
+						g.Name,
+						z,
+						f.RegionName(),
+						f.RegionName(),
+					),
+				)
+			}
+			if zoneSeen[z] {
+				errs = append(errs, fmt.Errorf("nodeGroups %s: zone %s appears twice", g.Name, z))
+			}
+			zoneSeen[z] = true
+		}
 		for _, t := range g.Taints {
 			switch t.Effect {
 			case "NoSchedule", "PreferNoSchedule", "NoExecute":
