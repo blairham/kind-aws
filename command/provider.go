@@ -50,8 +50,8 @@ type Provider struct {
 }
 
 const (
-	// ownerConfigMap, in kind-aws's namespace of a cluster Ensure created,
-	// records who created it, who else has ensured it, what it mounts and
+	// ownerConfigMap, in kind-aws's namespace of a cluster Ensure created
+	// or took over, records who created it, who uses it, what it mounts and
 	// the kind-aws version that installed its cluster-wide components.
 	ownerConfigMap = "kind-aws-owner"
 	// projectConfigMap, in an instance's namespace, records the project
@@ -67,6 +67,12 @@ const (
 	ownerMounts  = "mounts"
 	ownerVersion = "version"
 	ownerUser    = "user."
+	// ownerOrigin says how the cluster came to have a record: originEnsure,
+	// or originTakeOwnership for one kind-aws create made (#127).
+	ownerOrigin = "origin"
+
+	originEnsure        = "ensure"
+	originTakeOwnership = "takeOwnership"
 )
 
 // Configure validates the file with no cluster.
@@ -199,8 +205,9 @@ func projectRecord(common *targetv1.Common, ns string, keys []string) *corev1.Co
 	}
 }
 
-// Uninstall removes one namespace's data services, and the project from the
-// cluster's users.
+// Uninstall removes one namespace's data services. The project stays one of
+// the cluster's users until Delete, which removes it and decides, in one
+// update of the owner record, whether it was the last.
 func (*Provider) Uninstall(req *targetv1.UninstallRequest, s targetv1.TargetProvider_UninstallServer) error {
 	ctx, w := s.Context(), newEventWriter(s)
 	common := req.GetCommon()
@@ -235,50 +242,44 @@ func (*Provider) Uninstall(req *targetv1.UninstallRequest, s targetv1.TargetProv
 	if err != nil && !apierrors.IsNotFound(err) {
 		return err
 	}
-	if req.GetCluster().GetKind() == nil {
-		return nil
-	}
-	host, err := clusterClient(req.GetCluster())
-	if err != nil {
-		return err
-	}
-	rec, found, err := readOwner(ctx, host)
-	if err != nil || !found {
-		return err
-	}
-	delete(rec.Data, userKey(common))
-	_, err = host.CS.CoreV1().ConfigMaps(addons.Namespace).Update(ctx, rec, metav1.UpdateOptions{})
-	return err
+	return nil
 }
 
-// Delete deletes a cluster Ensure created, while nobody else uses it.
+// Delete takes the project off the cluster's users, and deletes the cluster
+// when it was the last one out of a cluster kind-aws made or took over for
+// projects (its owner record says so). It is decided from that record, never
+// from the handle: a cluster with no record (kind-aws create made it) and
+// one the file adopts are refused, and while another project or services
+// instance still uses the cluster it is left running and Delete succeeds, so
+// the creator's down -v no longer fails, nor leaves the cluster orphaned for
+// whoever leaves after it (see leaveCluster).
 func (*Provider) Delete(req *targetv1.DeleteRequest, s targetv1.TargetProvider_DeleteServer) error {
 	ctx, w := s.Context(), newEventWriter(s)
 	common := req.GetCommon()
-	if req.GetCluster().GetKind() == nil {
-		return status.Error(codes.FailedPrecondition, "kind-aws never deletes a cluster its file adopts")
-	}
 	f, err := providerFile(common)
 	if err != nil {
 		return err
 	}
+	if f.Adopted() || req.GetCluster().GetKind() == nil {
+		return status.Error(codes.FailedPrecondition, "kind-aws never deletes a cluster its file adopts")
+	}
 	host, err := clusterClient(req.GetCluster())
 	if err != nil {
 		return err
 	}
-	rec, _, err := readOwner(ctx, host)
-	if err != nil {
+	others, found, err := leaveCluster(ctx, host, common, common.GetDryRun())
+	switch {
+	case err != nil:
 		return err
-	}
-	// Re-checked here, not taken from the handle: another project may have
-	// joined since.
-	if others, err := otherUsers(ctx, host, rec, common); err != nil {
-		return err
-	} else if len(others) > 0 {
-		return status.Errorf(codes.FailedPrecondition, "kind cluster %s is shared: %s also use it",
-			f.ClusterName(), strings.Join(others, ", "))
-	}
-	if common.GetDryRun() {
+	case !found:
+		return status.Errorf(codes.FailedPrecondition,
+			"kind cluster %s has no %s record: kind-aws create made it, and kind-aws deletes only a cluster it "+
+				"made or took over for projects (takeOwnership: true)", f.ClusterName(), ownerConfigMap)
+	case len(others) > 0:
+		output.Progress(w, "kind cluster %s is left running: %s still use it", f.ClusterName(), strings.Join(others, ", "))
+		return nil
+	case common.GetDryRun():
+		output.Progress(w, "kind cluster %s would be deleted: nobody else uses it", f.ClusterName())
 		return nil
 	}
 	base := clusterFile(f)
@@ -421,6 +422,7 @@ func providerFile(common *targetv1.Common) (*config.File, error) {
 func clusterFile(f *config.File) *config.File {
 	c := *f
 	c.RDS, c.ElastiCache, c.MSK, c.MSKServerless, c.S3, c.PodIdentity = nil, nil, nil, nil, nil, nil
+	c.TakeOwnership = false
 	return &c
 }
 
@@ -482,33 +484,32 @@ func ensureKind(ctx context.Context, w *eventWriter, f *config.File, common *tar
 	if err != nil {
 		return nil, err
 	}
-	if !exists {
-		rec = &corev1.ConfigMap{
-			TypeMeta:   metav1.TypeMeta{APIVersion: "v1", Kind: "ConfigMap"},
-			ObjectMeta: metav1.ObjectMeta{Name: ownerConfigMap, Namespace: addons.Namespace},
-			Data:       map[string]string{ownerCreator: member(common), ownerMounts: strings.Join(base.HostMounts, "\n")},
+	switch {
+	case !exists:
+		rec = ownerRecord(member(common), originEnsure, base.HostMounts, "")
+	case rec == nil && f.TakeOwnership:
+		// A cluster kind-aws create made has no record, and is used as it is
+		// unless the file takes it over (#127).
+		if rec, err = takeOwnership(ctx, w, host, base, common); err != nil {
+			return nil, err
 		}
 	}
-	// A cluster kind-aws create made has no record: it is used as it is,
-	// never re-installed from this file, which would empty its own instance.
 	if rec != nil && !common.GetDryRun() {
-		if jerr := joinCluster(ctx, w, host, rec, common, base, cl); jerr != nil {
+		if jerr := joinCluster(ctx, w, host, rec, common, base, cl, !exists); jerr != nil {
 			return nil, jerr
 		}
 	}
-	others, err := otherUsers(ctx, host, rec, common)
-	if err != nil {
-		return nil, err
-	}
-	return kindHandle(base, kubeconfig, rec, others), nil
+	return kindHandle(base, kubeconfig, rec), nil
 }
 
-// kindHandle is the handle of a kind cluster: OWNED while nobody else uses
-// it, and mounting what its record says Ensure mounted.
-func kindHandle(base *config.File, kubeconfig string, rec *corev1.ConfigMap, others []string) *targetv1.Cluster {
-	ownership := targetv1.Ownership_OWNERSHIP_OWNED
-	if len(others) > 0 {
-		ownership = targetv1.Ownership_OWNERSHIP_SHARED
+// kindHandle is the handle of a kind cluster: OWNED when kind-aws made or
+// took it over for projects (it has a record), so every project's down -v
+// calls Delete and the last one out deletes it; SHARED for one kind-aws
+// create made. It mounts what its record says Ensure mounted.
+func kindHandle(base *config.File, kubeconfig string, rec *corev1.ConfigMap) *targetv1.Cluster {
+	ownership := targetv1.Ownership_OWNERSHIP_SHARED
+	if rec != nil {
+		ownership = targetv1.Ownership_OWNERSHIP_OWNED
 	}
 	var mounts []string
 	if rec != nil && rec.Data[ownerMounts] != "" {
@@ -541,23 +542,23 @@ func registryPush(f *config.File) map[string]string {
 	return push
 }
 
-// joinCluster records the project as a user of a cluster Ensure created, and
-// installs or upgrades its cluster-wide components: always on a new record,
-// and when this kind-aws is a newer minor or patch than the one that last
-// did. A different major is refused; an older version uses them as they are.
+// joinCluster records the project as a user of a cluster kind-aws made or
+// took over for projects, and installs or upgrades its cluster-wide
+// components: always on a cluster this Ensure just created (fresh), from this
+// file, and otherwise from the installed file when this kind-aws is a newer
+// minor or patch than the one that last did (or the record names no
+// release). A different major is refused; an older version uses them as
+// they are.
 func joinCluster(ctx context.Context, w *eventWriter, host *kube.Client, rec *corev1.ConfigMap,
-	common *targetv1.Common, base *config.File, cl *cluster.Cluster,
+	common *targetv1.Common, base *config.File, cl *cluster.Cluster, fresh bool,
 ) error {
-	recorded := rec.Data[ownerVersion]
-	reinstall, err := upgrades(recorded, Version)
+	reinstall, err := upgrades(rec.Data[ownerVersion], Version)
 	if err != nil {
 		return status.Errorf(codes.FailedPrecondition, "kind cluster %s: %v (created by %s)",
 			base.Name, err, rec.Data[ownerCreator])
 	}
 	rec.Data[userKey(common)] = member(common)
-	created := rec.ResourceVersion == ""
-	if created {
-		reinstall = true
+	if rec.ResourceVersion == "" {
 		if aerr := host.Apply(ctx, w, &corev1.Namespace{
 			TypeMeta:   metav1.TypeMeta{APIVersion: "v1", Kind: "Namespace"},
 			ObjectMeta: metav1.ObjectMeta{Name: addons.Namespace},
@@ -566,24 +567,29 @@ func joinCluster(ctx context.Context, w *eventWriter, host *kube.Client, rec *co
 		}
 		// Recorded before the install, so a failed one is still torn down by
 		// down -v.
-		if rec, err = host.CS.CoreV1().ConfigMaps(addons.Namespace).Create(ctx, rec, metav1.CreateOptions{}); err != nil {
+		if _, err = host.CS.CoreV1().ConfigMaps(addons.Namespace).Create(ctx, rec, metav1.CreateOptions{}); err != nil {
 			return err
 		}
-	} else if rec, err = host.CS.CoreV1().ConfigMaps(addons.Namespace).Update(ctx, rec, metav1.UpdateOptions{}); err != nil {
+	} else if _, _, err = updateOwner(ctx, host, func(r *corev1.ConfigMap) bool {
+		r.Data[userKey(common)] = member(common)
+		return true
+	}); err != nil {
 		return err
 	}
-	if !reinstall {
+	if !reinstall && !fresh {
 		return nil
 	}
 	from := base
-	if !created {
+	if !fresh {
 		from = installedOr(ctx, w, host, base)
 	}
 	if ierr := install(ctx, w, from, cl, InstallOptions{}); ierr != nil {
 		return ierr
 	}
-	rec.Data[ownerVersion] = Version
-	_, err = host.CS.CoreV1().ConfigMaps(addons.Namespace).Update(ctx, rec, metav1.UpdateOptions{})
+	_, _, err = updateOwner(ctx, host, func(r *corev1.ConfigMap) bool {
+		r.Data[ownerVersion] = Version
+		return true
+	})
 	return err
 }
 
@@ -603,9 +609,10 @@ func upgrades(recorded, version string) (bool, error) {
 }
 
 // otherUsers are the projects and targets other than common's that use a
-// cluster: in its record, and as the instances in its namespaces (one with no
-// project recorded was made by kind-aws services install). A cluster with no
-// record was not created by Ensure, and is always shared.
+// cluster: its record's users, and the instances in its namespaces (one with
+// no project recorded was made by kind-aws services install). The creator is
+// a user like any other, by its user key, and stops being one when it leaves.
+// A cluster with no record was not made by Ensure, and is always shared.
 func otherUsers(
 	ctx context.Context,
 	host *kube.Client,
@@ -617,9 +624,6 @@ func otherUsers(
 		return []string{"whoever made it with kind-aws create"}, nil
 	}
 	var others []string
-	if c := rec.Data[ownerCreator]; c != me {
-		others = append(others, c)
-	}
 	for k, v := range rec.Data {
 		if strings.HasPrefix(k, ownerUser) && v != me {
 			others = append(others, v)
@@ -647,22 +651,6 @@ func otherUsers(
 	}
 	slices.Sort(others)
 	return slices.Compact(others), nil
-}
-
-// readOwner reads the record Ensure keeps in a cluster it created; a
-// cluster without one (kind-aws create made it) is not found.
-func readOwner(ctx context.Context, host *kube.Client) (*corev1.ConfigMap, bool, error) {
-	rec, err := host.CS.CoreV1().ConfigMaps(addons.Namespace).Get(ctx, ownerConfigMap, metav1.GetOptions{})
-	switch {
-	case apierrors.IsNotFound(err):
-		return nil, false, nil
-	case err != nil:
-		return nil, false, err
-	}
-	if rec.Data == nil {
-		rec.Data = map[string]string{}
-	}
-	return rec, true, nil
 }
 
 func member(common *targetv1.Common) string { return common.GetProject() + "/" + common.GetTarget() }
@@ -782,7 +770,10 @@ func s3HostPort(u string) (string, uint32, bool) {
 // installedOr is the file to upgrade a shared cluster's components from: the
 // one its last install applied, which its creator's project chose, never the
 // file of whichever project ensures it next. A cluster with none recorded (its
-// first install failed early) takes base.
+// first install failed early) takes base. The installed file is taken whole:
+// a cluster taken over from kind-aws create (#127) keeps the data services of
+// its own instance, which re-installing without them would empty. A cluster
+// Ensure made was only ever installed from its cluster sections.
 func installedOr(ctx context.Context, w io.Writer, host *kube.Client, base *config.File) *config.File {
 	saved, err := addons.InstalledConfig(ctx, host)
 	if err != nil {
@@ -794,9 +785,9 @@ func installedOr(ctx context.Context, w io.Writer, host *kube.Client, base *conf
 		)
 		return base
 	}
-	f := clusterFile(saved)
+	f := *saved
 	f.HostMounts = base.HostMounts
-	return f
+	return &f
 }
 
 // projectAssociations are the runtime associations an earlier Install made

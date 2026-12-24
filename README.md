@@ -160,10 +160,20 @@ targets:
   `vcluster:` says so: `name`, and its host's `hostContext`, `hostKubeconfig` and `hostNamespace`.
   Pod Identity is then made on the host, exactly as under kind-compose's `isolation: vcluster`, and
   the vcluster must sync ServiceAccounts to its host (`sync.toHost.serviceAccounts`).
-- `down -v` uninstalls the project's services, then deletes the cluster only if the provider created
-  it for this project and no other project or services instance is using it. Who uses a cluster is
-  recorded in it: the `kind-aws-owner` ConfigMap in the `kind-aws` namespace, and a `kind-aws-project`
-  ConfigMap beside each instance.
+- `down -v` uninstalls the project's services and takes the project off the cluster's users. The
+  last one out deletes a cluster the provider created (or took over, below) for projects, whichever
+  project created it: while another project or a services instance still uses it, `down -v`
+  succeeds and leaves it running. A cluster made by `kind-aws create` and one a services-only file
+  adopts are never deleted. Who uses a cluster is recorded in it: the `kind-aws-owner` ConfigMap in
+  the `kind-aws` namespace (its creator, how it came to be the provider's, its users, mounts and the
+  kind-aws version of its components), and a `kind-aws-project` ConfigMap beside each instance.
+- **Taking over a cluster made by `kind-aws create`**: with `takeOwnership: true` in the file, `up`
+  records the project as the creator of an existing cluster that has no `kind-aws-owner` record,
+  provided the file's cluster sections (node groups, ECR, load balancer, ...) match what the cluster
+  was installed with; it is refused otherwise, naming the sections that differ. From then on the
+  cluster is the provider's: a newer kind-aws upgrades its components from the installed config
+  (its own instance's data services included), it still mounts nothing, and the last project out
+  deletes it. The CLI ignores the key.
 - **Pod Identity**: on a cluster kind-aws made (by the provider or by `kind-aws create`), the file's
   `podIdentity:` entries become runtime associations, as `kind-aws pod-identity create` makes, so a
   pod with the service account gets its own session exactly as on EKS. Its `AWS_ENDPOINT_URL_S3` is

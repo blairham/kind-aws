@@ -63,8 +63,15 @@ is always generated under `kind-aws`.
   The kind handle's `registry_push` (`registryPush`, kind-compose#121) maps each `ecr.registries` name to
   `RegistryHost()`, only with `ecr:`, so kind-compose pushes a `registry:` that keeps the ECR name to the
   stand-in; the nodes' `hosts.toml` already resolve that name there.
-  Ownership (`otherUsers`) is recomputed from the cluster on every `Ensure` and `Delete`, never trusted
-  from the handle. A file with `context:` is services-only (`config.File.Adopted`),
+  Ownership (`command/provider_owner.go`) is decided from the `kind-aws-owner` record, never the handle:
+  a cluster with one (Ensure created it, or `takeOwnership:` took it over from `kind-aws create`, #127,
+  after `clusterSectionsDiffer` finds the file's cluster sections match the installed ones) hands every
+  project an OWNED handle, so each one's `down -v` calls `Delete`; `Delete` removes the project's user
+  key and reads who is left (`otherUsers`) from the same conflict-retried update (`leaveCluster`), so the
+  last one out deletes it and anyone earlier succeeds and leaves it running. The creator is a user by its
+  user key only. `Uninstall` does not touch the record. No record, or an adopting file: never deleted.
+  An upgrade re-installs the saved file whole (`installedOr`), so a taken-over cluster keeps its own
+  instance's data services. A file with `context:` is services-only (`config.File.Adopted`),
   and `config.Load` refuses it.
 - `internal/cluster` — kind cluster creation (node groups → workers with labels and kubeadm taints) and image loading.
 - `internal/addons` — every add-on's objects, applied with server-side apply (field manager `kind-aws`). Every data
