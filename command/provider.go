@@ -427,6 +427,20 @@ func clusterFile(f *config.File) *config.File {
 	return &c
 }
 
+// createMounts are the host paths a cluster Ensure creates mounts on every
+// node: the home directory only when the file asks (mountHome:), since a
+// mount exposes every file under it to the cluster.
+func createMounts(f *config.File, home func() (string, error)) ([]string, error) {
+	if !f.MountHome {
+		return nil, nil
+	}
+	h, err := home()
+	if err != nil {
+		return nil, err
+	}
+	return []string{h}, nil
+}
+
 func ensureAdopted(f *config.File, dryRun bool) (*targetv1.Cluster, error) {
 	cfg, err := kube.ConfigForContext(f.AdoptKubeconfig, f.AdoptContext)
 	if err != nil {
@@ -464,11 +478,11 @@ func ensureKind(ctx context.Context, w *eventWriter, f *config.File, common *tar
 		if common.GetDryRun() || create == targetv1.Create_CREATE_NEVER {
 			return nil, status.Errorf(codes.NotFound, "kind cluster %s does not exist", base.Name)
 		}
-		home, herr := os.UserHomeDir()
-		if herr != nil {
-			return nil, herr
+		mounts, merr := createMounts(base, os.UserHomeDir)
+		if merr != nil {
+			return nil, merr
 		}
-		base.HostMounts = []string{home}
+		base.HostMounts = mounts
 	}
 	cl := cluster.New(base, kubeconfig)
 	if cerr := cl.Create(w); cerr != nil {

@@ -48,8 +48,9 @@ is always generated under `kind-aws`.
   kind-compose's `pkg/plugin`), served by the same binary when go-plugin's cookie is in its environment
   (`cmd/kind-aws`); published by `publish-plugin.yml` as `kind-compose/provider/kind-aws`. `Ensure`
   creates and installs from `clusterFile` (the file without its data services, so the cluster's own
-  instance stays empty) and mounts the home directory (`config.File.HostMounts`, never set by the
-  CLI). It never re-installs a cluster that has no `kind-aws-owner` record: one `kind-aws create` made
+  instance stays empty) and mounts the home directory only when the file asks (`mountHome:`,
+  `createMounts` → `config.File.HostMounts`, never set by the CLI): off by default, since it exposes
+  every file under it to the nodes. It never re-installs a cluster that has no `kind-aws-owner` record: one `kind-aws create` made
   would lose its own instance. `Install`/`Uninstall` are the services layer in the project's
   namespace. On a kind-aws cluster `Install` also makes the file's `podIdentity:` entries runtime
   associations (`podIdentityFor`), each with its own `S3Endpoint` (the one the entry names, another project's

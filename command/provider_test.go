@@ -604,3 +604,24 @@ func TestProvidedOffersMSKServerless(t *testing.T) {
 		t.Errorf("bootstrap = %q, want %q (and the compose output's value)", got, want)
 	}
 }
+
+// A cluster Ensure creates mounts nothing from this machine unless the file
+// asks with mountHome:, since a mount exposes every file under it to the
+// cluster's nodes; with it, the home directory, read from the given source.
+func TestEnsureMountsTheHomeDirectoryOnlyWhenAsked(t *testing.T) {
+	home := func() (string, error) { return "/home/someone", nil }
+	got, err := createMounts(&config.File{Name: "c"}, home)
+	if err != nil || len(got) != 0 {
+		t.Errorf("without mountHome: mounts %v (%v), want none", got, err)
+	}
+	got, err = createMounts(&config.File{Name: "c", MountHome: true}, home)
+	if err != nil || !slices.Equal(got, []string{"/home/someone"}) {
+		t.Errorf("with mountHome: mounts %v (%v), want the home directory", got, err)
+	}
+	if _, err = createMounts(
+		&config.File{MountHome: true},
+		func() (string, error) { return "", os.ErrNotExist },
+	); err == nil {
+		t.Error("an unknown home directory was not an error")
+	}
+}
