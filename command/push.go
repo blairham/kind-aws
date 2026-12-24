@@ -46,13 +46,16 @@ Usage: kind-aws push [options] <image>...
 func (c *PushCommand) Run(args []string) int {
 	rest, ok := c.Parse(c.Name(), true, nil, args)
 	if !ok {
-		return 1
+		return ExitUsage
 	}
 	if len(rest) == 0 {
 		return c.usage(c.Name(), "name at least one image")
 	}
 	f, cl, err := c.load()
 	if err != nil {
+		return c.result(err)
+	}
+	if err := c.requireCluster(cl); err != nil {
 		return c.result(err)
 	}
 	c.keepContext(ctx(), cl)

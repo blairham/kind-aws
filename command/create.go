@@ -72,7 +72,7 @@ Options:
 // Run implements cli.Command.
 func (c *CreateCommand) Run(args []string) int {
 	if _, ok := c.Parse(c.Name(), true, &c.opts, args); !ok {
-		return 1
+		return ExitUsage
 	}
 	f, cl, err := c.load()
 	if err != nil {
@@ -145,18 +145,14 @@ Options:
 // Run implements cli.Command.
 func (c *InstallCommand) Run(args []string) int {
 	if _, ok := c.Parse(c.Name(), true, &c.opts, args); !ok {
-		return 1
+		return ExitUsage
 	}
 	f, cl, err := c.load()
 	if err != nil {
 		return c.result(err)
 	}
-	ok, err := cl.Exists()
-	if err != nil {
+	if err := c.requireCluster(cl); err != nil {
 		return c.result(err)
-	}
-	if !ok {
-		return c.result(fmt.Errorf("kind cluster %s does not exist: run %s create", f.ClusterName(), c.appName()))
 	}
 	if err := cl.Create(c.Out); err != nil { // rewrites the kubeconfig
 		return c.result(err)

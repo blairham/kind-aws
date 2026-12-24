@@ -46,7 +46,7 @@ Usage: kind-aws delete [options]
 // Run implements cli.Command.
 func (c *DeleteCommand) Run(args []string) int {
 	if _, ok := c.Parse(c.Name(), true, nil, args); !ok {
-		return 1
+		return ExitUsage
 	}
 	f, cl, err := c.load()
 	if err != nil {
@@ -131,7 +131,7 @@ Options:
 func (c *LoadCommand) Run(args []string) int {
 	rest, ok := c.Parse(c.Name(), true, &c.opts, args)
 	if !ok {
-		return 1
+		return ExitUsage
 	}
 	if len(rest) == 0 {
 		return c.usage(c.Name(), "name at least one image")
@@ -139,6 +139,9 @@ func (c *LoadCommand) Run(args []string) int {
 	_, cl, err := c.load()
 	if err != nil {
 		return c.result(err)
+	}
+	if rerr := c.requireCluster(cl); rerr != nil {
+		return c.result(rerr)
 	}
 	c.keepContext(ctx(), cl)
 	var only []string
@@ -177,7 +180,7 @@ Usage: kind-aws kubeconfig [options]
 // Run implements cli.Command.
 func (c *KubeconfigCommand) Run(args []string) int {
 	if _, ok := c.Parse(c.Name(), true, nil, args); !ok {
-		return 1
+		return ExitUsage
 	}
 	_, cl, err := c.load()
 	if err != nil {
@@ -189,7 +192,15 @@ func (c *KubeconfigCommand) Run(args []string) int {
 }
 
 // VersionCommand prints the version.
-type VersionCommand struct{ Meta }
+type VersionCommand struct {
+	Meta
+	opts VersionOptions
+}
+
+// VersionOptions are version's options.
+type VersionOptions struct {
+	JSON bool `long:"json"`
+}
 
 // Name is the command's name.
 func (c *VersionCommand) Name() string { return cmdVersion }
@@ -198,12 +209,20 @@ func (c *VersionCommand) Name() string { return cmdVersion }
 func (c *VersionCommand) Synopsis() string { return "Print the version" }
 
 // Help implements cli.Command.
-func (c *VersionCommand) Help() string { return "Usage: kind-aws version" }
+func (c *VersionCommand) Help() string {
+	return "Usage: kind-aws version [options]\n\n  Print the version.\n\nOptions:\n" + jsonUsage
+}
 
 // Run implements cli.Command.
-func (c *VersionCommand) Run([]string) int {
+func (c *VersionCommand) Run(args []string) int {
+	if _, ok := c.Parse(c.Name(), false, &c.opts, args); !ok {
+		return ExitUsage
+	}
+	if c.opts.JSON {
+		return c.printJSON(versionJSON{Name: Name, Version: Version})
+	}
 	c.UI.Output(c.appName() + " " + Version)
-	return 0
+	return ExitOK
 }
 
 func splitFields(s string) []string { return strings.Fields(s) }

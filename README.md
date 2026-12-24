@@ -43,6 +43,23 @@ kind-aws status                                                                 
 kind-aws delete
 ```
 
+### From scripts
+
+`status`, `services status`, `version` and the `pod-identity` commands take `-json` and print their result as JSON
+on stdout. With `-json` a failure is printed there too, as `{"error": {"kind", "message", "exitCode"}}`, while the
+message still goes to stderr. Fields are only ever added.
+
+Every command exits with one of these codes, which never change meaning:
+
+| Code | Kind | Means |
+| --- | --- | --- |
+| 0 | | done |
+| 1 | `error` | failed, for a reason below that has no code of its own |
+| 2 | `usage` | the command line is wrong (unknown command or option, missing argument, options that do not go together); nothing was done |
+| 3 | `config` | `kind-aws.yml` is missing or invalid; nothing was done |
+| 4 | `not_found` | the cluster does not exist |
+| 5 | `unhealthy` | a check found a problem: `status` (a port does not reach the cluster) or `services status` (a stand-in is not ready, or a rewrite is missing) |
+
 ## Services in any cluster
 
 The data services (RDS, ElastiCache, MSK, S3) also install on their own into **any** cluster: a plain `kind create
@@ -120,7 +137,7 @@ kind-aws services uninstall -context kind-dev -namespace team-a
   `eks:DescribeAddon`, `eks:UpdateAddon` and `eks:DescribeUpdate`; updates use `--resolve-conflicts PRESERVE`.
   Without the option, install and status detect the add-on (it applies as field manager `eks`) and say how to keep
   the sections: update the add-on with `--resolve-conflicts PRESERVE`, and run `services install` again after an
-  update that rewrote it (`services status` exits 1 when a section is missing).
+  update that rewrote it (`services status` exits 5 when a section is missing).
 
 A kind-aws cluster's own data services are simply the default instance, in its `kind-aws` namespace with the
 cluster's CA; `kind-aws install` manages it, and the services commands refuse that namespace for install and

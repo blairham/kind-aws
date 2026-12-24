@@ -4,7 +4,6 @@
 package command
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -77,7 +76,7 @@ func podIdentityTargetUsage() string {
 // podIdentityClient is a client for the targeted cluster and its name.
 func (m *Meta) podIdentityClient(t PodIdentityTarget) (*kube.Client, string, error) {
 	if t.Cluster != "" && t.Context != "" {
-		return nil, "", errors.New("give -cluster or -context, not both")
+		return nil, "", usageError(errors.New("give -cluster or -context, not both"))
 	}
 	if t.Context != "" {
 		cfg, err := kube.ConfigForContext(m.general.Kubeconfig, t.Context)
@@ -101,6 +100,9 @@ func (m *Meta) podIdentityClient(t PodIdentityTarget) (*kube.Client, string, err
 			return nil, "", err
 		}
 		name, cl = f.Name, c
+	}
+	if err := m.requireCluster(cl); err != nil {
+		return nil, "", err
 	}
 	if err := m.ensureContext(ctx(), cl); err != nil {
 		return nil, "", err
@@ -137,15 +139,6 @@ func describe(clusterName, region string, a podidentity.Association) association
 	}
 }
 
-func (m *Meta) printJSON(v any) int {
-	b, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return m.result(err)
-	}
-	m.UI.Output(string(b))
-	return 0
-}
-
 // PodIdentityCreateOptions are pod-identity create's options.
 type PodIdentityCreateOptions struct {
 	PodIdentityTarget
@@ -163,7 +156,9 @@ func (o *PodIdentityCreateOptions) association() (config.Association, error) {
 	if o.File != "" {
 		if o.Namespace != "" || o.ServiceAccount != "" || o.RoleARN != "" ||
 			len(o.S3Read)+len(o.S3Write)+len(o.RDSConnect) > 0 {
-			return config.Association{}, errors.New("-f declares the whole association: give no other association flags")
+			return config.Association{}, usageError(
+				errors.New("-f declares the whole association: give no other association flags"),
+			)
 		}
 		b, err := os.ReadFile(filepath.Clean(o.File))
 		if err != nil {
@@ -245,8 +240,9 @@ Options:
 func (c *PodIdentityCreateCommand) Run(args []string) int {
 	rest, ok := c.Parse(c.Name(), true, &c.opts, args)
 	if !ok {
-		return 1
+		return ExitUsage
 	}
+	c.json = c.opts.JSON
 	if len(rest) > 0 {
 		return c.usage(c.Name(), "unexpected arguments: "+strings.Join(rest, " "))
 	}
@@ -318,8 +314,9 @@ Options:
 func (c *PodIdentityDeleteCommand) Run(args []string) int {
 	rest, ok := c.Parse(c.Name(), true, &c.opts, args)
 	if !ok {
-		return 1
+		return ExitUsage
 	}
+	c.json = c.opts.JSON
 	if len(rest) > 0 || c.opts.ID == "" {
 		return c.usage(c.Name(), "want -association-id")
 	}
@@ -390,8 +387,9 @@ Options:
 func (c *PodIdentityListCommand) Run(args []string) int {
 	rest, ok := c.Parse(c.Name(), true, &c.opts, args)
 	if !ok {
-		return 1
+		return ExitUsage
 	}
+	c.json = c.opts.JSON
 	if len(rest) > 0 {
 		return c.usage(c.Name(), "unexpected arguments: "+strings.Join(rest, " "))
 	}

@@ -45,6 +45,9 @@ func (m *Meta) adminKeys(ctx context.Context) (*config.File, *podidentity.Config
 	if err != nil {
 		return nil, nil, err
 	}
+	if rerr := m.requireCluster(cl); rerr != nil {
+		return nil, nil, rerr
+	}
 	m.keepContext(ctx, cl)
 	if f.S3 == nil {
 		return nil, nil, errors.New("kind-aws.yml has no s3: section")
@@ -92,8 +95,8 @@ func (m *Meta) s3Instance(ctx context.Context, o S3Target) (*kube.Client, *addon
 		return nil, nil, nil
 	}
 	if m.general.Config != "" {
-		return nil, nil, errors.New("give -c for a kind-aws cluster, or -context and -namespace for a services " +
-			"instance, not both")
+		return nil, nil, usageError(errors.New("give -c for a kind-aws cluster, or -context and -namespace for a services " +
+			"instance, not both"))
 	}
 	so := ServicesOptions{Kubeconfig: m.general.Kubeconfig, Context: o.Context, Namespace: o.Namespace}
 	kc, err := so.client()
@@ -155,7 +158,7 @@ Options:
 func (c *S3SyncCommand) Run(args []string) int {
 	rest, ok := c.Parse(c.Name(), true, &c.opts, args)
 	if !ok {
-		return 1
+		return ExitUsage
 	}
 	if len(rest) != 2 {
 		return c.usage(c.Name(), "want a directory and an s3://bucket/prefix URL")
@@ -250,7 +253,7 @@ Options:
 // Run implements cli.Command.
 func (c *S3EnvCommand) Run(args []string) int {
 	if _, ok := c.Parse(c.Name(), true, &c.opts, args); !ok {
-		return 1
+		return ExitUsage
 	}
 	_, s, err := c.s3Instance(ctx(), c.opts.S3Target)
 	if err != nil {

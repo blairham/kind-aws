@@ -73,11 +73,14 @@ Options:
 // Run implements cli.Command.
 func (c *TrustCommand) Run(args []string) int {
 	if _, ok := c.Parse(c.Name(), true, &c.opts, args); !ok {
-		return 1
+		return ExitUsage
 	}
 	f, cl, err := c.load()
 	if err != nil {
 		return c.result(err)
+	}
+	if rerr := c.requireCluster(cl); rerr != nil {
+		return c.result(rerr)
 	}
 	c.keepContext(ctx(), cl)
 	cfg, err := kube.Config(cl.Kubeconfig())

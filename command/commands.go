@@ -165,6 +165,16 @@ func RunAs(app string, args []string, in io.Reader, out, errOut io.Writer) int {
 			}
 		}
 	}
+	helped := false
+	for n, f := range commands {
+		commands[n] = func() (cli.Command, error) {
+			c, err := f()
+			if err != nil {
+				return nil, err
+			}
+			return helpAsUsage{Command: c, helped: &helped}, nil
+		}
+	}
 	args = hoistGlobals(args, commands)
 	c := &cli.CLI{
 		Name:           app,
@@ -179,7 +189,40 @@ func RunAs(app string, args []string, in io.Reader, out, errOut io.Writer) int {
 	code, err := c.Run()
 	if err != nil {
 		meta.UI.Error("Error executing CLI: " + err.Error())
-		return 1
+		return ExitError
+	}
+	return cliCode(code, helped)
+}
+
+// cliCode maps the codes hashicorp/cli makes up itself to kind-aws's: an
+// unknown command (127), and a command that asked for its help to be shown
+// because it was run without a subcommand (1), are usage errors.
+func cliCode(code int, helped bool) int {
+	switch {
+	case code == cliUnknownCommand:
+		return ExitUsage
+	case helped:
+		return ExitUsage
+	}
+	return code
+}
+
+// cliUnknownCommand is what hashicorp/cli returns for a command it does not
+// know.
+const cliUnknownCommand = 127
+
+// helpAsUsage records that a command returned cli.RunResultHelp (a parent
+// command run without a subcommand), which the library turns into code 1.
+type helpAsUsage struct {
+	cli.Command
+	helped *bool
+}
+
+// Run implements cli.Command.
+func (h helpAsUsage) Run(args []string) int {
+	code := h.Command.Run(args)
+	if code == cli.RunResultHelp {
+		*h.helped = true
 	}
 	return code
 }

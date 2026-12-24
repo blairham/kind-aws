@@ -720,7 +720,7 @@ Usage: kind-aws services status -context <ctx> -namespace <ns> [options]
   reach each stand-in from this machine through the API server. Works on a
   kind-aws cluster's own instance too (-namespace kind-aws).
 
-  Exits 1 when a stand-in is not ready, or when a name the instance
+  Exits 5 when a stand-in is not ready, or when a name the instance
   installed is missing from its CoreDNS section (as after an EKS add-on
   update overwrote the Corefile).
 
@@ -735,6 +735,10 @@ Options:
   -kubeconfig=<path>
     The kubeconfig holding the context. Defaults to KUBECONFIG's files, else
     ~/.kube/config, as kubectl reads them. It is only read.
+
+  -json
+    Print the result as JSON on stdout. A failure is printed there too, as
+    {"error": {"kind", "message", "exitCode"}}; the exit code is the same.
 ```
 
 ## services uninstall
@@ -790,8 +794,14 @@ Usage: kind-aws status [options]
   A port lost that way stays lost after the other process exits: free it,
   then restart the Service's proxy container (each problem names it).
 
-  Exits 1 when a port does not reach the cluster. create and install make
+  Exits 5 when a port does not reach the cluster. create and install make
   the same check and warn; run this after adding Services of your own.
+
+Options:
+
+  -json
+    Print the result as JSON on stdout. A failure is printed there too, as
+    {"error": {"kind", "message", "exitCode"}}; the exit code is the same.
 
 General Options:
 
@@ -863,5 +873,13 @@ General Options:
 Print the version.
 
 ```text
-Usage: kind-aws version
+Usage: kind-aws version [options]
+
+  Print the version.
+
+Options:
+
+  -json
+    Print the result as JSON on stdout. A failure is printed there too, as
+    {"error": {"kind", "message", "exitCode"}}; the exit code is the same.
 ```

@@ -231,6 +231,11 @@ is always generated under `kind-aws`.
 
 ## Conventions
 
+- **Exit codes and `-json` are an interface** (`command/exit.go`, `command/report.go`): a failure goes through
+  `Meta.result`, which takes its code from the error (`usageError`, `configError`, `notFoundError`,
+  `unhealthyError`; anything else is 1), and a code never changes meaning (`TestExitCodesAreStable`): a new kind
+  of failure gets a new code. A command that reaches a kind-aws cluster calls `requireCluster` first. A `-json`
+  shape only ever gains fields; a command given `-json` sets `Meta.json`, so its failures are JSON on stdout too.
 - **The services commands take an explicit `-context`** and build their client with `kube.ConfigForContext`: they
   never read the current context, never write a kubeconfig, and never call `ensureContext` (the cluster is not
   kind-aws's).

@@ -5,6 +5,7 @@ package command
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -24,6 +25,9 @@ type Meta struct {
 	Err     io.Writer
 	general GeneralOptions
 	app     string
+	// json is set by a command given -json: a failure is then also printed
+	// on stdout, as JSON (errorJSON).
+	json bool
 }
 
 // appName is the name the user typed (Name or its alias), Name when unset.
@@ -106,7 +110,7 @@ func normaliseFlags(args []string) []string {
 func (m *Meta) load() (*config.File, *cluster.Cluster, error) {
 	f, err := config.Load(m.general.Config)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, configError(err)
 	}
 	kc := m.general.Kubeconfig
 	if kc == "" {
@@ -141,17 +145,24 @@ func (m *Meta) keepContext(ctx context.Context, cl contextEnsurer) {
 // result turns an error into an exit code.
 func (m *Meta) result(err error) int {
 	if err == nil {
-		return 0
+		return ExitOK
 	}
 	m.UI.Error("Error: " + err.Error())
-	return 1
+	if m.json {
+		m.printJSON(newErrorJSON(err))
+	}
+	code, _ := exitCodeOf(err)
+	return code
 }
 
 // usage prints a wrong-arguments error with a pointer to the help.
 func (m *Meta) usage(name, msg string) int {
 	m.UI.Error(msg)
 	m.UI.Error(fmt.Sprintf("For additional help try '%s %s -help'", m.appName(), name))
-	return 1
+	if m.json {
+		m.printJSON(newErrorJSON(usageError(errors.New(msg))))
+	}
+	return ExitUsage
 }
 
 // helpText trims a command's help and adds the general options block where

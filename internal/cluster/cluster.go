@@ -68,6 +68,9 @@ func DefaultKubeconfig(name string) string {
 // Kubeconfig is the path of the cluster's kubeconfig.
 func (c *Cluster) Kubeconfig() string { return c.kubeconfig }
 
+// Name is the kind cluster's name.
+func (c *Cluster) Name() string { return c.f.ClusterName() }
+
 // Exists reports whether the kind cluster exists.
 func (c *Cluster) Exists() (bool, error) {
 	names, err := c.provider.List()

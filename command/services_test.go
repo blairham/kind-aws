@@ -40,7 +40,7 @@ clusters: [{name: here, cluster: {server: "https://127.0.0.1:1"}}]
 	} {
 		var out, errOut bytes.Buffer
 		code := RunCustom(args, nil, &out, &errOut)
-		if code != 1 || !strings.Contains(errOut.String(), "-context is required") {
+		if code != ExitUsage || !strings.Contains(errOut.String(), "-context is required") {
 			t.Errorf("%v: code %d, %s", args, code, errOut.String())
 		}
 	}
@@ -86,7 +86,13 @@ func TestS3InstanceOptions(t *testing.T) {
 		{"-local-port is for a services instance", []string{"s3", "env", "-local-port", "9000"}},
 	} {
 		var errOut bytes.Buffer
-		if code := RunCustom(c.args, nil, &bytes.Buffer{}, &errOut); code != 1 || !strings.Contains(errOut.String(), c.want) {
+		if code := RunCustom(
+			c.args,
+			nil,
+			&bytes.Buffer{},
+			&errOut,
+		); code != ExitUsage ||
+			!strings.Contains(errOut.String(), c.want) {
 			t.Errorf("%v: code %d, %s", c.args, code, errOut.String())
 		}
 	}
