@@ -60,6 +60,9 @@ is always generated under `kind-aws`.
   key otherwise comes only with the first association and its S3 would never verify sessions (#124). The
   associations it made are the `kind-aws-project` ConfigMap's `associations` (`addons.ReplaceRuntime`).
   An upgrade re-installs from the cluster's saved file (`installedOr`), never the joining project's.
+  The kind handle's `registry_push` (`registryPush`, kind-compose#121) maps each `ecr.registries` name to
+  `RegistryHost()`, only with `ecr:`, so kind-compose pushes a `registry:` that keeps the ECR name to the
+  stand-in; the nodes' `hosts.toml` already resolve that name there.
   Ownership (`otherUsers`) is recomputed from the cluster on every `Ensure` and `Delete`, never trusted
   from the handle. A file with `context:` is services-only (`config.File.Adopted`),
   and `config.Load` refuses it.

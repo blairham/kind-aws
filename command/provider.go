@@ -519,8 +519,26 @@ func kindHandle(base *config.File, kubeconfig string, rec *corev1.ConfigMap, oth
 		Kubeconfig: kubeconfig,
 		Context:    base.Context(),
 		Ownership:  ownership,
-		Handle:     &targetv1.Cluster_Kind{Kind: &targetv1.KindHandle{Name: base.Name, Mounts: mounts}},
+		Handle: &targetv1.Cluster_Kind{Kind: &targetv1.KindHandle{
+			Name: base.Name, Mounts: mounts, RegistryPush: registryPush(base),
+		}},
 	}
+}
+
+// registryPush maps each ECR registry the nodes pull from the stand-in to
+// the stand-in's address on this machine (kind-compose#121), so a project
+// whose registry: is its EKS value pushes local builds to the stand-in, not
+// to real ECR, while its pods keep the ECR name the node mirror resolves.
+// Without ecr: there is no stand-in and no map.
+func registryPush(f *config.File) map[string]string {
+	if f.ECR == nil || len(f.ECR.Registries) == 0 {
+		return nil
+	}
+	push := make(map[string]string, len(f.ECR.Registries))
+	for _, r := range f.ECR.Registries {
+		push[r] = f.RegistryHost()
+	}
+	return push
 }
 
 // joinCluster records the project as a user of a cluster Ensure created, and
