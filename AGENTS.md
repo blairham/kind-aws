@@ -71,7 +71,8 @@ is always generated under `kind-aws`.
   last one out deletes it and anyone earlier succeeds and leaves it running. The creator is a user by its
   user key only. `Uninstall` does not touch the record. No record, or an adopting file: never deleted.
   An upgrade re-installs the saved file whole (`installedOr`), so a taken-over cluster keeps its own
-  instance's data services. A file with `context:` is services-only (`config.File.Adopted`),
+  instance's data services. `up` on an existing cluster warns naming each cluster section of the file that
+  differs from the installed config, and whose config it runs (`warnClusterDrift`, #128): those are never applied. A file with `context:` is services-only (`config.File.Adopted`),
   and `config.Load` refuses it.
 - `internal/cluster` — kind cluster creation (node groups → workers with labels and kubeadm taints) and image loading.
 - `internal/addons` — every add-on's objects, applied with server-side apply (field manager `kind-aws`). Every data

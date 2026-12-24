@@ -494,6 +494,9 @@ func ensureKind(ctx context.Context, w *eventWriter, f *config.File, common *tar
 			return nil, err
 		}
 	}
+	if exists {
+		warnClusterDrift(ctx, w, host, base, rec)
+	}
 	if rec != nil && !common.GetDryRun() {
 		if jerr := joinCluster(ctx, w, host, rec, common, base, cl, !exists); jerr != nil {
 			return nil, jerr

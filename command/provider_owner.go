@@ -185,3 +185,34 @@ func readOwner(ctx context.Context, host *kube.Client) (*corev1.ConfigMap, bool,
 	}
 	return rec, true, nil
 }
+
+// warnClusterDrift warns when the file's cluster sections differ from what
+// an existing cluster was installed with (#128). Joining never applies them:
+// the cluster keeps the config it was created with, and an upgrade
+// re-installs that one (installedOr), so with several projects each carrying
+// a copy of the cluster sections, a change to one copy would otherwise
+// silently do nothing. A cluster with no recorded install says nothing here.
+func warnClusterDrift(ctx context.Context, w io.Writer, host *kube.Client, base *config.File, rec *corev1.ConfigMap) {
+	saved, err := addons.InstalledConfig(ctx, host)
+	if err != nil {
+		return
+	}
+	diff, err := clusterSectionsDiffer(saved, base)
+	if err != nil || len(diff) == 0 {
+		return
+	}
+	output.Progress(w, "warning: kind cluster %s runs the cluster config %s; this file's %s differ and are not applied",
+		base.Name, installedBy(rec), strings.Join(diff, ", "))
+}
+
+// installedBy says whose cluster config a cluster runs, from its record.
+func installedBy(rec *corev1.ConfigMap) string {
+	switch {
+	case rec == nil:
+		return "kind-aws create installed"
+	case rec.Data[ownerOrigin] == originTakeOwnership:
+		return "kind-aws create installed (taken over by " + rec.Data[ownerCreator] + ")"
+	default:
+		return "of " + rec.Data[ownerCreator] + ", which created it"
+	}
+}
