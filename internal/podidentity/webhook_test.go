@@ -75,7 +75,7 @@ func TestInjectKeepsAContainersOwnSTSEndpoint(t *testing.T) {
 }
 
 // A request cannot break the webhook's log line with what it says, whether
-// the pod is mutated or admitted unchanged for an error: every value it controls carries a line
+// the pod is mutated or refused for an error: every value it controls carries a line
 // break here, and the log must stay one line (CodeQL go/log-injection, #70).
 func TestARequestCannotForgeALogEntry(t *testing.T) {
 	const forged = "x\nwebhook: forged entry"
@@ -92,7 +92,7 @@ func TestARequestCannotForgeALogEntry(t *testing.T) {
 		want string
 	}{
 		"mutated": {want: "role arn:r"},
-		"failed":  {err: errors.New(forged), want: "admitted unchanged"},
+		"failed":  {err: errors.New(forged), want: "(refused)"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			body, err := json.Marshal(admissionv1.AdmissionReview{Request: &admissionv1.AdmissionRequest{
@@ -156,5 +156,54 @@ func TestInjectUsesTheAssociationsSTSEndpoint(t *testing.T) {
 		if got := envOf(pod.Spec.Containers[0])["AWS_ENDPOINT_URL_STS"]; got != tc.want {
 			t.Errorf("association %+v: AWS_ENDPOINT_URL_STS = %q, want %q", tc.a, got, tc.want)
 		}
+	}
+}
+
+// A pod the webhook cannot decide on is refused, never admitted unchanged: it
+// may have an association, and started without it, it would run with no
+// identity (or another credential source) and fail far from the cause. A pod
+// it can decide on, with no association, is admitted as it is.
+func TestAWebhookErrorRefusesThePod(t *testing.T) {
+	pod, err := json.Marshal(&corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "app", Namespace: "team"},
+		Spec:       corev1.PodSpec{Containers: []corev1.Container{{Name: "app"}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		err     error
+		allowed bool
+	}{
+		"config unreadable": {err: errors.New("secrets \"pod-identity\" is forbidden"), allowed: false},
+		"no association":    {allowed: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			body, err := json.Marshal(admissionv1.AdmissionReview{Request: &admissionv1.AdmissionRequest{
+				UID: "1", Namespace: "team", Object: runtime.RawExtension{Raw: pod},
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			h := &Webhook{
+				Log:    log.New(&bytes.Buffer{}, "", 0),
+				Config: func(context.Context) (*Config, error) { return &Config{}, c.err },
+			}
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/mutate", bytes.NewReader(body)))
+			var out admissionv1.AdmissionReview
+			if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+				t.Fatalf("response: %v\n%s", err, w.Body.String())
+			}
+			if out.Response == nil || out.Response.UID != "1" {
+				t.Fatalf("no response for the request: %s", w.Body.String())
+			}
+			if out.Response.Allowed != c.allowed {
+				t.Errorf("allowed = %v, want %v", out.Response.Allowed, c.allowed)
+			}
+			if !c.allowed && (out.Response.Result == nil || !strings.Contains(out.Response.Result.Message, "forbidden")) {
+				t.Errorf("the refusal does not say why: %+v", out.Response.Result)
+			}
+		})
 	}
 }

@@ -42,8 +42,8 @@ const (
 	// TLSDir holds the webhook's serving certificate.
 	TLSDir = configMount + "/tls"
 	// webhookReplicas keeps one webhook serving while another rolls: with
-	// failurePolicy Ignore, a pod admitted while none answers gets no identity
-	// (kind-aws#64).
+	// failurePolicy Fail, a pod created while none answers is refused until
+	// one does (kind-aws#64).
 	webhookReplicas = 2
 	// webhookDrainSeconds is how long a terminating webhook keeps serving, so
 	// the API server stops routing to it before it stops answering.
@@ -84,8 +84,8 @@ func podIdentity(
 	if err := applySTS(ctx, w, c, DefaultInstance(), servicePrincipals(f), cfg.SessionKey); err != nil {
 		return err
 	}
-	// The webhook configuration last, once its Service exists: with
-	// failurePolicy Ignore, pods created before it is ready get no identity.
+	// The webhook configuration last, once its Service answers: with
+	// failurePolicy Fail, pods created before it is ready would be refused.
 	if err := c.WaitDeployment(ctx, Namespace, webhookName, 3*time.Minute); err != nil {
 		return err
 	}
@@ -312,8 +312,11 @@ func agentDaemonSet(o Options) *appsv1.DaemonSet {
 	}
 }
 
+// mutatingWebhook fails closed: a pod the webhook cannot answer for is
+// refused, never started without the identity its association gives it. Its
+// own namespace and kube-system are left out, so the webhook can always start.
 func mutatingWebhook(caBundle []byte) *admissionregv1.MutatingWebhookConfiguration {
-	ignore := admissionregv1.Ignore
+	fail := admissionregv1.Fail
 	none := admissionregv1.SideEffectClassNone
 	path := "/mutate"
 	port := int32(443)
@@ -338,7 +341,7 @@ func mutatingWebhook(caBundle []byte) *admissionregv1.MutatingWebhookConfigurati
 				Key: "kubernetes.io/metadata.name", Operator: metav1.LabelSelectorOpNotIn,
 				Values: []string{Namespace, "kube-system"},
 			}}},
-			FailurePolicy:      &ignore,
+			FailurePolicy:      &fail,
 			SideEffects:        &none,
 			TimeoutSeconds:     &timeout,
 			ReinvocationPolicy: &never,
