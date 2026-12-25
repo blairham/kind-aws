@@ -13,6 +13,8 @@ import (
 
 	kpcluster "github.com/blairham/cluster-providers/cluster"
 	"github.com/blairham/cluster-providers/existing"
+	"github.com/blairham/cluster-providers/k3s"
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -20,6 +22,7 @@ import (
 
 	"github.com/blairham/kind-aws/addons"
 	"github.com/blairham/kind-aws/addons/config"
+	"github.com/blairham/kind-aws/addons/kube"
 	"github.com/blairham/kind-aws/addons/stack"
 )
 
@@ -62,7 +65,85 @@ func TestClusterAddonOnPlainKind(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = s.Close() }()
+	roundTrip(ctx, t, s, cs, name)
+}
 
+// The cluster add-on on a k3s cluster made by cluster-providers' k3s
+// provider: the same round trip as on plain kind, beside what k3s ships
+// (its own metrics-server, which the add-on uses and leaves, and CoreDNS's
+// coredns-custom extension point). Part of the nightly grid.
+func TestClusterAddonOnK3s(t *testing.T) {
+	e := setup(t)
+	if os.Getenv("KIND_AWS_E2E_GRID") != "1" {
+		t.Skip("set KIND_AWS_E2E_GRID=1 for the nightly grid")
+	}
+	const name = "kae2e-k3s"
+	p, err := k3s.New(
+		k3s.Options{},
+		kpcluster.Settings{Owner: "kind-aws-e2e", StateDir: filepath.Join(e.dir, "k3s-state")},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := kpcluster.Ref{Name: name}
+	t.Cleanup(func() {
+		if derr := p.Delete(context.Background(), ref); derr != nil {
+			t.Errorf("deleting the k3s cluster: %v", derr)
+		}
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Minute)
+	defer cancel()
+	if _, err = p.Ensure(ctx, kpcluster.Request{Ref: ref}); err != nil {
+		t.Fatalf("making the k3s cluster: %v", err)
+	}
+	// What a provider does for its own cluster; anywhere else the node
+	// pulls a released image.
+	if _, code := e.run(t, 5*time.Minute, "sh", "-c",
+		"docker save kind-aws:dev | docker exec -i k3s-"+name+" ctr -n k8s.io images import -"); code != 0 {
+		t.Fatalf("loading the image into k3s: exit %d", code)
+	}
+	s, err := p.Open(ctx, ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	cfg, err := kpcluster.RESTConfig(ctx, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs, err := kubernetes.NewForConfig(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dumpOnFailure(t, cs)
+
+	// k3s deploys its packaged components just after its node is ready;
+	// the add-on is installed beside them, as on any running cluster.
+	var ms *appsv1.Deployment
+	for ms == nil {
+		if ms, err = cs.AppsV1().Deployments("kube-system").Get(ctx, "metrics-server", metav1.GetOptions{}); err != nil {
+			if !apierrors.IsNotFound(err) || ctx.Err() != nil {
+				t.Fatalf("waiting for k3s's metrics-server: %v", err)
+			}
+			ms = nil
+			time.Sleep(2 * time.Second)
+		}
+	}
+
+	roundTrip(ctx, t, s, cs, name)
+
+	d, err := cs.AppsV1().Deployments("kube-system").Get(ctx, "metrics-server", metav1.GetOptions{})
+	if err != nil || kube.AppliedByKindAWS(d) || d.UID != ms.UID {
+		t.Errorf("k3s's metrics-server after the round trip: %v (kind-aws's: %t); want k3s's own, untouched",
+			err, err == nil && kube.AppliedByKindAWS(d))
+	}
+}
+
+// roundTrip installs the cluster add-on on a cluster kind-aws did not make,
+// checks what it gives a pod, and uninstalls it back to nothing of
+// kind-aws's.
+func roundTrip(ctx context.Context, t *testing.T, s kpcluster.Session, cs kubernetes.Interface, name string) {
+	t.Helper()
 	withECR := parseCluster(t, name+"\necr: {registries: [111122223333.dkr.ecr.us-east-1.amazonaws.com]}\n")
 	var unsupported *kpcluster.UnsupportedError
 	if _, refused := addons.Cluster(addons.ClusterOptions{File: withECR, Image: "kind-aws:dev"}).
@@ -156,11 +237,13 @@ func leftovers(ctx context.Context, t *testing.T, cs kubernetes.Interface) {
 	if l, err := cs.StorageV1().StorageClasses().List(ctx, sel); err != nil || len(l.Items) > 0 {
 		t.Errorf("storage classes are left: %d (%v)", len(l.Items), err)
 	}
-	if _, err := cs.AppsV1().
-		Deployments("kube-system").
-		Get(ctx, "metrics-server", metav1.GetOptions{}); !apierrors.IsNotFound(
-		err,
-	) {
-		t.Errorf("kind-aws's metrics-server is left (%v)", err)
+	// A cluster's own metrics-server (k3s ships one) is not a leftover.
+	d, err := cs.AppsV1().Deployments("kube-system").Get(ctx, "metrics-server", metav1.GetOptions{})
+	switch {
+	case apierrors.IsNotFound(err):
+	case err != nil:
+		t.Errorf("looking for metrics-server: %v", err)
+	case kube.AppliedByKindAWS(d):
+		t.Error("kind-aws's metrics-server is left")
 	}
 }

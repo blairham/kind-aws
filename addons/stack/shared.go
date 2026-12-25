@@ -81,24 +81,27 @@ func clusterResourceNamespace(d *appsv1.Deployment) string {
 const metricsAPI = "metrics.k8s.io/v1beta1"
 
 // shouldInstallMetricsServer reports whether install applies kind-aws's
-// metrics-server: when the cluster serves no metrics API, or the
-// metrics-server it runs is kind-aws's.
+// metrics-server: when kube-system/metrics-server is kind-aws's, or when
+// there is none and the cluster serves no metrics API. The Deployment is
+// looked at first: a cluster's own copy (k3s ships one under that name)
+// exists before its API is registered, and applying over it in that window
+// would take it over.
 func shouldInstallMetricsServer(ctx context.Context, c *kube.Client) (bool, error) {
-	_, err := c.CS.Discovery().ServerResourcesForGroupVersion(metricsAPI)
+	d, err := c.CS.AppsV1().Deployments(metricsServerNamespace).Get(ctx, metricsServerName, metav1.GetOptions{})
+	switch {
+	case err == nil:
+		return kube.AppliedByKindAWS(d), nil
+	case !apierrors.IsNotFound(err):
+		return false, fmt.Errorf("looking for a metrics server: %w", err)
+	}
+	_, err = c.CS.Discovery().ServerResourcesForGroupVersion(metricsAPI)
 	switch {
 	case apierrors.IsNotFound(err):
 		return true, nil
 	case err != nil:
 		return false, fmt.Errorf("looking for a metrics server: %w", err)
 	}
-	d, err := c.CS.AppsV1().Deployments(metricsServerNamespace).Get(ctx, metricsServerName, metav1.GetOptions{})
-	switch {
-	case apierrors.IsNotFound(err):
-		return false, nil
-	case err != nil:
-		return false, fmt.Errorf("looking for a metrics server: %w", err)
-	}
-	return kube.AppliedByKindAWS(d), nil
+	return false, nil
 }
 
 // certManagerIsKindAWSs reports whether the cluster runs a cert-manager

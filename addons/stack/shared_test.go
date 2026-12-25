@@ -115,6 +115,9 @@ func TestMetricsServerIsInstalledOnlyWhenNoneOrKindAWSs(t *testing.T) {
 			deployment(metricsServerNamespace, metricsServerName, kube.FieldManager, nil)), install: true},
 		"k3s's": {c: clusterWith(t, []string{metricsAPI},
 			deployment(metricsServerNamespace, metricsServerName, "deploy@k3s-server", nil))},
+		// A new k3s server: its copy is deployed, its API not yet registered.
+		"k3s's, before its API is served": {c: clusterWith(t, nil,
+			deployment(metricsServerNamespace, metricsServerName, "deploy@k3s-server", nil))},
 		"another, named otherwise": {c: clusterWith(t, []string{metricsAPI},
 			deployment("monitoring", "prometheus-adapter", "helm", nil))},
 	} {
