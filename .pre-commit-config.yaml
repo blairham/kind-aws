@@ -32,10 +32,14 @@ repos:
     hooks:
       # Runs the formatters configured in .golangci.yml.
       - id: golangci-lint-fmt
+        args: [./..., ./addons/...]
       # `--new-from-rev HEAD`: reports what you just wrote, not the backlog.
       # CI runs this same hook through go-pre-commit's pre-commit-ci, which
       # stages the change on its merge base, so HEAD there is the merge base.
       - id: golangci-lint
+        # go.work joins the modules, but `./...` still stops at the root one,
+        # so each is named.
+        args: [./..., ./addons/...]
 
   # Go housekeeping.
   - repo: https://github.com/TekWizely/pre-commit-golang
