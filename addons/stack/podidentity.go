@@ -118,7 +118,7 @@ func podIdentityObjects(o Options, cfgJSON []byte, tls map[string][]byte) []runt
 			ObjectMeta: metav1.ObjectMeta{Name: "kind-aws:" + agentName, Labels: lbl},
 			RoleRef: rbacv1.RoleRef{
 				APIGroup: "rbac.authorization.k8s.io",
-				Kind:     "ClusterRole",
+				Kind:     kindClusterRole,
 				Name:     "kind-aws:" + agentName,
 			},
 			Subjects: []rbacv1.Subject{{Kind: "ServiceAccount", Name: agentName, Namespace: Namespace}},
@@ -136,7 +136,7 @@ func podIdentityObjects(o Options, cfgJSON []byte, tls map[string][]byte) []runt
 		&rbacv1.ClusterRoleBinding{
 			ObjectMeta: metav1.ObjectMeta{Name: "kind-aws:" + webhookName + "-ca", Labels: lbl},
 			RoleRef: rbacv1.RoleRef{
-				APIGroup: "rbac.authorization.k8s.io", Kind: "ClusterRole", Name: "kind-aws:" + webhookName + "-ca",
+				APIGroup: "rbac.authorization.k8s.io", Kind: kindClusterRole, Name: "kind-aws:" + webhookName + "-ca",
 			},
 			Subjects: []rbacv1.Subject{{Kind: "ServiceAccount", Name: webhookName, Namespace: Namespace}},
 		},

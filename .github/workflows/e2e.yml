@@ -87,7 +87,7 @@ jobs:
     name: services on plain kind (amd64)
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -104,8 +104,9 @@ jobs:
           GOBIN="$bin" go install "sigs.k8s.io/kind@$KIND_VERSION"
           echo "$bin" >> "$GITHUB_PATH"
 
-      - name: Build the binary
-        run: make build
+      # The cluster add-on's test loads kind-aws:dev into its cluster.
+      - name: Build the binary and the image
+        run: make build image
 
       - name: Run the grid
         env:
@@ -113,8 +114,9 @@ jobs:
           KIND_AWS_E2E_GRID: '1'
         run: |
           set -euo pipefail
-          go test ./e2e -run '^TestServicesOnPlainKind$' -count=1 -v -timeout 35m 2>&1 | tee "$RUNNER_TEMP/e2e.log"
+          go test ./e2e -run '^(TestServicesOnPlainKind|TestClusterAddonOnPlainKind)$' -count=1 -v -timeout 55m 2>&1 | tee "$RUNNER_TEMP/e2e.log"
           grep -q '^--- PASS: TestServicesOnPlainKind ' "$RUNNER_TEMP/e2e.log"
+          grep -q '^--- PASS: TestClusterAddonOnPlainKind ' "$RUNNER_TEMP/e2e.log"
 
       - name: Show what is left when it fails
         if: failure()

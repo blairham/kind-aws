@@ -90,7 +90,7 @@ func albObjects(f *config.File, o Options) []runtimeObject {
 		},
 		&rbacv1.ClusterRoleBinding{
 			ObjectMeta: metav1.ObjectMeta{Name: role, Labels: lbl},
-			RoleRef:    rbacv1.RoleRef{APIGroup: rbacGroup, Kind: "ClusterRole", Name: role},
+			RoleRef:    rbacv1.RoleRef{APIGroup: rbacGroup, Kind: kindClusterRole, Name: role},
 			Subjects:   []rbacv1.Subject{{Kind: subjectSA, Name: ALBName, Namespace: Namespace}},
 		},
 		// Its own Service only: the router writes no other.

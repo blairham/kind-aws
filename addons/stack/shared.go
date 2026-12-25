@@ -100,3 +100,32 @@ func shouldInstallMetricsServer(ctx context.Context, c *kube.Client) (bool, erro
 	}
 	return kube.AppliedByKindAWS(d), nil
 }
+
+// certManagerIsKindAWSs reports whether the cluster runs a cert-manager
+// controller that kind-aws applied: what Uninstall may remove.
+func certManagerIsKindAWSs(ctx context.Context, c *kube.Client) (bool, error) {
+	ds, err := c.CS.AppsV1().Deployments(metav1.NamespaceAll).List(ctx,
+		metav1.ListOptions{LabelSelector: certManagerController})
+	if err != nil {
+		return false, fmt.Errorf("looking for cert-manager's controller: %w", err)
+	}
+	for i := range ds.Items {
+		if kube.AppliedByKindAWS(&ds.Items[i]) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// metricsServerIsKindAWSs reports whether the cluster runs the
+// metrics-server kind-aws applied: what Uninstall may remove.
+func metricsServerIsKindAWSs(ctx context.Context, c *kube.Client) (bool, error) {
+	d, err := c.CS.AppsV1().Deployments(metricsServerNamespace).Get(ctx, metricsServerName, metav1.GetOptions{})
+	switch {
+	case apierrors.IsNotFound(err):
+		return false, nil
+	case err != nil:
+		return false, fmt.Errorf("looking for a metrics server: %w", err)
+	}
+	return kube.AppliedByKindAWS(d), nil
+}
