@@ -165,6 +165,8 @@ func envOf(p *corev1.Pod) map[string]string {
 }
 
 const clusterFile = `name: kae2e
+loadBalancer:
+  alb: {}
 nodeGroups:
   - name: default
     count: 2
@@ -257,6 +259,14 @@ func TestKindAWSCluster(t *testing.T) {
 	}
 
 	e.kindAWS(t, 2*time.Minute, "status", "-c", file)
+
+	// A second install knows cert-manager and metrics-server are kind-aws's
+	// own (its field manager applied them) and upgrades them, rather than
+	// mistaking them for the cluster's and leaving them alone.
+	reinstall := e.kindAWS(t, 15*time.Minute, "install", "-c", file)
+	if !strings.Contains(reinstall, "applying cert-manager") || strings.Contains(reinstall, "using the cluster's") {
+		t.Errorf("a re-install did not re-apply kind-aws's own cert-manager and metrics-server:\n%s", reinstall)
+	}
 
 	// Pod Identity fails closed: with no webhook answering, a new pod is
 	// refused rather than started without its identity.
