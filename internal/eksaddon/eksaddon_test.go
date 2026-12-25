@@ -14,11 +14,11 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/eks"
 	"github.com/aws/aws-sdk-go-v2/service/eks/types"
 
-	"github.com/blairham/kind-aws/internal/addons"
+	"github.com/blairham/kind-aws/addons/stack"
 )
 
 // The add-on is what services install keeps the sections in.
-var _ addons.CorefileStore = (*CoreDNS)(nil)
+var _ stack.CorefileStore = (*CoreDNS)(nil)
 
 // fakeEKS is one cluster's coredns add-on, as the EKS API answers it.
 type fakeEKS struct {

@@ -21,11 +21,11 @@ import (
 
 	"k8s.io/client-go/dynamic"
 
-	"github.com/blairham/kind-aws/internal/addons"
-	"github.com/blairham/kind-aws/internal/alb"
-	"github.com/blairham/kind-aws/internal/kube"
+	"github.com/blairham/kind-aws/addons/alb"
+	"github.com/blairham/kind-aws/addons/kube"
+	"github.com/blairham/kind-aws/addons/podidentity"
+	"github.com/blairham/kind-aws/addons/stack"
 	"github.com/blairham/kind-aws/internal/lb"
-	"github.com/blairham/kind-aws/internal/podidentity"
 	"github.com/blairham/kind-aws/internal/s3sync"
 )
 
@@ -114,7 +114,7 @@ func (c *WebhookCommand) Run(args []string) int {
 		if kerr != nil {
 			return c.result(kerr)
 		}
-		wh.TrustImage, wh.CAs = c.opts.TrustImage, podidentity.SecretCAs(kc.CS, addons.CertManagerNamespace, addons.CASecret)
+		wh.TrustImage, wh.CAs = c.opts.TrustImage, podidentity.SecretCAs(kc.CS, stack.CertManagerNamespace, stack.CASecret)
 	}
 	mux.Handle("/mutate", wh)
 	var lc net.ListenConfig

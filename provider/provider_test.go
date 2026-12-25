@@ -22,11 +22,11 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes/fake"
 
-	"github.com/blairham/kind-aws/internal/addons"
-	"github.com/blairham/kind-aws/internal/config"
-	"github.com/blairham/kind-aws/internal/kube"
+	"github.com/blairham/kind-aws/addons/config"
+	"github.com/blairham/kind-aws/addons/kube"
+	"github.com/blairham/kind-aws/addons/podidentity"
+	"github.com/blairham/kind-aws/addons/stack"
 	"github.com/blairham/kind-aws/internal/lifecycle"
-	"github.com/blairham/kind-aws/internal/podidentity"
 )
 
 // fakeBackend is kind and docker in memory: each cluster is a fake API
@@ -90,8 +90,8 @@ func (b *fakeBackend) Install(ctx context.Context, f *config.File, _, image stri
 	if err != nil {
 		return err
 	}
-	_, err = b.clusters[f.ClusterName()].CoreV1().Secrets(addons.Namespace).Create(ctx, &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: addons.ClusterConfigSecret, Namespace: addons.Namespace},
+	_, err = b.clusters[f.ClusterName()].CoreV1().Secrets(stack.Namespace).Create(ctx, &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: stack.ClusterConfigSecret, Namespace: stack.Namespace},
 		Data:       map[string][]byte{"config.json": raw},
 	}, metav1.CreateOptions{})
 	return err

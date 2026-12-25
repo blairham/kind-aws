@@ -29,4 +29,6 @@ jobs:
     with:
       os: '["ubuntu-latest", "macos-latest"]'
       # The kind-aws binary with its release ldflags, then everything else.
-      build-command: make build && go build ./... && go vet ./...
+      build-command: make build vet && go build ./... && (cd addons && go build ./...)
+      # Both modules (Makefile MODULES).
+      test-command: make test

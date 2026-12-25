@@ -3,7 +3,7 @@
 
 package command
 
-import "github.com/blairham/kind-aws/internal/addons"
+import "github.com/blairham/kind-aws/addons/stack"
 
 // The shapes -json prints. Fields are only ever added: a script that reads
 // one keeps working with a later kind-aws.
@@ -75,7 +75,7 @@ type servicesS3JSON struct {
 // servicesReport is the instance as services status reports it. It is not
 // ready when a stand-in is not, or when a name the instance installed is
 // missing from its CoreDNS section.
-func servicesReport(kubeContext, ns string, s *addons.Status) servicesStatusJSON {
+func servicesReport(kubeContext, ns string, s *stack.Status) servicesStatusJSON {
 	r := servicesStatusJSON{
 		Namespace: ns, Context: kubeContext, Warning: s.EKSWarning, Ready: true,
 		StandIns: []standInJSON{}, Rewrites: append([]string{}, s.Section...), Missing: []string{},

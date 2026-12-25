@@ -15,11 +15,11 @@ import (
 	"github.com/hashicorp/cli"
 	"sigs.k8s.io/yaml"
 
-	"github.com/blairham/kind-aws/internal/addons"
+	"github.com/blairham/kind-aws/addons/config"
+	"github.com/blairham/kind-aws/addons/kube"
+	"github.com/blairham/kind-aws/addons/podidentity"
+	"github.com/blairham/kind-aws/addons/stack"
 	"github.com/blairham/kind-aws/internal/cluster"
-	"github.com/blairham/kind-aws/internal/config"
-	"github.com/blairham/kind-aws/internal/kube"
-	"github.com/blairham/kind-aws/internal/podidentity"
 )
 
 // PodIdentityCommand is the parent of the pod-identity commands.
@@ -254,7 +254,7 @@ func (c *PodIdentityCreateCommand) Run(args []string) int {
 	if err != nil {
 		return c.result(err)
 	}
-	cfg, err := addons.ChangeAssociations(ctx(), c.Err, kc, addons.Create(a))
+	cfg, err := stack.ChangeAssociations(ctx(), c.Err, kc, stack.Create(a))
 	if err != nil {
 		return c.result(err)
 	}
@@ -326,12 +326,12 @@ func (c *PodIdentityDeleteCommand) Run(args []string) int {
 	}
 	var gone podidentity.Association
 	var region string
-	_, err = addons.ChangeAssociations(ctx(), c.Err, kc,
+	_, err = stack.ChangeAssociations(ctx(), c.Err, kc,
 		func(now *podidentity.Config, runtime []config.Association) ([]config.Association, error) {
 			if a, ok := now.FindID(c.opts.ID); ok {
 				gone, region = *a, now.Region
 			}
-			return addons.Delete(c.opts.ID)(now, runtime)
+			return stack.Delete(c.opts.ID)(now, runtime)
 		})
 	if err != nil {
 		return c.result(err)
@@ -397,7 +397,7 @@ func (c *PodIdentityListCommand) Run(args []string) int {
 	if err != nil {
 		return c.result(err)
 	}
-	cfg, err := addons.Associations(ctx(), kc)
+	cfg, err := stack.Associations(ctx(), kc)
 	if err != nil {
 		return c.result(err)
 	}

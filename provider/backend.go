@@ -15,10 +15,10 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 	kindcluster "sigs.k8s.io/kind/pkg/cluster"
 
-	"github.com/blairham/kind-aws/internal/addons"
+	"github.com/blairham/kind-aws/addons/config"
+	"github.com/blairham/kind-aws/addons/kube"
+	"github.com/blairham/kind-aws/addons/stack"
 	kacluster "github.com/blairham/kind-aws/internal/cluster"
-	"github.com/blairham/kind-aws/internal/config"
-	"github.com/blairham/kind-aws/internal/kube"
 	"github.com/blairham/kind-aws/internal/lifecycle"
 )
 
@@ -166,12 +166,12 @@ func (e installError) Error() string { return string(e) }
 // config in it.
 func installedFile(ctx context.Context, c *kube.Client) (*config.File, error) {
 	if _, err := c.CS.CoreV1().
-		Secrets(addons.Namespace).
-		Get(ctx, addons.ClusterConfigSecret, metav1.GetOptions{}); err != nil {
+		Secrets(stack.Namespace).
+		Get(ctx, stack.ClusterConfigSecret, metav1.GetOptions{}); err != nil {
 		if apierrors.IsNotFound(err) {
 			return nil, errNotInstalled
 		}
 		return nil, err
 	}
-	return addons.InstalledConfig(ctx, c)
+	return stack.InstalledConfig(ctx, c)
 }

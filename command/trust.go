@@ -19,8 +19,8 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/blairham/kind-aws/internal/addons"
-	"github.com/blairham/kind-aws/internal/kube"
+	"github.com/blairham/kind-aws/addons/kube"
+	"github.com/blairham/kind-aws/addons/stack"
 )
 
 // TrustOptions are trust's options.
@@ -121,22 +121,22 @@ func (c *TrustCommand) Run(args []string) int {
 		}
 	}
 	if c.opts.Remove {
-		c.UI.Output(fmt.Sprintf("removed %s from the login keychain", addons.CAName(f)))
+		c.UI.Output(fmt.Sprintf("removed %s from the login keychain", stack.CAName(f)))
 	} else {
-		c.UI.Output(fmt.Sprintf("trusted %s (%s) in the login keychain", addons.CAName(f), file))
+		c.UI.Output(fmt.Sprintf("trusted %s (%s) in the login keychain", stack.CAName(f), file))
 	}
 	return 0
 }
 
 // clusterCA is the cluster's CA certificate (PEM) and its SHA-1 fingerprint.
 func clusterCA(kc *kube.Client) (caPEM []byte, sum string, err error) {
-	sec, err := kc.CS.CoreV1().Secrets(addons.CertManagerNamespace).Get(ctx(), addons.CASecret, metav1.GetOptions{})
+	sec, err := kc.CS.CoreV1().Secrets(stack.CertManagerNamespace).Get(ctx(), stack.CASecret, metav1.GetOptions{})
 	if err != nil {
 		return nil, "", fmt.Errorf(
 			"the cluster's CA (%s/%s; is loadBalancer.alb, an elasticache transitEncryptionEnabled "+
 				"or an msk TLS listener set?): %w",
-			addons.CertManagerNamespace,
-			addons.CASecret,
+			stack.CertManagerNamespace,
+			stack.CASecret,
 			err,
 		)
 	}

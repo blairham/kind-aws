@@ -27,10 +27,10 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/yaml"
 
-	"github.com/blairham/kind-aws/internal/addons"
+	"github.com/blairham/kind-aws/addons/config"
+	"github.com/blairham/kind-aws/addons/kube"
+	"github.com/blairham/kind-aws/addons/stack"
 	"github.com/blairham/kind-aws/internal/cluster"
-	"github.com/blairham/kind-aws/internal/config"
-	"github.com/blairham/kind-aws/internal/kube"
 	"github.com/blairham/kind-aws/internal/output"
 )
 
@@ -120,7 +120,7 @@ func provided(f *config.File, ns string) map[string]*targetv1.ProvidedService {
 		if d.DBName != "" {
 			outputs["database"] = d.DBName
 		}
-		cred := addons.RDSCredentials(d)
+		cred := stack.RDSCredentials(d)
 		out["rds/"+d.Identifier()] = &targetv1.ProvidedService{
 			Capabilities: map[string]*targetv1.Capability{engine: {
 				Outputs: []string{"host", "port", "user"}, Secrets: []string{"password"},
@@ -186,10 +186,10 @@ func (*Provider) Install(req *targetv1.InstallRequest, s targetv1.TargetProvider
 	// it waits: an install that fails while waiting must still leave the
 	// namespace the project's, or the next Ensure counts it as another user's
 	// and the project's own cluster is never deleted (#129).
-	if err := addons.InstallServices(ctx, w, kc, f, in, projectRecord(req.GetCommon(), ns, keys)); err != nil {
+	if err := stack.InstallServices(ctx, w, kc, f, in, projectRecord(req.GetCommon(), ns, keys)); err != nil {
 		return err
 	}
-	return addons.EnsureServiceAccounts(ctx, w, kc, ns, serviceAccountsIn(f, ns))
+	return stack.EnsureServiceAccounts(ctx, w, kc, ns, serviceAccountsIn(f, ns))
 }
 
 // projectRecord is the ConfigMap that makes an instance's namespace the
@@ -232,11 +232,11 @@ func (*Provider) Uninstall(req *targetv1.UninstallRequest, s targetv1.TargetProv
 		if perr != nil {
 			return perr
 		}
-		if _, cerr := addons.ChangeAssociations(ctx, w, pi, addons.ReplaceRuntime(made, nil)); cerr != nil {
+		if _, cerr := stack.ChangeAssociations(ctx, w, pi, stack.ReplaceRuntime(made, nil)); cerr != nil {
 			return cerr
 		}
 	}
-	if uerr := addons.UninstallServices(ctx, w, kc, ns, nil); uerr != nil {
+	if uerr := stack.UninstallServices(ctx, w, kc, ns, nil); uerr != nil {
 		return uerr
 	}
 	err = kc.CS.CoreV1().ConfigMaps(ns).Delete(ctx, projectConfigMap, metav1.DeleteOptions{})
@@ -298,14 +298,14 @@ func (*Provider) Describe(ctx context.Context, req *targetv1.DescribeRequest) (*
 	if err != nil {
 		return nil, err
 	}
-	st, err := addons.ServicesStatus(ctx, kc, ns)
+	st, err := stack.ServicesStatus(ctx, kc, ns)
 	if err != nil {
 		return nil, err
 	}
 	return describeInstance(f, ns, st), nil
 }
 
-func describeInstance(f *config.File, ns string, st *addons.Status) *targetv1.DescribeResponse {
+func describeInstance(f *config.File, ns string, st *stack.Status) *targetv1.DescribeResponse {
 	// Ready once every stand-in reports its replicas (ServicesStatus errs
 	// when the namespace has no instance at all).
 	ready := len(st.Workloads) > 0
@@ -317,47 +317,25 @@ func describeInstance(f *config.File, ns string, st *addons.Status) *targetv1.De
 		r.Services = append(r.Services, &targetv1.Service{Type: typ, Name: name, Ready: ready, Endpoints: eps})
 	}
 	// credential attaches a reference (never the value) to the service just added.
-	credential := func(s addons.SecretRef) {
+	credential := func(s stack.SecretRef) {
 		last := r.Services[len(r.Services)-1]
 		last.Credentials = append(last.Credentials, &targetv1.SecretRef{Namespace: ns, Name: s.Name, Keys: s.Keys})
 	}
-	ca := addons.InstanceCA()
+	ca := stack.InstanceCA()
 	r.Ca = &targetv1.SecretRef{Namespace: ns, Name: ca.Name, Keys: ca.Keys}
 	for _, d := range f.RDS {
 		add("rds", d.Identifier(), &targetv1.Endpoint{Role: "primary", Host: d.Endpoint, Port: port(d.Port)})
-		credential(addons.RDSCredentials(d))
+		credential(stack.RDSCredentials(d))
 	}
 	for _, e := range f.ElastiCache {
-		role := "primary"
-		if e.ClusterModeEnabled() {
-			role = "configuration"
-		}
-		eps := []*targetv1.Endpoint{
-			{Role: role, Host: e.Endpoint(), Port: port(e.Port), Tls: e.TransitEncryptionEnabled},
-		}
-		if e.ReaderEndpoint != "" {
-			eps = append(
-				eps,
-				&targetv1.Endpoint{Role: "reader", Host: e.ReaderEndpoint, Port: port(e.Port), Tls: e.TransitEncryptionEnabled},
-			)
-		}
-		add("elasticache", e.ReplicationGroupID(), eps...)
-		if s, ok := addons.ElastiCacheCredentials(e); ok {
+		add("elasticache", e.ReplicationGroupID(), elastiCacheEndpoints(e)...)
+		if s, ok := stack.ElastiCacheCredentials(e); ok {
 			credential(s)
 		}
 	}
 	for _, m := range f.AllMSK() {
-		var eps []*targetv1.Endpoint
-		for _, b := range strings.Split(m.Bootstrap(), ",") {
-			host, p, _ := strings.Cut(b, ":")
-			n, perr := strconv.ParseUint(p, 10, 32)
-			if perr != nil {
-				continue
-			}
-			eps = append(eps, &targetv1.Endpoint{Role: "broker", Host: host, Port: uint32(n), Tls: !m.PlaintextListener()})
-		}
-		add("msk", m.ClusterName, eps...)
-		if s, ok := addons.MSKCredentials(m); ok {
+		add("msk", m.ClusterName, mskEndpoints(m)...)
+		if s, ok := stack.MSKCredentials(m); ok {
 			credential(s)
 		}
 	}
@@ -579,13 +557,13 @@ func joinCluster(ctx context.Context, w *eventWriter, host *kube.Client, rec *co
 	if rec.ResourceVersion == "" {
 		if aerr := host.Apply(ctx, w, &corev1.Namespace{
 			TypeMeta:   metav1.TypeMeta{APIVersion: "v1", Kind: "Namespace"},
-			ObjectMeta: metav1.ObjectMeta{Name: addons.Namespace},
+			ObjectMeta: metav1.ObjectMeta{Name: stack.Namespace},
 		}); aerr != nil {
 			return aerr
 		}
 		// Recorded before the install, so a failed one is still torn down by
 		// down -v.
-		if _, err = host.CS.CoreV1().ConfigMaps(addons.Namespace).Create(ctx, rec, metav1.CreateOptions{}); err != nil {
+		if _, err = host.CS.CoreV1().ConfigMaps(stack.Namespace).Create(ctx, rec, metav1.CreateOptions{}); err != nil {
 			return err
 		}
 	} else if _, _, err = updateOwner(ctx, host, func(r *corev1.ConfigMap) bool {
@@ -648,13 +626,13 @@ func otherUsers(
 		}
 	}
 	states, err := host.CS.CoreV1().ConfigMaps(metav1.NamespaceAll).List(ctx, metav1.ListOptions{
-		FieldSelector: "metadata.name=" + addons.StateConfigMap,
+		FieldSelector: "metadata.name=" + stack.StateConfigMap,
 	})
 	if err != nil {
 		return nil, err
 	}
 	for _, st := range states.Items {
-		if st.Name != addons.StateConfigMap { // a field selector is a filter some servers ignore
+		if st.Name != stack.StateConfigMap { // a field selector is a filter some servers ignore
 			continue
 		}
 		p, err := host.CS.CoreV1().ConfigMaps(st.Namespace).Get(ctx, projectConfigMap, metav1.GetOptions{})
@@ -730,7 +708,7 @@ func outputs(f *config.File, ns string) map[string]string {
 			set(b, "S3", b, "NAME")
 		}
 		if ns != "" {
-			set(addons.InstanceS3Endpoint(f, ns), "S3", "ENDPOINT")
+			set(stack.InstanceS3Endpoint(f, ns), "S3", "ENDPOINT")
 		}
 	}
 	return out
@@ -793,7 +771,7 @@ func s3HostPort(u string) (string, uint32, bool) {
 // its own instance, which re-installing without them would empty. A cluster
 // Ensure made was only ever installed from its cluster sections.
 func installedOr(ctx context.Context, w io.Writer, host *kube.Client, base *config.File) *config.File {
-	saved, err := addons.InstalledConfig(ctx, host)
+	saved, err := stack.InstalledConfig(ctx, host)
 	if err != nil {
 		output.Progress(
 			w,
@@ -886,9 +864,9 @@ func onHost(a config.Association, vc *targetv1.VCluster) config.Association {
 func podIdentityFor(
 	ctx context.Context, w io.Writer, kc *kube.Client, f *config.File, ns string, made []string,
 	vc *targetv1.VCluster,
-) (addons.Instance, []string, error) {
-	in := addons.Instance{Namespace: ns}
-	if _, err := addons.InstalledConfig(ctx, kc); errors.Is(err, addons.ErrNoPodIdentity) {
+) (stack.Instance, []string, error) {
+	in := stack.Instance{Namespace: ns}
+	if _, err := stack.InstalledConfig(ctx, kc); errors.Is(err, stack.ErrNoPodIdentity) {
 		return in, nil, nil
 	} else if err != nil {
 		return in, nil, err
@@ -904,11 +882,11 @@ func podIdentityFor(
 			// The cluster's STS is not resolvable in a vcluster; the
 			// instance's is, and accepts the same sessions, which name the
 			// host copy.
-			a.STSEndpoint = addons.STSEndpoint(ns)
+			a.STSEndpoint = stack.STSEndpoint(ns)
 			if in.SessionServices == nil {
 				in.SessionServices = map[string]string{}
 			}
-			in.SessionServices[a.Key()] = addons.SessionService(onHost(a, vc))
+			in.SessionServices[a.Key()] = stack.SessionService(onHost(a, vc))
 		}
 		a = onHost(a, vc)
 		want = append(want, a)
@@ -917,15 +895,15 @@ func podIdentityFor(
 	// Made first: a cluster with no association yet has no Pod Identity, and
 	// gets its session key with the first one.
 	if len(want) > 0 || len(made) > 0 {
-		if _, err := addons.ChangeAssociations(ctx, w, kc, addons.ReplaceRuntime(made, want)); err != nil {
+		if _, err := stack.ChangeAssociations(ctx, w, kc, stack.ReplaceRuntime(made, want)); err != nil {
 			return in, nil, err
 		}
 	}
-	key, err := addons.SessionKey(ctx, kc)
+	key, err := stack.SessionKey(ctx, kc)
 	if err == nil && key == "" && f.S3 != nil {
 		// The project runs S3 before any association brought Pod Identity:
 		// its instance must verify the sessions later ones bring (#124).
-		key, err = addons.EnsureSessionKey(ctx, w, kc)
+		key, err = stack.EnsureSessionKey(ctx, w, kc)
 	}
 	in.SessionKey = key
 	return in, keys, err
@@ -939,5 +917,38 @@ func projectS3Endpoint(a config.Association, f *config.File, ns string) string {
 	if a.S3Endpoint != "" {
 		return a.S3Endpoint
 	}
-	return addons.InstanceS3Endpoint(f, ns)
+	return stack.InstanceS3Endpoint(f, ns)
+}
+
+// elastiCacheEndpoints are a replication group's endpoints: its primary (or,
+// with cluster mode, its configuration endpoint) and its reader.
+func elastiCacheEndpoints(e config.ElastiCache) []*targetv1.Endpoint {
+	role := "primary"
+	if e.ClusterModeEnabled() {
+		role = "configuration"
+	}
+	eps := []*targetv1.Endpoint{
+		{Role: role, Host: e.Endpoint(), Port: port(e.Port), Tls: e.TransitEncryptionEnabled},
+	}
+	if e.ReaderEndpoint != "" {
+		eps = append(
+			eps,
+			&targetv1.Endpoint{Role: "reader", Host: e.ReaderEndpoint, Port: port(e.Port), Tls: e.TransitEncryptionEnabled},
+		)
+	}
+	return eps
+}
+
+// mskEndpoints are an MSK cluster's brokers, from its bootstrap string.
+func mskEndpoints(m config.MSK) []*targetv1.Endpoint {
+	var eps []*targetv1.Endpoint
+	for _, b := range strings.Split(m.Bootstrap(), ",") {
+		host, p, _ := strings.Cut(b, ":")
+		n, perr := strconv.ParseUint(p, 10, 32)
+		if perr != nil {
+			continue
+		}
+		eps = append(eps, &targetv1.Endpoint{Role: "broker", Host: host, Port: uint32(n), Tls: !m.PlaintextListener()})
+	}
+	return eps
 }

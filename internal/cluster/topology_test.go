@@ -9,7 +9,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/kind/pkg/apis/config/v1alpha4"
 
-	"github.com/blairham/kind-aws/internal/config"
+	"github.com/blairham/kind-aws/addons/config"
 )
 
 // Every node carries EKS's placement and size labels: a group's nodes go
