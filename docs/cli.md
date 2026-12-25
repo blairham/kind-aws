@@ -71,7 +71,7 @@ Options:
   -image=<ref>
     kind-aws's own image, which runs the pod identity webhook and agent and
     the load balancer controller. It is pulled into docker if missing, then
-    loaded into the nodes. Defaults to ghcr.io/blairham/kind-aws:<version>
+    loaded into the nodes. Defaults to ghcr.io/kindstack-io/kind-aws:<version>
     for a release, and kind-aws:dev (make image) for a development build.
 ```
 
@@ -135,7 +135,7 @@ Options:
   -image=<ref>
     kind-aws's own image, which runs the pod identity webhook and agent and
     the load balancer controller. It is pulled into docker if missing, then
-    loaded into the nodes. Defaults to ghcr.io/blairham/kind-aws:<version>
+    loaded into the nodes. Defaults to ghcr.io/kindstack-io/kind-aws:<version>
     for a release, and kind-aws:dev (make image) for a development build.
 ```
 

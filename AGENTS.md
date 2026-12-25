@@ -5,7 +5,9 @@ stand-ins for RDS, ElastiCache, MSK, S3 and STS; and the services layer, which i
 ElastiCache, MSK, S3) into any cluster as a namespaced instance (`kind-aws services`). README.md describes what each
 stand-in does. The parent `AGENTS.md` (blairham) applies.
 
-The repository is `blairham/kind-aws`, public, renamed from `blairham/kind-eks` (#28; GitHub redirects the old URLs).
+The repository is `kindstack-io/kind-aws`, public, moved from `blairham/kind-aws` (itself renamed from `blairham/kind-eks`,
+#28; GitHub redirects the old URLs). Releases before the move published the image as `ghcr.io/blairham/kind-aws`
+(`lifecycle.FormerReleaseImage`, still read when taking over a cluster those releases made).
 It is governed by the `blairham/.github` baseline like the other public Go tools: `make sync REPO=kind-aws` there
 renders its lint, pre-commit, Renovate, CodeQL and Scorecard config, and the hand-written workflows call that
 baseline's reusable `go-ci.yml` and `go-release.yml`. Never hand-edit a synced file; change the baseline and re-sync.
@@ -298,7 +300,7 @@ is always generated under `kind-aws`.
 
 release-please from the first commit (`initial-version` 0.0.0, empty manifest): merging its pull request tags
 `vX.Y.Z` and runs `release.yml`, which publishes the archives and the multi-arch
-image `ghcr.io/blairham/kind-aws:X.Y.Z`, all signed and attested (SECURITY.md). A released binary defaults
+image `ghcr.io/kindstack-io/kind-aws:X.Y.Z`, all signed and attested (SECURITY.md). A released binary defaults
 `-image` to that image (`DefaultImage`); anything that is not a plain `X.Y.Z` build uses `kind-aws:dev`. PR titles are
 Conventional Commits (CONTRIBUTING.md).
 

@@ -127,14 +127,16 @@ func takeOwnership(
 	return ownerRecord(member(common), originTakeOwnership, nil, version), nil
 }
 
-// releaseOf is the release a kind-aws image is ("" for any other image, such
-// as kind-aws:dev, which the next join then re-installs).
+// releaseOf is the release a kind-aws image is, published under either name
+// ("" for any other image, such as kind-aws:dev, which the next join then
+// re-installs).
 func releaseOf(image string) string {
-	v, ok := strings.CutPrefix(image, ReleaseImage+":")
-	if !ok || !lifecycle.IsRelease(v) {
-		return ""
+	for _, repo := range []string{ReleaseImage, lifecycle.FormerReleaseImage} {
+		if v, ok := strings.CutPrefix(image, repo+":"); ok && lifecycle.IsRelease(v) {
+			return v
+		}
 	}
-	return v
+	return ""
 }
 
 // clusterSectionsDiffer names the top-level sections of kind-aws.yml in which

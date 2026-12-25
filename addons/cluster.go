@@ -29,7 +29,7 @@ type ClusterOptions struct {
 	File *config.File
 	// Image is kind-aws's own image, which the Pod Identity webhook and
 	// agent and the ALB stand-in's router run from. The cluster's nodes must
-	// be able to pull it: a release's ghcr.io/blairham/kind-aws:<version>,
+	// be able to pull it: a release's ghcr.io/kindstack-io/kind-aws:<version>,
 	// or one the cluster's provider loaded. Required.
 	Image string
 }

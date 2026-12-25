@@ -31,7 +31,11 @@ import (
 )
 
 // ReleaseImage is where releases publish kind-aws's image.
-const ReleaseImage = "ghcr.io/blairham/kind-aws"
+const ReleaseImage = "ghcr.io/kindstack-io/kind-aws"
+
+// FormerReleaseImage is where releases published it before the repository
+// moved to kindstack-io. Clusters those releases made still run it.
+const FormerReleaseImage = "ghcr.io/blairham/kind-aws"
 
 // DevImage is what make image builds and a development build uses.
 const DevImage = "kind-aws:dev"

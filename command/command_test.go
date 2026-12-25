@@ -49,8 +49,8 @@ func TestEveryCommandHasHelp(t *testing.T) {
 
 func TestDefaultImage(t *testing.T) {
 	for v, want := range map[string]string{
-		"0.1.0":         "ghcr.io/blairham/kind-aws:0.1.0",
-		"v1.2.3":        "ghcr.io/blairham/kind-aws:1.2.3",
+		"0.1.0":         "ghcr.io/kindstack-io/kind-aws:0.1.0",
+		"v1.2.3":        "ghcr.io/kindstack-io/kind-aws:1.2.3",
 		"dev":           DevImage,
 		"":              DevImage,
 		"2c7f8f1":       DevImage,
