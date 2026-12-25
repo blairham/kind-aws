@@ -11,7 +11,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/kindstack-io/kind-aws/addons/config"
+	"github.com/blairham/kind-aws/addons/config"
 )
 
 // Instance is one install of the data services: the namespace its stand-ins,

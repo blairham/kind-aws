@@ -11,7 +11,7 @@ import (
 
 	kcplugin "github.com/blairham/kind-compose/pkg/plugin"
 
-	"github.com/kindstack-io/kind-aws/command"
+	"github.com/blairham/kind-aws/command"
 )
 
 func main() {

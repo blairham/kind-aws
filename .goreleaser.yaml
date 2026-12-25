@@ -18,7 +18,7 @@ builds:
       - arm64
     ldflags:
       - -s -w
-      - -X github.com/kindstack-io/kind-aws/command.Version={{.Version}}
+      - -X github.com/blairham/kind-aws/command.Version={{.Version}}
 
 archives:
   - id: default
@@ -31,13 +31,13 @@ archives:
       {{ .ProjectName }}_ {{- title .Os }}_ {{- if eq .Arch "amd64" }}x86_64 {{- else }}{{ .Arch }}{{ end }}
 
 # The image create/install load into the cluster: the release's own linux binaries (Dockerfile target `release`),
-# for both architectures a kind node runs. The CLI defaults to ghcr.io/kindstack-io/kind-aws:<its version>.
+# for both architectures a kind node runs. The CLI defaults to ghcr.io/blairham/kind-aws:<its version>.
 dockers_v2:
   - id: image
     ids:
       - kind-aws
     images:
-      - ghcr.io/kindstack-io/kind-aws
+      - ghcr.io/blairham/kind-aws
     dockerfile: Dockerfile
     flags:
       - --target=release

@@ -13,9 +13,9 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/client-go/kubernetes/fake"
 
-	"github.com/kindstack-io/kind-aws/addons/config"
-	"github.com/kindstack-io/kind-aws/addons/kube"
-	"github.com/kindstack-io/kind-aws/addons/podidentity"
+	"github.com/blairham/kind-aws/addons/config"
+	"github.com/blairham/kind-aws/addons/kube"
+	"github.com/blairham/kind-aws/addons/podidentity"
 )
 
 // testSessionKey is base64 of 32 test bytes, not a real key.

@@ -6,7 +6,7 @@ package cluster
 import (
 	"testing"
 
-	"github.com/kindstack-io/kind-aws/addons/config"
+	"github.com/blairham/kind-aws/addons/config"
 )
 
 func TestKindConfigMountsOnlyWhatItIsGiven(t *testing.T) {

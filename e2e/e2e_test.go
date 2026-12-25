@@ -28,8 +28,8 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/clientcmd"
 
-	"github.com/kindstack-io/kind-aws/addons"
-	"github.com/kindstack-io/kind-aws/addons/config"
+	"github.com/blairham/kind-aws/addons"
+	"github.com/blairham/kind-aws/addons/config"
 )
 
 // env is one test's isolated environment and the binary under test.

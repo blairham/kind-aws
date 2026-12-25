@@ -14,9 +14,9 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/kindstack-io/kind-aws/addons/config"
-	"github.com/kindstack-io/kind-aws/addons/kube"
-	"github.com/kindstack-io/kind-aws/addons/stack"
+	"github.com/blairham/kind-aws/addons/config"
+	"github.com/blairham/kind-aws/addons/kube"
+	"github.com/blairham/kind-aws/addons/stack"
 )
 
 // ClusterName is the cluster add-on's name.
@@ -29,7 +29,7 @@ type ClusterOptions struct {
 	File *config.File
 	// Image is kind-aws's own image, which the Pod Identity webhook and
 	// agent and the ALB stand-in's router run from. The cluster's nodes must
-	// be able to pull it: a release's ghcr.io/kindstack-io/kind-aws:<version>,
+	// be able to pull it: a release's ghcr.io/blairham/kind-aws:<version>,
 	// or one the cluster's provider loaded. Required.
 	Image string
 }

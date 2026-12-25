@@ -18,9 +18,9 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
 
-	"github.com/kindstack-io/kind-aws/addons/config"
-	"github.com/kindstack-io/kind-aws/addons/kube"
-	"github.com/kindstack-io/kind-aws/addons/stack"
+	"github.com/blairham/kind-aws/addons/config"
+	"github.com/blairham/kind-aws/addons/kube"
+	"github.com/blairham/kind-aws/addons/stack"
 )
 
 // Every project of a cluster with a record gets an OWNED handle, so each
@@ -104,11 +104,10 @@ func TestClusterSectionsDiffer(t *testing.T) {
 
 func TestReleaseOf(t *testing.T) {
 	for image, want := range map[string]string{
-		ReleaseImage + ":0.18.0":           "0.18.0",
-		"ghcr.io/blairham/kind-aws:0.19.0": "0.19.0",
-		DevImage:                           "",
-		ReleaseImage + ":0.18.0-rc.1":      "",
-		"other:1.2.3":                      "",
+		ReleaseImage + ":0.18.0":      "0.18.0",
+		DevImage:                      "",
+		ReleaseImage + ":0.18.0-rc.1": "",
+		"other:1.2.3":                 "",
 	} {
 		if got := releaseOf(image); got != want {
 			t.Errorf("releaseOf(%q) = %q, want %q", image, got, want)

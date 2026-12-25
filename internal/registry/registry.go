@@ -19,8 +19,8 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/google/go-containerregistry/pkg/v1/tarball"
 
-	"github.com/kindstack-io/kind-aws/internal/docker"
-	"github.com/kindstack-io/kind-aws/internal/output"
+	"github.com/blairham/kind-aws/internal/docker"
+	"github.com/blairham/kind-aws/internal/output"
 )
 
 // Target is where image goes in the stand-in at host (host:port): the same

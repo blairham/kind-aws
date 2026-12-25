@@ -13,7 +13,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 
-	"github.com/kindstack-io/kind-aws/addons/internal/output"
+	"github.com/blairham/kind-aws/addons/internal/output"
 )
 
 // Delete deletes objs by kind, namespace and name, in reverse order (so a

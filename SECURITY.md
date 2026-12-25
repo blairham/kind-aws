@@ -54,25 +54,23 @@ archives against it:
 
 ```sh
 VERSION=v0.0.0
-SHA=$(gh api "repos/kindstack-io/kind-aws/commits/$VERSION" --jq .sha)
+SHA=$(gh api "repos/blairham/kind-aws/commits/$VERSION" --jq .sha)
 cosign verify-blob \
   --certificate-identity-regexp '^https://github\.com/blairham/\.github/\.github/workflows/go-release\.yml@' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --certificate-github-workflow-repository kindstack-io/kind-aws \
+  --certificate-github-workflow-repository blairham/kind-aws \
   --certificate-github-workflow-sha "$SHA" \
   --bundle checksums.txt.sigstore.json checksums.txt
 sha256sum --check --ignore-missing checksums.txt
 ```
 
-**The image** (`ghcr.io/kindstack-io/kind-aws`, which `create` and `install` load into the cluster) is signed by digest
-in every release after v0.0.0 (v0.0.0's image carries only the provenance below). Releases made before the
-repository moved to kindstack-io published it as `ghcr.io/blairham/kind-aws`; for those, use `blairham/kind-aws`
-wherever `kindstack-io/kind-aws` appears below. Its tags carry no `v`:
+**The image** (`ghcr.io/blairham/kind-aws`, which `create` and `install` load into the cluster) is signed by digest
+in every release after v0.0.0 (v0.0.0's image carries only the provenance below). Its tags carry no `v`:
 
 ```sh
-cosign verify "ghcr.io/kindstack-io/kind-aws:${VERSION#v}" \
+cosign verify "ghcr.io/blairham/kind-aws:${VERSION#v}" \
   --certificate-identity-regexp '^https://github\.com/blairham/\.github/\.github/workflows/go-release\.yml@' \
-  --certificate-github-workflow-repository kindstack-io/kind-aws \
+  --certificate-github-workflow-repository blairham/kind-aws \
   --certificate-github-workflow-sha "$SHA" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
@@ -82,9 +80,9 @@ cosign verify "ghcr.io/kindstack-io/kind-aws:${VERSION#v}" \
 stored in the repository's attestations:
 
 ```sh
-gh attestation verify kind-aws_Darwin_arm64.tar.gz --repo kindstack-io/kind-aws \
+gh attestation verify kind-aws_Darwin_arm64.tar.gz --repo blairham/kind-aws \
   --signer-workflow blairham/.github/.github/workflows/go-release.yml
-gh attestation verify "oci://ghcr.io/kindstack-io/kind-aws:${VERSION#v}" --repo kindstack-io/kind-aws \
+gh attestation verify "oci://ghcr.io/blairham/kind-aws:${VERSION#v}" --repo blairham/kind-aws \
   --signer-workflow blairham/.github/.github/workflows/go-release.yml
 ```
 

@@ -24,9 +24,9 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 
-	"github.com/kindstack-io/kind-aws/addons/config"
-	"github.com/kindstack-io/kind-aws/addons/internal/output"
-	"github.com/kindstack-io/kind-aws/addons/kube"
+	"github.com/blairham/kind-aws/addons/config"
+	"github.com/blairham/kind-aws/addons/internal/output"
+	"github.com/blairham/kind-aws/addons/kube"
 )
 
 // Namespace holds kind-aws's own workloads.

@@ -12,7 +12,7 @@ import (
 
 	"sigs.k8s.io/kind/pkg/cluster/nodes"
 
-	"github.com/kindstack-io/kind-aws/internal/output"
+	"github.com/blairham/kind-aws/internal/output"
 )
 
 // certsDir is where containerd reads each registry's hosts.toml.

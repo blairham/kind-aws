@@ -21,21 +21,17 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/kindstack-io/kind-aws/addons/config"
-	"github.com/kindstack-io/kind-aws/addons/kube"
-	"github.com/kindstack-io/kind-aws/addons/stack"
-	"github.com/kindstack-io/kind-aws/internal/cluster"
-	"github.com/kindstack-io/kind-aws/internal/docker"
-	"github.com/kindstack-io/kind-aws/internal/lb"
-	"github.com/kindstack-io/kind-aws/internal/output"
+	"github.com/blairham/kind-aws/addons/config"
+	"github.com/blairham/kind-aws/addons/kube"
+	"github.com/blairham/kind-aws/addons/stack"
+	"github.com/blairham/kind-aws/internal/cluster"
+	"github.com/blairham/kind-aws/internal/docker"
+	"github.com/blairham/kind-aws/internal/lb"
+	"github.com/blairham/kind-aws/internal/output"
 )
 
 // ReleaseImage is where releases publish kind-aws's image.
-const ReleaseImage = "ghcr.io/kindstack-io/kind-aws"
-
-// FormerReleaseImage is where releases published it before the repository
-// moved to kindstack-io. Clusters those releases made still run it.
-const FormerReleaseImage = "ghcr.io/blairham/kind-aws"
+const ReleaseImage = "ghcr.io/blairham/kind-aws"
 
 // DevImage is what make image builds and a development build uses.
 const DevImage = "kind-aws:dev"

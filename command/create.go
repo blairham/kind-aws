@@ -7,11 +7,11 @@ import (
 	"context"
 	"io"
 
-	"github.com/kindstack-io/kind-aws/addons/config"
-	"github.com/kindstack-io/kind-aws/addons/stack"
-	"github.com/kindstack-io/kind-aws/internal/cluster"
-	"github.com/kindstack-io/kind-aws/internal/lifecycle"
-	"github.com/kindstack-io/kind-aws/internal/output"
+	"github.com/blairham/kind-aws/addons/config"
+	"github.com/blairham/kind-aws/addons/stack"
+	"github.com/blairham/kind-aws/internal/cluster"
+	"github.com/blairham/kind-aws/internal/lifecycle"
+	"github.com/blairham/kind-aws/internal/output"
 )
 
 // InstallOptions are create's and install's own options.
@@ -24,7 +24,7 @@ func installOptionsUsage() string {
   -image=<ref>
     kind-aws's own image, which runs the pod identity webhook and agent and
     the load balancer controller. It is pulled into docker if missing, then
-    loaded into the nodes. Defaults to ghcr.io/kindstack-io/kind-aws:<version>
+    loaded into the nodes. Defaults to ghcr.io/blairham/kind-aws:<version>
     for a release, and kind-aws:dev (make image) for a development build.`
 }
 

@@ -3,7 +3,7 @@
 
 package command
 
-import "github.com/kindstack-io/kind-aws/addons/stack"
+import "github.com/blairham/kind-aws/addons/stack"
 
 // The shapes -json prints. Fields are only ever added: a script that reads
 // one keeps working with a later kind-aws.
