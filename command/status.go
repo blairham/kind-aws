@@ -28,7 +28,15 @@ import (
 const portsWait = 15 * time.Second
 
 // StatusCommand checks the published ports from this machine.
-type StatusCommand struct{ Meta }
+type StatusCommand struct {
+	Meta
+	opts StatusOptions
+}
+
+// StatusOptions are status's options.
+type StatusOptions struct {
+	JSON bool `long:"json"`
+}
 
 // Name is the command's name.
 func (c *StatusCommand) Name() string { return cmdStatus }
@@ -52,8 +60,11 @@ Usage: kind-aws status [options]
   A port lost that way stays lost after the other process exits: free it,
   then restart the Service's proxy container (each problem names it).
 
-  Exits 1 when a port does not reach the cluster. create and install make
+  Exits 5 when a port does not reach the cluster. create and install make
   the same check and warn; run this after adding Services of your own.
+
+Options:
+` + jsonUsage + `
 
 {{general}}
 `)
@@ -61,12 +72,16 @@ Usage: kind-aws status [options]
 
 // Run implements cli.Command.
 func (c *StatusCommand) Run(args []string) int {
-	if _, ok := c.Parse(c.Name(), true, nil, args); !ok {
-		return 1
+	if _, ok := c.Parse(c.Name(), true, &c.opts, args); !ok {
+		return ExitUsage
 	}
+	c.json = c.opts.JSON
 	f, cl, err := c.load()
 	if err != nil {
 		return c.result(err)
+	}
+	if rerr := c.requireCluster(cl); rerr != nil {
+		return c.result(rerr)
 	}
 	c.keepContext(ctx(), cl)
 	cfg, err := kube.Config(cl.Kubeconfig())
@@ -81,6 +96,14 @@ func (c *StatusCommand) Run(args []string) int {
 	if err != nil {
 		return c.result(err)
 	}
+	report := statusReport(f.ClusterName(), ports)
+	if c.opts.JSON {
+		c.printJSON(report)
+		if !report.Ready {
+			return ExitUnhealthy
+		}
+		return ExitOK
+	}
 	bad := 0
 	for _, p := range ports {
 		state := "ok"
@@ -92,9 +115,9 @@ func (c *StatusCommand) Run(args []string) int {
 	}
 	if bad > 0 {
 		c.UI.Output("\n" + portsFix)
-		return c.result(fmt.Errorf("%d of %d published ports do not reach the cluster", bad, len(ports)))
+		return c.result(unhealthyError(fmt.Errorf("%d of %d published ports do not reach the cluster", bad, len(ports))))
 	}
-	return 0
+	return ExitOK
 }
 
 // portsFix is what to do about a port that does not reach the cluster. A VM's

@@ -92,7 +92,7 @@ func (c *WebhookCommand) Help() string {
 // Run implements cli.Command.
 func (c *WebhookCommand) Run(args []string) int {
 	if _, ok := c.Parse(cmdWebhook, false, &c.opts, args); !ok {
-		return 1
+		return ExitUsage
 	}
 	logger := log.New(c.Err, "webhook: ", log.LstdFlags)
 	ctx, cancel := signalContext()
@@ -197,7 +197,7 @@ func (c *AgentCommand) Help() string {
 // Run implements cli.Command.
 func (c *AgentCommand) Run(args []string) int {
 	if _, ok := c.Parse(cmdAgent, false, &c.opts, args); !ok {
-		return 1
+		return ExitUsage
 	}
 	logger := log.New(c.Err, "agent: ", log.LstdFlags)
 	ctx, cancel := signalContext()
@@ -261,7 +261,7 @@ func (c *LBControllerCommand) Help() string {
 // Run implements cli.Command.
 func (c *LBControllerCommand) Run(args []string) int {
 	if _, ok := c.Parse(cmdLBController, false, &c.opts, args); !ok {
-		return 1
+		return ExitUsage
 	}
 	kcData := getenv("KUBECONFIG")
 	if kcData == "" {
@@ -307,7 +307,7 @@ func (c *ProxyCommand) Help() string {
 // Run implements cli.Command.
 func (c *ProxyCommand) Run(args []string) int {
 	if _, ok := c.Parse(cmdProxy, false, &c.opts, args); !ok {
-		return 1
+		return ExitUsage
 	}
 	maps := make([]lb.Mapping, 0, len(c.opts.Maps))
 	for _, s := range c.opts.Maps {
@@ -355,7 +355,7 @@ func (c *ALBCommand) Help() string {
 // Run implements cli.Command.
 func (c *ALBCommand) Run(args []string) int {
 	if _, ok := c.Parse(cmdALB, false, &c.opts, args); !ok {
-		return 1
+		return ExitUsage
 	}
 	hostPorts := map[int32]int32{}
 	for _, hp := range c.opts.HostPorts {
@@ -450,7 +450,7 @@ func (c *CABundleCommand) Help() string {
 // Run implements cli.Command.
 func (c *CABundleCommand) Run(args []string) int {
 	if _, ok := c.Parse(cmdCABundle, false, &c.opts, args); !ok {
-		return 1
+		return ExitUsage
 	}
 	system, err := os.ReadFile(c.opts.System)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {

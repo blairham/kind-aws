@@ -35,7 +35,9 @@ var optionsOf = map[string]any{
 	cmdTrust:        TrustOptions{},
 	cmdSvcInstall:   ServicesInstallOptions{},
 	cmdSvcUninstall: ServicesUninstallOptions{},
-	cmdSvcStatus:    ServicesOptions{},
+	cmdSvcStatus:    ServicesStatusOptions{},
+	cmdStatus:       StatusOptions{},
+	cmdVersion:      VersionOptions{},
 	cmdPICreate:     PodIdentityCreateOptions{},
 	cmdPIDelete:     PodIdentityDeleteOptions{},
 	cmdPIList:       PodIdentityListOptions{},
@@ -83,8 +85,18 @@ func TestEveryOptionsTypeIsChecked(t *testing.T) {
 		t.Fatal(err)
 	}
 	listed := map[string]bool{}
+	// An embedded options struct is checked through the command that embeds it.
+	var list func(typ reflect.Type)
+	list = func(typ reflect.Type) {
+		listed[typ.Name()] = true
+		for i := range typ.NumField() {
+			if f := typ.Field(i); f.Anonymous && f.Type.Kind() == reflect.Struct {
+				list(f.Type)
+			}
+		}
+	}
 	for _, o := range optionsOf {
-		listed[reflect.TypeOf(o).Name()] = true
+		list(reflect.TypeOf(o))
 	}
 	found := 0
 	fset := token.NewFileSet()

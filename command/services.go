@@ -97,7 +97,7 @@ const eksAddonUsage = `
 func (o eksAddon) setCorefileStore(in *addons.Instance) error {
 	if o.cluster == "" {
 		if o.region != "" {
-			return errors.New("-eks-region needs -eks-cluster")
+			return usageError(errors.New("-eks-region needs -eks-cluster"))
 		}
 		return nil
 	}
@@ -112,10 +112,10 @@ func (o eksAddon) setCorefileStore(in *addons.Instance) error {
 // client is a kube client for the named context.
 func (o *ServicesOptions) client() (*kube.Client, error) {
 	if o.Context == "" {
-		return nil, errors.New("-context is required: the services commands never use your current context")
+		return nil, usageError(errors.New("-context is required: the services commands never use your current context"))
 	}
 	if o.Namespace == "" {
-		return nil, errors.New("-namespace is required")
+		return nil, usageError(errors.New("-namespace is required"))
 	}
 	cfg, err := kube.ConfigForContext(o.Kubeconfig, o.Context)
 	if err != nil {
@@ -247,7 +247,7 @@ Options:
 // Run implements cli.Command.
 func (c *ServicesInstallCommand) Run(args []string) int {
 	if _, ok := c.Parse(cmdSvcInstall, false, &c.opts, args); !ok {
-		return 1
+		return ExitUsage
 	}
 	in, err := c.opts.instance()
 	if err != nil {
@@ -307,7 +307,7 @@ Options:
 // Run implements cli.Command.
 func (c *ServicesUninstallCommand) Run(args []string) int {
 	if _, ok := c.Parse(cmdSvcUninstall, false, &c.opts, args); !ok {
-		return 1
+		return ExitUsage
 	}
 	kc, err := c.opts.client()
 	if err != nil {
@@ -328,7 +328,13 @@ func (c *ServicesUninstallCommand) Run(args []string) int {
 // ServicesStatusCommand reports an instance.
 type ServicesStatusCommand struct {
 	Meta
-	opts ServicesOptions
+	opts ServicesStatusOptions
+}
+
+// ServicesStatusOptions are services status's options.
+type ServicesStatusOptions struct {
+	ServicesOptions
+	JSON bool `long:"json"`
 }
 
 // Synopsis implements cli.Command.
@@ -347,19 +353,20 @@ Usage: kind-aws services status -context <ctx> -namespace <ns> [options]
   reach each stand-in from this machine through the API server. Works on a
   kind-aws cluster's own instance too (-namespace kind-aws).
 
-  Exits 1 when a stand-in is not ready, or when a name the instance
+  Exits 5 when a stand-in is not ready, or when a name the instance
   installed is missing from its CoreDNS section (as after an EKS add-on
   update overwrote the Corefile).
 
 Options:
-` + servicesOptionsUsage(false))
+` + servicesOptionsUsage(false) + "\n" + jsonUsage)
 }
 
 // Run implements cli.Command.
 func (c *ServicesStatusCommand) Run(args []string) int {
 	if _, ok := c.Parse(cmdSvcStatus, false, &c.opts, args); !ok {
-		return 1
+		return ExitUsage
 	}
+	c.json = c.opts.JSON
 	kc, err := c.opts.client()
 	if err != nil {
 		return c.result(err)
@@ -368,44 +375,52 @@ func (c *ServicesStatusCommand) Run(args []string) int {
 	if err != nil {
 		return c.result(err)
 	}
-	code := 0
-	c.UI.Output(fmt.Sprintf("services instance %s (context %s)", c.opts.Namespace, c.opts.Context))
-	c.UI.Output("\nstand-ins:")
-	for _, wl := range s.Workloads {
-		mark := "ready"
-		if wl.Ready < wl.Want {
-			mark, code = "NOT READY", 1
-		}
-		c.UI.Output(fmt.Sprintf("  %-12s %-40s %d/%d %s", wl.Component, wl.Kind+"/"+wl.Name, wl.Ready, wl.Want, mark))
+	report := servicesReport(c.opts.Context, c.opts.Namespace, s)
+	code := ExitOK
+	if !report.Ready {
+		code = ExitUnhealthy
 	}
-	if len(s.Section)+len(s.Recorded) > 0 { // S3 alone has none
+	if c.opts.JSON {
+		c.printJSON(report)
+		return code
+	}
+	c.printServicesStatus(report)
+	return code
+}
+
+// printServicesStatus prints the report for people.
+func (c *ServicesStatusCommand) printServicesStatus(r servicesStatusJSON) {
+	c.UI.Output(fmt.Sprintf("services instance %s (context %s)", r.Namespace, r.Context))
+	c.UI.Output("\nstand-ins:")
+	for _, s := range r.StandIns {
+		mark := "ready"
+		if !s.Ready {
+			mark = "NOT READY"
+		}
+		c.UI.Output(fmt.Sprintf("  %-12s %-40s %d/%d %s", s.Component, s.Kind+"/"+s.Name, s.ReadyPods, s.Want, mark))
+	}
+	if len(r.Rewrites)+len(r.Missing) > 0 { // S3 alone has none
 		c.UI.Output("\ncoredns rewrites:")
 	}
-	have := map[string]bool{}
-	for _, n := range s.Section {
-		have[n] = true
+	for _, n := range r.Rewrites {
 		c.UI.Output("  " + n)
 	}
-	for _, n := range s.Recorded {
-		if !have[n] {
-			c.UI.Output("  " + n + " MISSING (run services install again)")
-			code = 1
-		}
+	for _, n := range r.Missing {
+		c.UI.Output("  " + n + " MISSING (run services install again)")
 	}
-	if s.S3Endpoint != "" {
-		c.UI.Output("\ns3 (AWS_ENDPOINT_URL_S3, path-style):\n  " + s.S3Endpoint)
-		for _, b := range s.S3Buckets {
+	if r.S3 != nil {
+		c.UI.Output("\ns3 (AWS_ENDPOINT_URL_S3, path-style):\n  " + r.S3.Endpoint)
+		for _, b := range r.S3.Buckets {
 			c.UI.Output("  s3://" + b)
 		}
 	}
-	if len(s.Forwards) > 0 {
+	if len(r.Forwards) > 0 {
 		c.UI.Output("\nfrom this machine:")
-		for _, f := range s.Forwards {
-			c.UI.Output("  kubectl --context " + c.opts.Context + " " + f)
+		for _, f := range r.Forwards {
+			c.UI.Output("  kubectl --context " + r.Context + " " + f)
 		}
 	}
-	if s.EKSWarning != "" {
-		c.UI.Warn("\n" + s.EKSWarning)
+	if r.Warning != "" {
+		c.UI.Warn("\n" + r.Warning)
 	}
-	return code
 }
