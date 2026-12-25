@@ -51,6 +51,12 @@ func New(f *config.File, kubeconfig string) *Cluster {
 	return &Cluster{f: f, provider: p, kubeconfig: kubeconfig}
 }
 
+// NewQuiet is New with kind's own logging off: a library caller's cluster
+// writes nothing to the process's streams.
+func NewQuiet(f *config.File, kubeconfig string) *Cluster {
+	return &Cluster{f: f, provider: cluster.NewProvider(), kubeconfig: kubeconfig}
+}
+
 // DefaultKubeconfig is where the cluster's kubeconfig is written when no path
 // is given: never ~/.kube/config, so the current context never changes.
 func DefaultKubeconfig(name string) string {

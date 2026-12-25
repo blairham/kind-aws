@@ -313,7 +313,12 @@ func (r RDS) ServiceName() string { return "rds-" + r.Identifier() }
 
 // Load reads kind-aws.yml from path, or when path is empty from DefaultFile,
 // falling back to LegacyFile only when DefaultFile does not exist.
-func Load(path string) (*File, error) {
+func Load(path string) (*File, error) { return LoadWithEnv(path, os.Getenv) }
+
+// LoadWithEnv is Load, expanding ${VAR} in the file's passwords with getenv
+// instead of the process environment: a library caller passes the
+// environment it was given.
+func LoadWithEnv(path string, getenv func(string) string) (*File, error) {
 	if path == "" {
 		path = DefaultPath(".")
 	}
@@ -330,7 +335,7 @@ func Load(path string) (*File, error) {
 		return nil, err
 	}
 	f.Path, f.Dir = abs, filepath.Dir(abs)
-	f.defaults()
+	f.defaultsWith(getenv)
 	if f.Adopted() {
 		return nil, fmt.Errorf("%s: context: and kubeconfig: make a services-only file for kind-compose; "+
 			"install its services with kind-aws services install -context instead", path)
@@ -353,7 +358,12 @@ func DefaultPath(dir string) string {
 	return p
 }
 
-func (f *File) defaults() {
+// defaults fills what the file leaves out, expanding ${VAR} in passwords from
+// the process environment.
+func (f *File) defaults() { f.defaultsWith(os.Getenv) }
+
+// defaultsWith is defaults, expanding ${VAR} with getenv.
+func (f *File) defaultsWith(getenv func(string) string) {
 	if f.Region == "" {
 		f.Region = DefaultRegion
 	}
@@ -366,23 +376,13 @@ func (f *File) defaults() {
 		}
 	}
 	for i := range f.RDS {
-		r := &f.RDS[i]
-		if r.Engine == "" {
-			r.Engine = EngineMySQL
-		}
-		if r.Port == 0 {
-			r.Port = r.DefaultPort()
-		}
-		if r.Storage == "" {
-			r.Storage = "20Gi"
-		}
-		r.MasterPassword = os.ExpandEnv(r.MasterPassword)
+		f.RDS[i].defaults(getenv)
 	}
 	for i := range f.ElastiCache {
-		f.ElastiCache[i].defaults()
+		f.ElastiCache[i].defaults(getenv)
 	}
 	for i := range f.MSK {
-		f.MSK[i].defaults()
+		f.MSK[i].defaults(getenv)
 		f.MSK[i].region = f.Region
 	}
 	if f.S3 != nil {
@@ -646,3 +646,33 @@ func (f *File) Classes() []string { return append([]string{OwnClass}, f.LoadBala
 // kubeconfig:): a services-only file, which kind-compose's provider target
 // installs into that cluster rather than creating one.
 func (f *File) Adopted() bool { return f.AdoptContext != "" || f.AdoptKubeconfig != "" }
+
+// ForCluster is the file for a cluster named name that declares nothing
+// else: every default, the add-ons every kind-aws cluster has, and no data
+// services.
+func ForCluster(name string) (*File, error) {
+	f := &File{Name: name}
+	f.defaultsWith(noEnv)
+	if err := f.Validate(); err != nil {
+		return nil, err
+	}
+	return f, nil
+}
+
+// noEnv is an empty environment.
+func noEnv(string) string { return "" }
+
+// defaults fills what an RDS instance leaves out, expanding ${VAR} in its
+// master password with getenv.
+func (r *RDS) defaults(getenv func(string) string) {
+	if r.Engine == "" {
+		r.Engine = EngineMySQL
+	}
+	if r.Port == 0 {
+		r.Port = r.DefaultPort()
+	}
+	if r.Storage == "" {
+		r.Storage = "20Gi"
+	}
+	r.MasterPassword = os.Expand(r.MasterPassword, getenv)
+}
