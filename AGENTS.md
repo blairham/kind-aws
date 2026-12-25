@@ -28,7 +28,7 @@ is always generated under `kind-aws`.
 - **In-cluster identities moved and are not migrated:** namespace, labels and annotations, field manager, CoreDNS
   block markers, `hosts.toml` marker, ClusterIssuer `kind-aws-ca`, load balancer classes, the controller and proxy
   containers and the state directory are all `kind-aws`. A cluster created by kind-eks is recreated, not upgraded:
-  `install` refuses one that has the `kind-eks` namespace (`addons.RefuseLegacy`), and `delete` also removes
+  `install` refuses one that has the `kind-eks` namespace (`stack.RefuseLegacy`), and `delete` also removes
   kind-eks's controller and proxy containers.
 
 ## Quick reference
@@ -58,9 +58,9 @@ is always generated under `kind-aws`.
   instance it is granted buckets in (#124), else the instance's, which the webhook gives
   its pods in place of the cluster's), and installs the instance with the cluster's session key
   (`Instance.SessionKey`), so its SeaweedFS and localiam accept sessions beside the static keys; a project with
-  S3 on a cluster with no key yet makes it (`addons.EnsureSessionKey`, under the associations' lease), since the
+  S3 on a cluster with no key yet makes it (`stack.EnsureSessionKey`, under the associations' lease), since the
   key otherwise comes only with the first association and its S3 would never verify sessions (#124). The
-  associations it made are the `kind-aws-project` ConfigMap's `associations` (`addons.ReplaceRuntime`).
+  associations it made are the `kind-aws-project` ConfigMap's `associations` (`stack.ReplaceRuntime`).
   An upgrade re-installs from the cluster's saved file (`installedOr`), never the joining project's.
   The kind handle's `registry_push` (`registryPush`, kind-compose#121) maps each `ecr.registries` name to
   `RegistryHost()`, only with `ecr:`, so kind-compose pushes a `registry:` that keeps the ECR name to the
@@ -78,7 +78,7 @@ is always generated under `kind-aws`.
   and `config.Load` refuses it.
 - `provider/` — kind-aws as a [cluster-providers](https://github.com/blairham/cluster-providers) provider (`Driver`,
   name `kind-aws`): Ensure is create from `Options.Config` under the ref's name, through `internal/lifecycle`; Grant
-  is a runtime Pod Identity association (`addons.ChangeAssociations`, the same path as `pod-identity create`);
+  is a runtime Pod Identity association (`stack.ChangeAssociations`, the same path as `pod-identity create`);
   capabilities come from the cluster's installed file (`capabilities`). It keeps that module's library rules:
   ownership is a record under `Settings.StateDir` written before create, nothing is written to the process's
   streams (`cluster.NewQuiet`, `io.Discard`), the user's kubeconfig is never touched (`Cluster.DeleteOwn`), and
@@ -89,14 +89,22 @@ is always generated under `kind-aws`.
 - `internal/lifecycle` — what create, install and delete do beside kind (the image, the load balancer controller,
   the add-ons, the registry mirrors, the containers delete clears), shared by the CLI, kind-compose's target provider
   and `provider/`. It writes only to the writer it is given and never touches the user's kubeconfig.
+- `addons/` — **a Go module of its own** (`github.com/blairham/kind-aws/addons`): the add-ons and data services,
+  meant to install on any cluster. It must never depend on the root module, the kind library, docker or the AWS
+  SDK; anything kind-specific (the load balancer controller, the nodes' registry mirrors, image loading) stays in
+  the root, and the AWS side of the EKS CoreDNS store (`internal/eksaddon`) is injected. The root requires it
+  through a `replace ./addons` until it is released. `addons/config` is the bundle's options and its API;
+  `stack` (the install, the services layer and the associations), `podidentity`, `kube` and `alb` are public
+  only because kind-aws's CLI and image use them, and may change in any release. Make and CI run both modules
+  (`MODULES`); `go test ./...` at the root reaches only the first.
 - `internal/cluster` — kind cluster creation (node groups → workers with labels and kubeadm taints, and EKS's
   region, zone and instance-type labels: `topologyLabels`) and image loading. The zone and instance-type defaults are
   computed (`File.GroupZones`, `NodeGroup.Type`), never written into the file, so an installed config does not look
   changed to a newer kind-aws.
-- `internal/addons` — every add-on's objects, applied with server-side apply (field manager `kind-aws`). Every data
+- `addons/stack` — every add-on's objects, applied with server-side apply (field manager `kind-aws`). Every data
   service's endpoint names (RDS, ElastiCache, MSK's brokers, ...) reach CoreDNS through `dataEndpoints` →
   `corednsRewrite`, one managed block; add a new data service there rather than writing a second block.
-- **The services layer** (`internal/addons/instance.go`, `services.go`; `command/services.go`): the data services take
+- **The services layer** (`addons/stack/instance.go`, `services.go`; `command/services.go`): the data services take
   an `Instance` (namespace, issuer, image registry, storage class, scheduling), never the `Namespace` constant. A
   kind-aws cluster's install is `DefaultInstance()` (namespace `kind-aws`, the `kind-aws-ca` ClusterIssuer) and must
   stay byte-identical (`TestDefaultInstanceIsUnchanged`: a changed volume claim template fails every existing
@@ -107,9 +115,9 @@ is always generated under `kind-aws`.
   belong to the default instance (`TestCorefileLegacyBlockMigrates`). A name may belong to one section only
   (`refuseShared`). On k3s (detected in `customImportDir`: CoreDNS mounts the whole `coredns-custom` ConfigMap and the
   `.:53` block imports its `*.override` files), which re-applies its CoreDNS manifest on every server start, each
-  section is a key of its own there, `kind-aws-<namespace>.override` (`internal/addons/corednscustom.go`), and the
+  section is a key of its own there, `kind-aws-<namespace>.override` (`addons/stack/corednscustom.go`), and the
   Corefile is never written. With `-eks-cluster` (#43) the Corefile lives in EKS's managed CoreDNS add-on's
-  `configurationValues.corefile` instead (`addons.CorefileStore`, `Instance.Corefile`; `internal/eksaddon` is the
+  `configurationValues.corefile` instead (`stack.CorefileStore`, `Instance.Corefile`; `internal/eksaddon` is the
   AWS side, `corefilestore.go` the neutral one): read, given the section, written back with every other value and
   `PRESERVE`, waited for; `kube-system/kind-aws-corefile-store` records that kind-aws added the key, so the last
   instance out removes it. Names in the shared code (Instance, endpoints, sections, CA, state) stay cloud-neutral
@@ -118,7 +126,7 @@ is always generated under `kind-aws`.
   by a container's waiting reason (with its last exit and the end of its previous log), else its latest
   warning, else its phase, and each controller's `FailedCreate` since the wait began. It explains the error
   and never replaces it.
-- `internal/addons/instances3.go` — S3 in a services instance. `seaweedObjects` (s3.go) is shared; what differs is who
+- `addons/stack/instances3.go` — S3 in a services instance. `seaweedObjects` (s3.go) is shared; what differs is who
   SeaweedFS knows: a kind-aws cluster's verifies sessions (`-s3.iam.config`, no association in its config), an
   instance's holds the `kind-aws-iam` Secret's static keys as identities scoped to the granted buckets
   (`s3Actions`), so a changed grant rolls it. Pods are given the explicit endpoint; the real S3 names are never
@@ -126,11 +134,11 @@ is always generated under `kind-aws`.
   (`createBuckets`, through `kube.Client.Exec`), which then lists them: the shell's exit status does not say
   whether a bucket was made. `s3 sync` goes through `kube.Client.Forward`. An S3 grant without an `s3:` section is accepted by `LoadServices`: kind-compose-provider's
   files carry grants for the host cluster's S3.
-- `internal/config/elasticache.go` — the ElastiCache stand-in's config: `aws_elasticache_replication_group`'s
+- `addons/config/elasticache.go` — the ElastiCache stand-in's config: `aws_elasticache_replication_group`'s
   arguments in camelCase (README maps each one, for a future `kind-aws import` from `terraform show -json`), AWS's
   rules (cited in the code), and `cacheVersions`, the engine versions ElastiCache offers, each with its pinned image.
   A version AWS adds goes there with the image that stands in for it.
-- `internal/addons/elasticachecluster.go` (config: `internal/config/elasticachecluster.go`) — cluster mode enabled
+- `addons/stack/elasticachecluster.go` (config: `addons/config/elasticachecluster.go`) — cluster mode enabled
   (#25): a StatefulSet of every node (`Parallel`, each shard's nodes in turn), a headless `-nodes` Service
   (`publishNotReadyAddresses`) whose pod records the AWS node names (`<group>-0001-001.<domain>`) are rewritten to,
   and the configuration endpoint's Service over all of them. `elasticache-cluster.sh` (embedded) is each node's
@@ -139,12 +147,12 @@ is always generated under `kind-aws`.
   replica when it was the primary and forgetting the node it replaces (by name, or failed: a failed node's name is no
   longer shown). Hostnames in cluster replies with TLS, addresses without, as AWS. The shape is recorded on the
   StatefulSet and never changed in place.
-- `internal/config/msk.go` — the MSK stand-in's config, the same way: `aws_msk_cluster`'s arguments in camelCase,
+- `addons/config/msk.go` — the MSK stand-in's config, the same way: `aws_msk_cluster`'s arguments in camelCase,
   MSK's rules, and `kafkaVersions`, the KafkaVersion values MSK accepts, each with its pinned `apache/kafka` image (or
   its end-of-support date). Broker names are given, never derived: AWS picks their cluster id and cell.
-  `internal/addons/msk.go` runs a StatefulSet per cluster (KRaft, a pod per broker advertising its AWS name, a Service
+  `addons/stack/msk.go` runs a StatefulSet per cluster (KRaft, a pod per broker advertising its AWS name, a Service
   per broker name) and `msk-start.sh`, the brokers' entrypoint (embedded). Racks and growth
-  (`internal/config/mskresize.go`, #38): `broker.rack` is the region's zone IDs round the zones (`MSK_RACKS`, picked
+  (`addons/config/mskresize.go`, #38): `broker.rack` is the region's zone IDs round the zones (`MSK_RACKS`, picked
   by ordinal in `msk-start.sh`); an installed cluster grows by whole zones, and `installedMSK` reads its broker,
   voter and zone counts back from the StatefulSet (`MSK_VOTERS`, `MSK_RACKS`) for `MSK.Grow` to pin, since the KRaft
   quorum is fixed at format time. ACLs (`mskacl.go`, #38): `StandardAuthorizer` with MSK's
@@ -154,26 +162,26 @@ is always generated under `kind-aws`.
   clients. Passwords are in the cluster's Secret (kept across installs), filled into the properties by `msk-start.sh`,
   which also writes `$MSK_ADMIN_CONFIG`. A StatefulSet without `MSK_ADMIN_CONFIG` predates this, and install deletes
   all its pods at once (`restartMSK`): a rolling restart would split the quorum between protocols. MSK Serverless
-  (`internal/config/mskserverless.go`, `internal/addons/mskserverless.go`, #37): `mskServerless:` entries stand in
+  (`addons/config/mskserverless.go`, `addons/stack/mskserverless.go`, #37): `mskServerless:` entries stand in
   as provisioned clusters (`MSKServerless.AsMSK`: three IAM-only brokers named `b-<n>.` under the bootstrap's
   domain, Kafka 3.9), and **everything that runs, routes, grants or reports MSK reads `File.AllMSK()`, never
   `File.MSK`** (only validation and the provisioned-only features do); the file itself keeps the two lists apart, so a
   saved config never holds a Serverless cluster twice. What a Serverless cluster adds is its bootstrap name
   (`MSK.ServerlessBootstrap`): a Service over every broker's 9098, a CoreDNS name, a certificate name and one of
   localiam's `-kafka-host` names (`mskHosts`). IAM access control (`mskiam.go`, config
-  `internal/config/mskiam.go`, #35), only for a cluster with `sasl.iam`: each broker pod gets localiam's server and
+  `addons/config/mskiam.go`, #35), only for a cluster with `sasl.iam`: each broker pod gets localiam's server and
   Kafka proxy on 9098 (TLS, the cluster's certificate), in front of a `CLIENT_IAM` SASL_PLAINTEXT listener on loopback
   19098 that advertises the broker's AWS name on 9098, so metadata needs no rewriting. One proxy spec serves every
   broker: `-kafka-host` lists them all and localiam checks each token against the name the client dialed (its TLS
   SNI, localiam#87). Grants are `podIdentity[].msk.statements`, IAM's Allow statements (actions with `*`/`?`,
   kafka ARNs), translated by `MSKPermissions` into localiam's `msk:` policy. Applied in `applyAssociations`, so a
   grant change rewrites only its Secrets; its localiam is one of `localiamHolders`. Mutual TLS (`mskmtls.go`, config
-  `internal/config/mskmtls.go`, #36): each `clientAuthentication.tls` ARN is a cert-manager CA of its own with an
+  `addons/config/mskmtls.go`, #36): each `clientAuthentication.tls` ARN is a cert-manager CA of its own with an
   issuer named `acm-pca-<id>` (a ClusterIssuer, or an Issuer in a services instance), made once per file
   (`PrivateCAs`); install waits for its Secret and copies the CAs' public certificates into
   `msk-<cluster>-client-cas`, which 9094 (`listener.name.client_secure.*`, a PEM truststore) trusts alone, with
   `ssl.client.auth=required`, or `requested` beside unauthenticated access. Other listeners keep `none`.
-- `internal/addons/rdsiam.go` (config: `internal/config/rdsiam.go`) — RDS IAM database authentication, only for an
+- `addons/stack/rdsiam.go` (config: `addons/config/rdsiam.go`) — RDS IAM database authentication, only for an
   instance with `iamDatabaseAuthenticationEnabled`: localiam's proxy takes the port (mysqld on loopback 3307), a
   localiam server beside it on loopback is preloaded with the principals (`<instance>-localiam` Secret) and one spec per
   association (`<instance>-localiam-specs`, mounted whole: an items list would change the pod template per
@@ -185,8 +193,8 @@ is always generated under `kind-aws`.
   Identity agent's sessions and the principals are services without keys, on a services instance they are the static
   keys in its `kind-aws-iam` Secret. Grants are
   `podIdentity[].rds.connect`, rds-db:connect ARNs as IAM writes them, any number of db users per role and instance
-  (localiam's `rds.dbUsers`). `LocalIAMImage` is pinned. **Postgres** (`internal/addons/rdspostgres.go`, config `internal/config/rdspostgres.go`: `postgresVersions`, a pinned image per RDS major) has RDS's own IAM model natively: `rds_iam` is a role made at init, Postgres listens on its socket only (an emptyDir shared with the proxy), and `pg_hba.conf` lets `+rds_iam` in there by `peer` for the proxy's OS user (`nobody`, gid `postgres`; `trust` on 14 and 15) and everyone else by `scram-sha-256` (#52). The proxy tells a token from a password by its shape; `rds.force_ssl` is its `-pg-force-ssl`. Without IAM authentication Postgres serves TLS itself (`withPostgresTLS`, #84): the same `rdsCertificate` from the instance's CA, mounted `0640` with the pod's `fsGroup` 999 so the key is root's with postgres's group (which Postgres accepts), and `rds.force_ssl` a `hostnossl ... reject` line in its own `pg_hba.conf`, after the pod's socket and loopback. So every Postgres instance needs the CA (`ServicesNeedCA`).
-- `internal/addons/elasticacheiam.go` (config: `internal/config/elasticacheiam.go`) — ElastiCache IAM users (#26), only
+  (localiam's `rds.dbUsers`). `LocalIAMImage` is pinned. **Postgres** (`addons/stack/rdspostgres.go`, config `addons/config/rdspostgres.go`: `postgresVersions`, a pinned image per RDS major) has RDS's own IAM model natively: `rds_iam` is a role made at init, Postgres listens on its socket only (an emptyDir shared with the proxy), and `pg_hba.conf` lets `+rds_iam` in there by `peer` for the proxy's OS user (`nobody`, gid `postgres`; `trust` on 14 and 15) and everyone else by `scram-sha-256` (#52). The proxy tells a token from a password by its shape; `rds.force_ssl` is its `-pg-force-ssl`. Without IAM authentication Postgres serves TLS itself (`withPostgresTLS`, #84): the same `rdsCertificate` from the instance's CA, mounted `0640` with the pod's `fsGroup` 999 so the key is root's with postgres's group (which Postgres accepts), and `rds.force_ssl` a `hostnossl ... reject` line in its own `pg_hba.conf`, after the pod's socket and loopback. So every Postgres instance needs the CA (`ServicesNeedCA`).
+- `addons/stack/elasticacheiam.go` (config: `addons/config/elasticacheiam.go`) — ElastiCache IAM users (#26), only
   for a group with `iamUsers`: localiam's Redis proxy takes the group's port and TLS (`-redis-iam-users`), the server
   moves to loopback 6380 in plaintext (keeping its certificate for a replica's TLS link, which goes through the
   primary's proxy), and each IAM user is a `--user` with its access string and the proxy's password
@@ -195,7 +203,7 @@ is always generated under `kind-aws`.
   Grants are `podIdentity[].elastiCache.connect`, replicationgroup and user ARNs; both must match, as in IAM
   (`ElastiCacheConnectUsers`, localiam's `elastiCacheUsers`). Applied in `applyAssociations`, as RDS is, so a grant
   change rewrites only its Secrets and restarts nothing; its localiam is one of `localiamHolders`.
-- `internal/podidentity` — the webhook (EKS's env, projected token with audience `pods.eks.amazonaws.com`, plus
+- `addons/podidentity` — the webhook (EKS's env, projected token with audience `pods.eks.amazonaws.com`, plus
   `AWS_ENDPOINT_URL_S3` and `AWS_ENDPOINT_URL_STS`) and the agent (TokenReview → association → the pod's own
   credentials). **Per-pod credentials are stateless** (`session.go`): the session token is SeaweedFS's STS session
   JWT, signed with the cluster's session key (`Config.SessionKey`, kept in the `pod-identity` Secret), and the key
@@ -212,14 +220,14 @@ is always generated under `kind-aws`.
   that writes that image's public roots plus the CAs (`KIND_AWS_CA`: the `kind-aws-ca` Secret's certificate in
   `cert-manager` and in the pod's namespace, read per request under a ClusterRole limited to that name) to an
   emptyDir, mounted over `/etc/ssl/certs/ca-certificates.crt` and named by `SSL_CERT_FILE` and its kin.
-- `internal/addons/sts.go` — the STS stand-in: localiam's `server -sts-listen` (`LocalIAMImage`), preloaded with the
+- `addons/stack/sts.go` — the STS stand-in: localiam's `server -sts-listen` (`LocalIAMImage`), preloaded with the
   associations' services and the session key; a pod's session answers as `eks-<cluster>-<pod>-<uuid>`
   (`podidentity.SessionName`); applied in `podIdentity`, so installs and runtime association changes reach it; it re-reads its files
   (`-reload-interval`) and is never rolled by them. Plain HTTP at `http://sts.<namespace>.svc.cluster.local`, never
   a CoreDNS rewrite of the AWS names (pods do not trust kind-aws's CA). In a services instance with RDS IAM keys it
   runs in the instance's namespace with those keys as IAM users; its component label `sts` is one of
   `serviceComponents`.
-- **Runtime associations** (`internal/addons/associations.go`, `command/podidentity.go`): `kind-aws pod-identity
+- **Runtime associations** (`addons/stack/associations.go`, `command/podidentity.go`): `kind-aws pod-identity
   create|delete|list`, EKS-shaped. Their declarations live in the `pod-identity` Secret's config (`Runtime`), their
   ids in its `Associations` beside the declared ones. A change re-applies RDS, S3 and Pod Identity from the
   file install last applied (`kind-aws-config` Secret, written by every install) plus the runtime declarations, so
@@ -232,11 +240,11 @@ is always generated under `kind-aws`.
   holding its Secrets as written (`waitLocalIAM`: `GET /v1/config` on its loopback API through a port forward,
   after an annotation on the pod prompts the kubelet to sync its volumes). The webhook runs two replicas with a PDB,
   `maxUnavailable: 0` and a preStop drain, so an image roll never leaves it unanswered (#64). It **fails closed**: `failurePolicy: Fail`, and an error deciding on a pod refuses it (`TestAWebhookErrorRefusesThePod`, `TestPodIdentityWebhookFailsClosed`); never admit a pod unchanged for an error.
-- `internal/alb` — the ALB stand-in's router: Ingresses of class alb → listener rules in the AWS Load Balancer
+- `addons/alb` — the ALB stand-in's router: Ingresses of class alb → listener rules in the AWS Load Balancer
   Controller's order (`Build`), served per port; it owns its LoadBalancer Service (`kind-aws/alb`, kind-aws's own
   class), whose ports follow the listeners, and writes the address into each served Ingress's status. HTTPS
   listeners (the ACM stand-in) serve cert-manager Certificates it makes in `kind-aws` for each Ingress's hosts, from
-  the `kind-aws-ca` ClusterIssuer (`internal/addons/certmanager.go`, cert-manager's manifest embedded gzipped: the
+  the `kind-aws-ca` ClusterIssuer (`addons/stack/certmanager.go`, cert-manager's manifest embedded gzipped: the
   synced hook caps files at 500 KB). **Trusting the CA is only ever `kind-aws trust`**, never create/install: it
   changes the user's keychain. Tests reach it through `trustCommands` and never run it.
 - `internal/lb` — the load balancer controller (Docker Engine API over the socket; no docker CLI in the image).

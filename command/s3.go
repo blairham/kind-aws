@@ -13,11 +13,11 @@ import (
 	"github.com/hashicorp/cli"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/blairham/kind-aws/internal/addons"
-	"github.com/blairham/kind-aws/internal/config"
-	"github.com/blairham/kind-aws/internal/kube"
+	"github.com/blairham/kind-aws/addons/config"
+	"github.com/blairham/kind-aws/addons/kube"
+	"github.com/blairham/kind-aws/addons/podidentity"
+	"github.com/blairham/kind-aws/addons/stack"
 	"github.com/blairham/kind-aws/internal/output"
-	"github.com/blairham/kind-aws/internal/podidentity"
 	"github.com/blairham/kind-aws/internal/s3sync"
 )
 
@@ -60,7 +60,7 @@ func (m *Meta) adminKeys(ctx context.Context) (*config.File, *podidentity.Config
 	if err != nil {
 		return nil, nil, err
 	}
-	s, err := kc.CS.CoreV1().Secrets(addons.Namespace).Get(ctx, addons.PodIdentitySecret, metav1.GetOptions{})
+	s, err := kc.CS.CoreV1().Secrets(stack.Namespace).Get(ctx, stack.PodIdentitySecret, metav1.GetOptions{})
 	if err != nil {
 		return nil, nil, fmt.Errorf("reading the S3 keys (has kind-aws install run?): %w", err)
 	}
@@ -90,7 +90,7 @@ const s3InstanceUsage = `
 
 // s3Instance is the named services instance's S3 stand-in, nil when the
 // options name none.
-func (m *Meta) s3Instance(ctx context.Context, o S3Target) (*kube.Client, *addons.S3Access, error) {
+func (m *Meta) s3Instance(ctx context.Context, o S3Target) (*kube.Client, *stack.S3Access, error) {
 	if o.Context == "" && o.Namespace == "" {
 		return nil, nil, nil
 	}
@@ -103,7 +103,7 @@ func (m *Meta) s3Instance(ctx context.Context, o S3Target) (*kube.Client, *addon
 	if err != nil {
 		return nil, nil, err
 	}
-	s, err := addons.InstanceS3(ctx, kc, o.Namespace)
+	s, err := stack.InstanceS3(ctx, kc, o.Namespace)
 	return kc, s, err
 }
 
@@ -195,7 +195,7 @@ func (c *S3SyncCommand) client(ctx context.Context) (s3c *s3.Client, stop func()
 	if err != nil {
 		return nil, nil, err
 	}
-	return s3sync.New(addons.HostS3Endpoint(f), f.Region, pc.Admin.AccessKeyID, pc.Admin.SecretAccessKey),
+	return s3sync.New(stack.HostS3Endpoint(f), f.Region, pc.Admin.AccessKeyID, pc.Admin.SecretAccessKey),
 		func() {}, nil
 }
 
@@ -276,7 +276,7 @@ func (c *S3EnvCommand) Run(args []string) int {
 	if err != nil {
 		return c.result(err)
 	}
-	c.UI.Output(s3Exports(addons.HostS3Endpoint(f), f.Region, *pc.Admin))
+	c.UI.Output(s3Exports(stack.HostS3Endpoint(f), f.Region, *pc.Admin))
 	return 0
 }
 

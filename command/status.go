@@ -17,8 +17,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/blairham/kind-aws/internal/config"
-	"github.com/blairham/kind-aws/internal/kube"
+	"github.com/blairham/kind-aws/addons/config"
+	"github.com/blairham/kind-aws/addons/kube"
 	"github.com/blairham/kind-aws/internal/lb"
 	"github.com/blairham/kind-aws/internal/output"
 )

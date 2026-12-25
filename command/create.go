@@ -7,9 +7,9 @@ import (
 	"context"
 	"io"
 
-	"github.com/blairham/kind-aws/internal/addons"
+	"github.com/blairham/kind-aws/addons/config"
+	"github.com/blairham/kind-aws/addons/stack"
 	"github.com/blairham/kind-aws/internal/cluster"
-	"github.com/blairham/kind-aws/internal/config"
 	"github.com/blairham/kind-aws/internal/lifecycle"
 	"github.com/blairham/kind-aws/internal/output"
 )
@@ -175,7 +175,7 @@ func install(ctx context.Context, w io.Writer, f *config.File, cl *cluster.Clust
 		f.Context(),
 	)
 	if f.S3 != nil {
-		output.Progress(w, "  S3:         %s (eval \"$(kind-aws s3 env)\" for its admin keys)", addons.HostS3Endpoint(f))
+		output.Progress(w, "  S3:         %s (eval \"$(kind-aws s3 env)\" for its admin keys)", stack.HostS3Endpoint(f))
 	}
 	if f.ECR != nil {
 		output.Progress(w, "  ECR:        %s (kind-aws push <ecr image>, or docker push %s/<repo>:<tag>)",

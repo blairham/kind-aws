@@ -10,9 +10,9 @@ import (
 
 	"github.com/blairham/cluster-providers/cluster"
 
-	"github.com/blairham/kind-aws/internal/addons"
-	"github.com/blairham/kind-aws/internal/config"
-	"github.com/blairham/kind-aws/internal/podidentity"
+	"github.com/blairham/kind-aws/addons/config"
+	"github.com/blairham/kind-aws/addons/podidentity"
+	"github.com/blairham/kind-aws/addons/stack"
 )
 
 // Grant associates the ServiceAccount with the role, as `kind-aws
@@ -25,20 +25,20 @@ func (p *provider) Grant(ctx context.Context, ref cluster.Ref, g cluster.Grant) 
 	if err != nil {
 		return err
 	}
-	now, err := addons.Associations(ctx, c.client)
+	now, err := stack.Associations(ctx, c.client)
 	if err != nil {
 		return err
 	}
 	if a, ok := now.Find(g.Namespace, g.ServiceAccount); ok && a.RoleARN == g.Role {
 		return nil
 	}
-	_, err = addons.ChangeAssociations(ctx, io.Discard, c.client, grant(g))
+	_, err = stack.ChangeAssociations(ctx, io.Discard, c.client, grant(g))
 	return err
 }
 
 // grant is the change that adds g's association: nothing when the
 // ServiceAccount already has it, an error when it has another role's.
-func grant(g cluster.Grant) addons.Change {
+func grant(g cluster.Grant) stack.Change {
 	return func(now *podidentity.Config, runtime []config.Association) ([]config.Association, error) {
 		if old, ok := now.Find(g.Namespace, g.ServiceAccount); ok {
 			if old.RoleARN == g.Role {
@@ -61,7 +61,7 @@ func (p *provider) Revoke(ctx context.Context, ref cluster.Ref, g cluster.Grant)
 	if err != nil {
 		return err
 	}
-	now, err := addons.Associations(ctx, c.client)
+	now, err := stack.Associations(ctx, c.client)
 	if err != nil {
 		return err
 	}
@@ -69,7 +69,7 @@ func (p *provider) Revoke(ctx context.Context, ref cluster.Ref, g cluster.Grant)
 	if !ok || a.RoleARN != g.Role {
 		return nil
 	}
-	_, err = addons.ChangeAssociations(ctx, io.Discard, c.client, addons.Delete(a.ID))
+	_, err = stack.ChangeAssociations(ctx, io.Discard, c.client, stack.Delete(a.ID))
 	return err
 }
 
@@ -80,7 +80,7 @@ func (p *provider) Grants(ctx context.Context, ref cluster.Ref) ([]cluster.Grant
 	if err != nil {
 		return nil, err
 	}
-	now, err := addons.Associations(ctx, c.client)
+	now, err := stack.Associations(ctx, c.client)
 	if err != nil {
 		return nil, err
 	}

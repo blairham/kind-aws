@@ -11,9 +11,9 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"github.com/blairham/kind-aws/addons/config"
+	"github.com/blairham/kind-aws/addons/kube"
 	"github.com/blairham/kind-aws/internal/cluster"
-	"github.com/blairham/kind-aws/internal/config"
-	"github.com/blairham/kind-aws/internal/kube"
 	"github.com/blairham/kind-aws/internal/lifecycle"
 )
 

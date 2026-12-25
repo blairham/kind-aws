@@ -14,7 +14,7 @@ import (
 	"github.com/blairham/stack-spec/engine"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/blairham/kind-aws/internal/addons"
+	"github.com/blairham/kind-aws/addons/stack"
 )
 
 // session is a connection to a kind-aws cluster. A kind cluster's API server
@@ -86,7 +86,7 @@ func (p *provider) Describe(ctx context.Context, ref cluster.Ref) (*cluster.Desc
 	}
 	if f := c.installed; f != nil {
 		d.Details = append(d.Details, cluster.Detail{Name: "region", Value: f.RegionName()})
-		if image, ierr := addons.InstalledImage(ctx, c.client); ierr == nil && image != "" {
+		if image, ierr := stack.InstalledImage(ctx, c.client); ierr == nil && image != "" {
 			d.Details = append(d.Details, cluster.Detail{Name: "image", Value: image})
 		}
 	} else {

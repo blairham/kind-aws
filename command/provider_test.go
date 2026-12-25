@@ -24,9 +24,9 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
 
-	"github.com/blairham/kind-aws/internal/addons"
-	"github.com/blairham/kind-aws/internal/config"
-	"github.com/blairham/kind-aws/internal/kube"
+	"github.com/blairham/kind-aws/addons/config"
+	"github.com/blairham/kind-aws/addons/kube"
+	"github.com/blairham/kind-aws/addons/stack"
 )
 
 // TestMain makes the test binary a provider when kind-compose's handshake
@@ -222,10 +222,10 @@ func TestUpgrades(t *testing.T) {
 func TestOtherUsers(t *testing.T) {
 	me := &targetv1.Common{Project: "shop", Target: "local"}
 	owner := func(data map[string]string) *corev1.ConfigMap {
-		return &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: ownerConfigMap, Namespace: addons.Namespace}, Data: data}
+		return &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: ownerConfigMap, Namespace: stack.Namespace}, Data: data}
 	}
 	state := func(ns string) *corev1.ConfigMap {
-		return &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: addons.StateConfigMap, Namespace: ns}}
+		return &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: stack.StateConfigMap, Namespace: ns}}
 	}
 	project := func(ns, p, tgt string) *corev1.ConfigMap {
 		return &corev1.ConfigMap{
@@ -328,7 +328,7 @@ func TestProvided(t *testing.T) {
 		o["database"] != "orders" {
 		t.Fatalf("rds/orders-db = %v", pg)
 	}
-	want := addons.RDSCredentials(f.RDS[0])
+	want := stack.RDSCredentials(f.RDS[0])
 	if r := pg.GetSecrets()["password"]; r.GetNamespace() != "shop" || r.GetName() != want.Name ||
 		!slices.Equal(r.GetKeys(), []string{"POSTGRES_PASSWORD"}) {
 		t.Fatalf("rds/orders-db's password = %v", r)
@@ -367,9 +367,9 @@ func TestConfigureOfAClusterFileIsAKindHandle(t *testing.T) {
 
 func TestDescribeReadiness(t *testing.T) {
 	f := &config.File{S3: &config.S3{Buckets: []string{"b"}}}
-	ready := &addons.Status{
+	ready := &stack.Status{
 		S3Endpoint: "http://s3.shop.svc.cluster.local:8333",
-		Workloads:  []addons.Workload{{Kind: "StatefulSet", Name: "s3", Ready: 1, Want: 1}},
+		Workloads:  []stack.Workload{{Kind: "StatefulSet", Name: "s3", Ready: 1, Want: 1}},
 	}
 	got := describeInstance(f, "shop", ready).GetServices()
 	if len(got) != 1 || !got[0].GetReady() {
@@ -393,9 +393,9 @@ func TestDescribeReportsCredentialReferences(t *testing.T) {
 			{PrimaryEndpoint: "master.cache.abc.use1.cache.amazonaws.com", AuthToken: "s3cret-token"},
 		},
 	}
-	r := describeInstance(f, "shop", &addons.Status{})
-	if ca := r.GetCa(); ca.GetNamespace() != "shop" || ca.GetName() != addons.CASecret {
-		t.Errorf("ca = %v, want the instance's %s", ca, addons.CASecret)
+	r := describeInstance(f, "shop", &stack.Status{})
+	if ca := r.GetCa(); ca.GetNamespace() != "shop" || ca.GetName() != stack.CASecret {
+		t.Errorf("ca = %v, want the instance's %s", ca, stack.CASecret)
 	}
 	for _, s := range r.GetServices() {
 		if len(s.GetCredentials()) != 1 || s.GetCredentials()[0].GetNamespace() != "shop" ||
@@ -407,7 +407,7 @@ func TestDescribeReportsCredentialReferences(t *testing.T) {
 		t.Errorf("describe carries a credential's value: %s", out)
 	}
 	f.ElastiCache[0].AuthToken = ""
-	if c := describeInstance(f, "shop", &addons.Status{}).GetServices()[1].GetCredentials(); len(c) != 0 {
+	if c := describeInstance(f, "shop", &stack.Status{}).GetServices()[1].GetCredentials(); len(c) != 0 {
 		t.Errorf("a group with no AUTH token reports credentials %v", c)
 	}
 }
@@ -422,7 +422,7 @@ func TestUpgradeUsesTheInstalledFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	secret := &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: addons.ClusterConfigSecret, Namespace: addons.Namespace},
+		ObjectMeta: metav1.ObjectMeta{Name: stack.ClusterConfigSecret, Namespace: stack.Namespace},
 		Data:       map[string][]byte{"config.json": saved},
 	}
 	joining := &config.File{Name: "shared", ECR: &config.ECR{Port: 5999}, HostMounts: []string{"/home/x"}}
@@ -541,7 +541,7 @@ func TestServerlessMSKIsItsBootstrap(t *testing.T) {
 	if got := outputs(f, "")["KIND_AWS_MSK_STREAM_BOOTSTRAP"]; got != boot+":9098" {
 		t.Errorf("output %q", got)
 	}
-	r := describeInstance(f, "app", &addons.Status{})
+	r := describeInstance(f, "app", &stack.Status{})
 	if len(r.Services) != 1 || r.Services[0].Type != "msk" || r.Services[0].Name != "stream" ||
 		len(r.Services[0].Endpoints) != 1 || r.Services[0].Endpoints[0].Host != boot ||
 		r.Services[0].Endpoints[0].Port != 9098 || !r.Services[0].Endpoints[0].Tls {
@@ -554,7 +554,7 @@ func TestServerlessMSKIsItsBootstrap(t *testing.T) {
 // its own instance or at none. Without one, the project's own instance's
 // endpoint is filled in, "" when it runs no S3.
 func TestProjectS3EndpointKeepsAnotherInstances(t *testing.T) {
-	platform := addons.InstanceS3Endpoint(&config.File{S3: &config.S3{Port: config.DefaultS3Port}}, "platform")
+	platform := stack.InstanceS3Endpoint(&config.File{S3: &config.S3{Port: config.DefaultS3Port}}, "platform")
 	if platform == "" {
 		t.Fatal("the platform instance has no S3 endpoint to name")
 	}
@@ -567,14 +567,14 @@ func TestProjectS3EndpointKeepsAnotherInstances(t *testing.T) {
 	}{
 		{"another instance's, project without S3", config.Association{S3Endpoint: platform}, noS3, platform},
 		{"another instance's, project with S3", config.Association{S3Endpoint: platform}, withS3, platform},
-		{"none named, project with S3", config.Association{}, withS3, addons.InstanceS3Endpoint(withS3, "login")},
+		{"none named, project with S3", config.Association{}, withS3, stack.InstanceS3Endpoint(withS3, "login")},
 		{"none named, project without S3", config.Association{}, noS3, ""},
 	} {
 		if got := projectS3Endpoint(c.a, c.f, "login"); got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
 	}
-	if own := addons.InstanceS3Endpoint(withS3, "login"); own == platform || !strings.Contains(own, "login") {
+	if own := stack.InstanceS3Endpoint(withS3, "login"); own == platform || !strings.Contains(own, "login") {
 		t.Errorf("the project's own endpoint %q does not tell the two apart", own)
 	}
 }

@@ -13,7 +13,7 @@ import (
 
 	"github.com/hashicorp/cli"
 
-	"github.com/blairham/kind-aws/internal/addons"
+	"github.com/blairham/kind-aws/addons/stack"
 )
 
 // The exit codes are part of the CLI's interface: a script that reads one
@@ -153,9 +153,9 @@ func TestStatusReport(t *testing.T) {
 // services status -json is not ready when a stand-in is not, or when a name
 // the instance installed is missing from CoreDNS.
 func TestServicesReport(t *testing.T) {
-	ok := &addons.Status{
+	ok := &stack.Status{
 		Section: []string{"db.example.com"}, Recorded: []string{"db.example.com"},
-		Workloads:  []addons.Workload{{Kind: "StatefulSet", Name: "db", Component: "rds", Ready: 1, Want: 1}},
+		Workloads:  []stack.Workload{{Kind: "StatefulSet", Name: "db", Component: "rds", Ready: 1, Want: 1}},
 		S3Endpoint: "http://s3.team-a.svc:8333", S3Buckets: []string{"b"},
 	}
 	r := servicesReport("ctx", "team-a", ok)
@@ -163,7 +163,7 @@ func TestServicesReport(t *testing.T) {
 		t.Errorf("ready instance: %+v", r)
 	}
 	notReady := *ok
-	notReady.Workloads = []addons.Workload{{Kind: "StatefulSet", Name: "db", Component: "rds", Ready: 0, Want: 1}}
+	notReady.Workloads = []stack.Workload{{Kind: "StatefulSet", Name: "db", Component: "rds", Ready: 0, Want: 1}}
 	if servicesReport("ctx", "team-a", &notReady).Ready {
 		t.Error("a stand-in that is not ready: ready")
 	}

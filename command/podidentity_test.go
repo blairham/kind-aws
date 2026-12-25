@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/blairham/kind-aws/internal/config"
-	"github.com/blairham/kind-aws/internal/podidentity"
+	"github.com/blairham/kind-aws/addons/config"
+	"github.com/blairham/kind-aws/addons/podidentity"
 )
 
 // The flags and -f declare the same association, in kind-aws.yml's shape.

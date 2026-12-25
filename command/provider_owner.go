@@ -18,9 +18,9 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/util/retry"
 
-	"github.com/blairham/kind-aws/internal/addons"
-	"github.com/blairham/kind-aws/internal/config"
-	"github.com/blairham/kind-aws/internal/kube"
+	"github.com/blairham/kind-aws/addons/config"
+	"github.com/blairham/kind-aws/addons/kube"
+	"github.com/blairham/kind-aws/addons/stack"
 	"github.com/blairham/kind-aws/internal/lifecycle"
 	"github.com/blairham/kind-aws/internal/output"
 )
@@ -49,7 +49,7 @@ func ownerRecord(creator, origin string, mounts []string, version string) *corev
 	}
 	return &corev1.ConfigMap{
 		TypeMeta:   metav1.TypeMeta{APIVersion: "v1", Kind: "ConfigMap"},
-		ObjectMeta: metav1.ObjectMeta{Name: ownerConfigMap, Namespace: addons.Namespace},
+		ObjectMeta: metav1.ObjectMeta{Name: ownerConfigMap, Namespace: stack.Namespace},
 		Data:       data,
 	}
 }
@@ -69,7 +69,7 @@ func updateOwner(
 		if err != nil || !found || !change(rec) {
 			return err
 		}
-		rec, err = host.CS.CoreV1().ConfigMaps(addons.Namespace).Update(ctx, rec, metav1.UpdateOptions{})
+		rec, err = host.CS.CoreV1().ConfigMaps(stack.Namespace).Update(ctx, rec, metav1.UpdateOptions{})
 		return err
 	})
 	return rec, found, err
@@ -104,7 +104,7 @@ func leaveCluster(
 func takeOwnership(
 	ctx context.Context, w io.Writer, host *kube.Client, base *config.File, common *targetv1.Common,
 ) (*corev1.ConfigMap, error) {
-	saved, err := addons.InstalledConfig(ctx, host)
+	saved, err := stack.InstalledConfig(ctx, host)
 	if err != nil {
 		return nil, status.Errorf(codes.FailedPrecondition, "kind cluster %s: takeOwnership: %v", base.Name, err)
 	}
@@ -117,7 +117,7 @@ func takeOwnership(
 			"kind cluster %s: takeOwnership: this file's %s differ from the cluster's installed config; "+
 				"make them match before taking it over", base.Name, strings.Join(diff, ", "))
 	}
-	image, err := addons.InstalledImage(ctx, host)
+	image, err := stack.InstalledImage(ctx, host)
 	if err != nil {
 		return nil, err
 	}
@@ -174,7 +174,7 @@ func clusterSectionsDiffer(a, b *config.File) ([]string, error) {
 // readOwner reads the record of a cluster kind-aws made or took over for
 // projects; a cluster without one (kind-aws create made it) is not found.
 func readOwner(ctx context.Context, host *kube.Client) (*corev1.ConfigMap, bool, error) {
-	rec, err := host.CS.CoreV1().ConfigMaps(addons.Namespace).Get(ctx, ownerConfigMap, metav1.GetOptions{})
+	rec, err := host.CS.CoreV1().ConfigMaps(stack.Namespace).Get(ctx, ownerConfigMap, metav1.GetOptions{})
 	switch {
 	case apierrors.IsNotFound(err):
 		return nil, false, nil
@@ -194,7 +194,7 @@ func readOwner(ctx context.Context, host *kube.Client) (*corev1.ConfigMap, bool,
 // a copy of the cluster sections, a change to one copy would otherwise
 // silently do nothing. A cluster with no recorded install says nothing here.
 func warnClusterDrift(ctx context.Context, w io.Writer, host *kube.Client, base *config.File, rec *corev1.ConfigMap) {
-	saved, err := addons.InstalledConfig(ctx, host)
+	saved, err := stack.InstalledConfig(ctx, host)
 	if err != nil {
 		return
 	}

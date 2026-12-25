@@ -30,13 +30,13 @@ import (
 	"sigs.k8s.io/kind/pkg/cmd"
 	"sigs.k8s.io/yaml"
 
-	"github.com/blairham/kind-aws/internal/config"
+	"github.com/blairham/kind-aws/addons/config"
 	"github.com/blairham/kind-aws/internal/docker"
 	"github.com/blairham/kind-aws/internal/output"
 )
 
 // NodeGroupLabel is the label EKS puts on a managed node group's nodes.
-const NodeGroupLabel = "eks.amazonaws.com/nodegroup"
+const NodeGroupLabel = config.NodeGroupLabel
 
 // Cluster is the kind cluster for one kind-aws.yml.
 type Cluster struct {

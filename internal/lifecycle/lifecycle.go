@@ -21,11 +21,11 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/blairham/kind-aws/internal/addons"
+	"github.com/blairham/kind-aws/addons/config"
+	"github.com/blairham/kind-aws/addons/kube"
+	"github.com/blairham/kind-aws/addons/stack"
 	"github.com/blairham/kind-aws/internal/cluster"
-	"github.com/blairham/kind-aws/internal/config"
 	"github.com/blairham/kind-aws/internal/docker"
-	"github.com/blairham/kind-aws/internal/kube"
 	"github.com/blairham/kind-aws/internal/lb"
 	"github.com/blairham/kind-aws/internal/output"
 )
@@ -78,7 +78,7 @@ func Install(
 	if err != nil {
 		return nil, err
 	}
-	if legacy := addons.RefuseLegacy(ctx, kc.CS, f.ClusterName()); legacy != nil {
+	if legacy := stack.RefuseLegacy(ctx, kc.CS, f.ClusterName()); legacy != nil {
 		return nil, legacy
 	}
 	id, err := EnsureImage(ctx, w, image)
@@ -91,7 +91,7 @@ func Install(
 	if err := startLBController(ctx, w, f, cl, image, id); err != nil {
 		return nil, err
 	}
-	if err := addons.Install(ctx, w, kc, f, addons.Options{Image: image, ImageID: id}); err != nil {
+	if err := stack.Install(ctx, w, kc, f, stack.Options{Image: image, ImageID: id}); err != nil {
 		return nil, err
 	}
 	if err := mirrorRegistries(ctx, w, f, cl, kc); err != nil {
@@ -106,7 +106,7 @@ func mirrorRegistries(ctx context.Context, w io.Writer, f *config.File, cl *clus
 	if f.ECR == nil {
 		return cl.MirrorRegistries(w, "", nil)
 	}
-	server, err := addons.RegistryEndpoint(ctx, kc, f)
+	server, err := stack.RegistryEndpoint(ctx, kc, f)
 	if err != nil {
 		return err
 	}

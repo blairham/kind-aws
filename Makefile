@@ -6,6 +6,9 @@ VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo "dev
 INSTALL_DIR ?= $(shell go env GOPATH)/bin
 LDFLAGS := -ldflags "-X github.com/blairham/kind-aws/command.Version=$(VERSION)"
 IMAGE ?= kind-aws:$(VERSION)
+# The repository holds two Go modules: kind-aws and its add-on bundle (addons/, required through a replace
+# until it is released). `go test ./...` at the root reaches only the first.
+MODULES := . addons
 
 .PHONY: all build install image test e2e fmt vet tidy clean check docs
 
@@ -26,7 +29,7 @@ image:
 	docker build --build-arg VERSION=$(VERSION) -t $(IMAGE) -t kind-aws:dev .
 
 test:
-	go test -race ./...
+	@for m in $(MODULES); do (cd $$m && go test -race ./...) || exit 1; done
 
 # Real kind clusters, made and deleted: needs docker and the image (make build image). CI runs it (e2e.yml).
 e2e:
@@ -36,10 +39,10 @@ fmt:
 	go tool gofumpt -w . 2>/dev/null || gofmt -w .
 
 vet:
-	go vet ./...
+	@for m in $(MODULES); do (cd $$m && go vet ./...) || exit 1; done
 
 tidy:
-	go mod tidy
+	@for m in $(MODULES); do (cd $$m && go mod tidy) || exit 1; done
 
 # docs/cli.md is the commands' own help; regenerate it after changing a command.
 docs:

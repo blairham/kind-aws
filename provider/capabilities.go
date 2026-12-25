@@ -9,8 +9,8 @@ import (
 
 	"github.com/blairham/cluster-providers/cluster"
 
+	"github.com/blairham/kind-aws/addons/config"
 	kacluster "github.com/blairham/kind-aws/internal/cluster"
-	"github.com/blairham/kind-aws/internal/config"
 	"github.com/blairham/kind-aws/internal/lifecycle"
 )
 

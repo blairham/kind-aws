@@ -10,10 +10,10 @@ import (
 
 	"github.com/hashicorp/cli"
 
-	"github.com/blairham/kind-aws/internal/addons"
-	"github.com/blairham/kind-aws/internal/config"
+	"github.com/blairham/kind-aws/addons/config"
+	"github.com/blairham/kind-aws/addons/kube"
+	"github.com/blairham/kind-aws/addons/stack"
 	"github.com/blairham/kind-aws/internal/eksaddon"
-	"github.com/blairham/kind-aws/internal/kube"
 )
 
 // ServicesCommand is the parent of the services commands.
@@ -94,7 +94,7 @@ const eksAddonUsage = `
 
 // setCorefileStore sets in.Corefile to the add-on the options name, and leaves
 // it nil without -eks-cluster.
-func (o eksAddon) setCorefileStore(in *addons.Instance) error {
+func (o eksAddon) setCorefileStore(in *stack.Instance) error {
 	if o.cluster == "" {
 		if o.region != "" {
 			return usageError(errors.New("-eks-region needs -eks-cluster"))
@@ -146,8 +146,8 @@ func (o *ServicesInstallOptions) path() string {
 }
 
 // instance is the Instance the options describe.
-func (o *ServicesInstallOptions) instance() (addons.Instance, error) {
-	in := addons.Instance{
+func (o *ServicesInstallOptions) instance() (stack.Instance, error) {
+	in := stack.Instance{
 		Namespace:     o.Namespace,
 		ImageRegistry: o.ImageRegistry,
 		StorageClass:  o.StorageClass,
@@ -163,7 +163,7 @@ func (o *ServicesInstallOptions) instance() (addons.Instance, error) {
 		in.NodeSelector[k] = v
 	}
 	for _, s := range o.Tolerations {
-		t, err := addons.ParseToleration(s)
+		t, err := stack.ParseToleration(s)
 		if err != nil {
 			return in, err
 		}
@@ -264,7 +264,7 @@ func (c *ServicesInstallCommand) Run(args []string) int {
 	if err != nil {
 		return c.result(err)
 	}
-	if err := addons.InstallServices(ctx(), c.Out, kc, f, in); err != nil {
+	if err := stack.InstallServices(ctx(), c.Out, kc, f, in); err != nil {
 		return c.result(err)
 	}
 	c.UI.Output(fmt.Sprintf("\nservices instance %s is ready (context %s)", in.Namespace, c.opts.Context))
@@ -313,12 +313,12 @@ func (c *ServicesUninstallCommand) Run(args []string) int {
 	if err != nil {
 		return c.result(err)
 	}
-	var in addons.Instance
+	var in stack.Instance
 	err = (eksAddon{c.opts.EKSCluster, c.opts.EKSRegion}).setCorefileStore(&in)
 	if err != nil {
 		return c.result(err)
 	}
-	if err := addons.UninstallServices(ctx(), c.Out, kc, c.opts.Namespace, in.Corefile); err != nil {
+	if err := stack.UninstallServices(ctx(), c.Out, kc, c.opts.Namespace, in.Corefile); err != nil {
 		return c.result(err)
 	}
 	c.UI.Output("uninstalled services instance " + c.opts.Namespace)
@@ -371,7 +371,7 @@ func (c *ServicesStatusCommand) Run(args []string) int {
 	if err != nil {
 		return c.result(err)
 	}
-	s, err := addons.ServicesStatus(ctx(), kc, c.opts.Namespace)
+	s, err := stack.ServicesStatus(ctx(), kc, c.opts.Namespace)
 	if err != nil {
 		return c.result(err)
 	}

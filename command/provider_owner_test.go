@@ -18,9 +18,9 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
 
-	"github.com/blairham/kind-aws/internal/addons"
-	"github.com/blairham/kind-aws/internal/config"
-	"github.com/blairham/kind-aws/internal/kube"
+	"github.com/blairham/kind-aws/addons/config"
+	"github.com/blairham/kind-aws/addons/kube"
+	"github.com/blairham/kind-aws/addons/stack"
 )
 
 // Every project of a cluster with a record gets an OWNED handle, so each
@@ -75,7 +75,7 @@ func TestLeavingRespectsOtherUsers(t *testing.T) {
 	shop := &targetv1.Common{Project: "shop", Target: "local"}
 	rec := ownerRecord(member(shop), originEnsure, nil, "")
 	rec.Data[userKey(shop)] = member(shop)
-	state := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: addons.StateConfigMap, Namespace: "team"}}
+	state := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: stack.StateConfigMap, Namespace: "team"}}
 	others, _, err := leaveCluster(ctx, &kube.Client{CS: fake.NewClientset(rec, state)}, shop, false)
 	if err != nil || !slices.Equal(others, []string{"the services in namespace team"}) {
 		t.Errorf("with a services instance: %q %v", others, err)
@@ -127,7 +127,7 @@ func TestTakeOwnership(t *testing.T) {
 		t.Fatal(err)
 	}
 	secret := &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: addons.ClusterConfigSecret, Namespace: addons.Namespace},
+		ObjectMeta: metav1.ObjectMeta{Name: stack.ClusterConfigSecret, Namespace: stack.Namespace},
 		Data:       map[string][]byte{"config.json": saved},
 	}
 	var w bytes.Buffer
@@ -160,7 +160,7 @@ func TestUpgradeKeepsTheClustersOwnInstance(t *testing.T) {
 		t.Fatal(err)
 	}
 	secret := &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: addons.ClusterConfigSecret, Namespace: addons.Namespace},
+		ObjectMeta: metav1.ObjectMeta{Name: stack.ClusterConfigSecret, Namespace: stack.Namespace},
 		Data:       map[string][]byte{"config.json": saved},
 	}
 	var w bytes.Buffer
@@ -179,7 +179,7 @@ func TestWarnClusterDrift(t *testing.T) {
 		t.Fatal(err)
 	}
 	secret := &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: addons.ClusterConfigSecret, Namespace: addons.Namespace},
+		ObjectMeta: metav1.ObjectMeta{Name: stack.ClusterConfigSecret, Namespace: stack.Namespace},
 		Data:       map[string][]byte{"config.json": saved},
 	}
 	host := &kube.Client{CS: fake.NewClientset(secret)}
