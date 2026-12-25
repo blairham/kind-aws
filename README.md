@@ -167,8 +167,8 @@ targets:
   stand-ins in the project's namespace. A cluster you made with `kind-aws create` keeps mounting
   nothing: the provider uses an existing cluster as it is.
   With `ecr:`, the target's `registry:` can keep its EKS value
-  (`<account>.dkr.ecr.<region>.amazonaws.com/team`): the provider tells kind-compose (a release with
-  [kind-compose#121](https://github.com/blairham/kind-compose/issues/121); older ones ignore it) to
+  (`<account>.dkr.ecr.<region>.amazonaws.com/team`): the provider tells kind-compose (0.16.0 or later;
+  older ones ignore it) to
   push built images for each `ecr.registries` name to the ECR stand-in at `127.0.0.1:<ecr.port>`, and the
   pods pull them under the ECR name through the nodes' mirror, so nothing is pushed to AWS.
   On a cluster that already exists, the file's cluster sections (node groups, ECR, load balancer,
