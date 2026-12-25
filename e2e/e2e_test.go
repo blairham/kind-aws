@@ -174,9 +174,11 @@ podIdentity:
 
 // A kind-aws cluster from nothing back to nothing: create installs every
 // add-on and waits for them, the node groups' nodes carry their group,
+// zone, region and instance type,
 // Pod Identity gives an associated service account's pod EKS's environment
-// and a default one's nothing, status finds every published port, and
-// delete leaves no cluster.
+// and a default one's nothing, status finds every published port, a pod
+// is refused while no webhook answers (fail closed), and delete leaves no
+// cluster.
 func TestKindAWSCluster(t *testing.T) {
 	e := setup(t)
 	file := e.write(t, "kind-aws.yml", clusterFile)
@@ -201,6 +203,21 @@ func TestKindAWSCluster(t *testing.T) {
 	}
 	if len(nodes.Items) != 2 {
 		t.Errorf("%d nodes in node group default, want 2", len(nodes.Items))
+	}
+	// EKS's placement labels: the group's two nodes go round the region's
+	// default zones, a then b, as the default instance type.
+	zones := map[string]bool{}
+	for _, n := range nodes.Items {
+		zones[n.Labels[corev1.LabelTopologyZone]] = true
+		if got := n.Labels[corev1.LabelInstanceTypeStable]; got != "t3.medium" {
+			t.Errorf("node %s: instance type %q, want t3.medium", n.Name, got)
+		}
+		if got := n.Labels[corev1.LabelTopologyRegion]; got != "us-east-1" {
+			t.Errorf("node %s: region %q, want us-east-1", n.Name, got)
+		}
+	}
+	if !zones["us-east-1a"] || !zones["us-east-1b"] {
+		t.Errorf("node group default's zones are %v, want us-east-1a and us-east-1b", zones)
 	}
 
 	if _, err := cs.CoreV1().ServiceAccounts("default").Create(ctx, &corev1.ServiceAccount{
@@ -235,6 +252,35 @@ func TestKindAWSCluster(t *testing.T) {
 	}
 
 	e.kindAWS(t, 2*time.Minute, "status", "-c", file)
+
+	// Pod Identity fails closed: with no webhook answering, a new pod is
+	// refused rather than started without its identity.
+	scale, err := cs.AppsV1().Deployments("kind-aws").GetScale(ctx, "pod-identity-webhook", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scale.Spec.Replicas = 0
+	if _, err := cs.AppsV1().
+		Deployments("kind-aws").
+		UpdateScale(ctx, "pod-identity-webhook", scale, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	var refused error
+	for i := 0; refused == nil && i < 60; i++ {
+		// Terminating webhooks keep answering for their drain: retry.
+		_, refused = cs.CoreV1().Pods("default").Create(ctx, &corev1.Pod{
+			ObjectMeta: metav1.ObjectMeta{GenerateName: "while-down-"},
+			Spec: corev1.PodSpec{Containers: []corev1.Container{{
+				Name: "app", Image: "registry.k8s.io/pause:3.10", ImagePullPolicy: corev1.PullIfNotPresent,
+			}}},
+		}, metav1.CreateOptions{})
+		if refused == nil {
+			time.Sleep(2 * time.Second)
+		}
+	}
+	if refused == nil || !strings.Contains(refused.Error(), "pod-identity.kind-aws.blairham.github.io") {
+		t.Errorf("with the webhook down, a pod was admitted or refused for another reason: %v", refused)
+	}
 }
 
 // The services layer on a cluster kind-aws did not make: a plain kind
