@@ -21,9 +21,9 @@ import (
 	k8slabels "k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/types"
 
-	"github.com/blairham/kind-aws/addons/config"
-	"github.com/blairham/kind-aws/addons/internal/output"
-	"github.com/blairham/kind-aws/addons/kube"
+	"github.com/kindstack-io/kind-aws/addons/config"
+	"github.com/kindstack-io/kind-aws/addons/internal/output"
+	"github.com/kindstack-io/kind-aws/addons/kube"
 )
 
 // An association change reaches localiam (the STS stand-in, and RDS IAM's

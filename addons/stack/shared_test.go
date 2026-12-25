@@ -16,7 +16,7 @@ import (
 	fakediscovery "k8s.io/client-go/discovery/fake"
 	"k8s.io/client-go/kubernetes/fake"
 
-	"github.com/blairham/kind-aws/addons/kube"
+	"github.com/kindstack-io/kind-aws/addons/kube"
 )
 
 // clusterWith is a fake cluster serving the API groups given, with objs.

@@ -1,4 +1,4 @@
-module github.com/blairham/kind-aws
+module github.com/kindstack-io/kind-aws
 
 go 1.27.5
 
@@ -11,12 +11,12 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.118.1
 	github.com/aws/smithy-go v1.32.0
 	github.com/blairham/cluster-providers v0.0.0
-	github.com/blairham/kind-aws/addons v0.0.0-00010101000000-000000000000
 	github.com/blairham/kind-compose v0.16.0
 	github.com/blairham/stack-spec v0.2.0
 	github.com/google/go-containerregistry v0.22.1
 	github.com/hashicorp/cli v1.1.7
 	github.com/jessevdk/go-flags v1.6.1
+	github.com/kindstack-io/kind-aws/addons v0.0.0-00010101000000-000000000000
 	golang.org/x/mod v0.44.0
 	google.golang.org/grpc v1.85.0
 	k8s.io/api v0.38.0
@@ -116,4 +116,4 @@ require (
 	sigs.k8s.io/structured-merge-diff/v7 v7.0.1 // indirect
 )
 
-replace github.com/blairham/kind-aws/addons => ./addons
+replace github.com/kindstack-io/kind-aws/addons => ./addons

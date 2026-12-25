@@ -18,9 +18,9 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
 
-	"github.com/blairham/kind-aws/addons/config"
-	"github.com/blairham/kind-aws/addons/kube"
-	"github.com/blairham/kind-aws/addons/podidentity"
+	"github.com/kindstack-io/kind-aws/addons/config"
+	"github.com/kindstack-io/kind-aws/addons/kube"
+	"github.com/kindstack-io/kind-aws/addons/podidentity"
 )
 
 // SeaweedFSImage serves the S3 API (Apache-2.0). Pinned: its identity config

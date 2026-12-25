@@ -12,8 +12,8 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/blairham/kind-aws/addons/config"
-	"github.com/blairham/kind-aws/addons/kube"
+	"github.com/kindstack-io/kind-aws/addons/config"
+	"github.com/kindstack-io/kind-aws/addons/kube"
 )
 
 // Kafka ACLs (#38). The brokers run Kafka's StandardAuthorizer, as MSK's do,

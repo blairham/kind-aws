@@ -10,9 +10,9 @@ import (
 
 	"github.com/blairham/cluster-providers/cluster"
 
-	"github.com/blairham/kind-aws/addons/config"
-	"github.com/blairham/kind-aws/addons/podidentity"
-	"github.com/blairham/kind-aws/addons/stack"
+	"github.com/kindstack-io/kind-aws/addons/config"
+	"github.com/kindstack-io/kind-aws/addons/podidentity"
+	"github.com/kindstack-io/kind-aws/addons/stack"
 )
 
 // Grant associates the ServiceAccount with the role, as `kind-aws

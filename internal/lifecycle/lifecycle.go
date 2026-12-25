@@ -21,13 +21,13 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/blairham/kind-aws/addons/config"
-	"github.com/blairham/kind-aws/addons/kube"
-	"github.com/blairham/kind-aws/addons/stack"
-	"github.com/blairham/kind-aws/internal/cluster"
-	"github.com/blairham/kind-aws/internal/docker"
-	"github.com/blairham/kind-aws/internal/lb"
-	"github.com/blairham/kind-aws/internal/output"
+	"github.com/kindstack-io/kind-aws/addons/config"
+	"github.com/kindstack-io/kind-aws/addons/kube"
+	"github.com/kindstack-io/kind-aws/addons/stack"
+	"github.com/kindstack-io/kind-aws/internal/cluster"
+	"github.com/kindstack-io/kind-aws/internal/docker"
+	"github.com/kindstack-io/kind-aws/internal/lb"
+	"github.com/kindstack-io/kind-aws/internal/output"
 )
 
 // ReleaseImage is where releases publish kind-aws's image.

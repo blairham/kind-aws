@@ -22,7 +22,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 
-	"github.com/blairham/kind-aws/addons/config"
+	"github.com/kindstack-io/kind-aws/addons/config"
 )
 
 // The EKS Pod Identity contract, as the AWS SDKs read it.

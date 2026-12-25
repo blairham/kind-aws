@@ -15,11 +15,11 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 	kindcluster "sigs.k8s.io/kind/pkg/cluster"
 
-	"github.com/blairham/kind-aws/addons/config"
-	"github.com/blairham/kind-aws/addons/kube"
-	"github.com/blairham/kind-aws/addons/stack"
-	kacluster "github.com/blairham/kind-aws/internal/cluster"
-	"github.com/blairham/kind-aws/internal/lifecycle"
+	"github.com/kindstack-io/kind-aws/addons/config"
+	"github.com/kindstack-io/kind-aws/addons/kube"
+	"github.com/kindstack-io/kind-aws/addons/stack"
+	kacluster "github.com/kindstack-io/kind-aws/internal/cluster"
+	"github.com/kindstack-io/kind-aws/internal/lifecycle"
 )
 
 // backend is what the provider does to kind and docker; tests replace it.

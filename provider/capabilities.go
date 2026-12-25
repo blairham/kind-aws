@@ -9,9 +9,9 @@ import (
 
 	"github.com/blairham/cluster-providers/cluster"
 
-	"github.com/blairham/kind-aws/addons/config"
-	kacluster "github.com/blairham/kind-aws/internal/cluster"
-	"github.com/blairham/kind-aws/internal/lifecycle"
+	"github.com/kindstack-io/kind-aws/addons/config"
+	kacluster "github.com/kindstack-io/kind-aws/internal/cluster"
+	"github.com/kindstack-io/kind-aws/internal/lifecycle"
 )
 
 // capabilities are what a cluster whose last install applied f offers. A
@@ -60,7 +60,7 @@ func capabilities(f *config.File) cluster.Capabilities {
 }
 
 // modulePath is kind-aws's module, whose version picks the default image.
-const modulePath = "github.com/blairham/kind-aws"
+const modulePath = "github.com/kindstack-io/kind-aws"
 
 // defaultImage is the release image of the kind-aws version this program
 // was built with, or kind-aws:dev for a development build.

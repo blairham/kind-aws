@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/blairham/kind-aws/addons/config"
+	"github.com/kindstack-io/kind-aws/addons/config"
 )
 
 // Per-pod credentials, as EKS's AssumeRoleForPodIdentity issues them: each
