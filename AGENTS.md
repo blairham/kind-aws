@@ -212,7 +212,7 @@ is always generated under `kind-aws`.
   (`TestAnAssociationChangeRestartsNothing`); only Secrets change. It waits for every localiam server to report
   holding its Secrets as written (`waitLocalIAM`: `GET /v1/config` on its loopback API through a port forward,
   after an annotation on the pod prompts the kubelet to sync its volumes). The webhook runs two replicas with a PDB,
-  `maxUnavailable: 0` and a preStop drain, so an image roll never leaves it unanswered (#64).
+  `maxUnavailable: 0` and a preStop drain, so an image roll never leaves it unanswered (#64). It **fails closed**: `failurePolicy: Fail`, and an error deciding on a pod refuses it (`TestAWebhookErrorRefusesThePod`, `TestPodIdentityWebhookFailsClosed`); never admit a pod unchanged for an error.
 - `internal/alb` — the ALB stand-in's router: Ingresses of class alb → listener rules in the AWS Load Balancer
   Controller's order (`Build`), served per port; it owns its LoadBalancer Service (`kind-aws/alb`, kind-aws's own
   class), whose ports follow the listeners, and writes the address into each served Ingress's status. HTTPS

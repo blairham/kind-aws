@@ -379,6 +379,11 @@ With `loadBalancer.alb`, the ALB router (`kind-aws alb`, a Deployment in `kind-a
 Beside the nodes, on the `kind` docker network: the load balancer controller container and one proxy container per
 LoadBalancer Service. Generated keys and the webhook's certificate are kept across `install`s.
 
+**The pod identity webhook fails closed.** A pod created while no webhook answers, or one the webhook cannot decide on
+(it could not read its config), is refused with the reason, never started without the identity its association gives
+it; its controller retries until the webhook answers. The `kind-aws` and `kube-system` namespaces are left out of its
+reach, so the webhook itself always starts.
+
 When docker runs in a VM (Colima, Docker Desktop), a published port that another process on this machine already
 holds is accepted by docker and silently reaches that other process. `create`, `install` and `kind-aws status` probe
 every published port from this machine, and name the process when the answer is not the cluster's proxy. A Service

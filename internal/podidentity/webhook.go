@@ -12,6 +12,7 @@ import (
 
 	admissionv1 "k8s.io/api/admission/v1"
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 // opAdd is JSON Patch's add, which also replaces a member that exists.
@@ -55,7 +56,18 @@ func (h *Webhook) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	patch, err := h.mutate(r.Context(), review.Request)
 	switch {
 	case err != nil:
-		h.Log.Printf("pod in %q: %q (admitted unchanged)", review.Request.Namespace, err.Error())
+		// Fail closed: a pod the webhook could not decide on may be one with
+		// an association, and admitting it unchanged would start it without
+		// its identity, failing later and far from the cause. Its controller
+		// retries, so it starts once the webhook can answer.
+		h.Log.Printf("pod in %q: %q (refused)", review.Request.Namespace, err.Error())
+		resp.Allowed = false
+		resp.Result = &metav1.Status{
+			Status:  metav1.StatusFailure,
+			Code:    http.StatusInternalServerError,
+			Reason:  metav1.StatusReasonInternalError,
+			Message: "kind-aws pod identity could not decide whether this pod has an association: " + err.Error(),
+		}
 	case patch != nil:
 		pt := admissionv1.PatchTypeJSONPatch
 		resp.Patch, resp.PatchType = patch, &pt
