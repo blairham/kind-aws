@@ -13,7 +13,7 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 
-	"github.com/kindstack-io/kind-aws/internal/output"
+	"github.com/blairham/kind-aws/internal/output"
 )
 
 // userKubeconfig is the kubeconfig kubectl itself writes to: with

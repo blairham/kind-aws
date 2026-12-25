@@ -51,7 +51,7 @@ import (
 
 	"github.com/blairham/cluster-providers/cluster"
 
-	"github.com/kindstack-io/kind-aws/addons/config"
+	"github.com/blairham/kind-aws/addons/config"
 )
 
 // Name returns the provider's registered name: "kind-aws".

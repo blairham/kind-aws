@@ -22,11 +22,11 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes/fake"
 
-	"github.com/kindstack-io/kind-aws/addons/config"
-	"github.com/kindstack-io/kind-aws/addons/kube"
-	"github.com/kindstack-io/kind-aws/addons/podidentity"
-	"github.com/kindstack-io/kind-aws/addons/stack"
-	"github.com/kindstack-io/kind-aws/internal/lifecycle"
+	"github.com/blairham/kind-aws/addons/config"
+	"github.com/blairham/kind-aws/addons/kube"
+	"github.com/blairham/kind-aws/addons/podidentity"
+	"github.com/blairham/kind-aws/addons/stack"
+	"github.com/blairham/kind-aws/internal/lifecycle"
 )
 
 // fakeBackend is kind and docker in memory: each cluster is a fake API

@@ -3,7 +3,7 @@
 
 package stack
 
-import "github.com/kindstack-io/kind-aws/addons/config"
+import "github.com/blairham/kind-aws/addons/config"
 
 // SecretRef names a Secret in an instance's namespace and the keys of it
 // that hold a credential: a reference, never the value.

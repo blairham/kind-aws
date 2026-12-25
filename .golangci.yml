@@ -203,7 +203,7 @@ formatters:
   settings:
     goimports:
       local-prefixes:
-        - github.com/kindstack-io/kind-aws
+        - github.com/blairham/kind-aws
 
     gofumpt:
       extra:
@@ -215,7 +215,7 @@ formatters:
       sections:
         - standard
         - default
-        - prefix(github.com/kindstack-io/kind-aws)
+        - prefix(github.com/blairham/kind-aws)
 
     golines:
       max-len: 120

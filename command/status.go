@@ -17,10 +17,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/kindstack-io/kind-aws/addons/config"
-	"github.com/kindstack-io/kind-aws/addons/kube"
-	"github.com/kindstack-io/kind-aws/internal/lb"
-	"github.com/kindstack-io/kind-aws/internal/output"
+	"github.com/blairham/kind-aws/addons/config"
+	"github.com/blairham/kind-aws/addons/kube"
+	"github.com/blairham/kind-aws/internal/lb"
+	"github.com/blairham/kind-aws/internal/output"
 )
 
 // portsWait is how long a port may take to reach this machine: a VM's port

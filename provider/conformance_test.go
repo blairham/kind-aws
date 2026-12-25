@@ -13,7 +13,7 @@ import (
 	"github.com/blairham/cluster-providers/cluster"
 	"github.com/blairham/cluster-providers/conformance"
 
-	"github.com/kindstack-io/kind-aws/provider"
+	"github.com/blairham/kind-aws/provider"
 )
 
 // TestConformance runs cluster-providers' suite against a real kind-aws

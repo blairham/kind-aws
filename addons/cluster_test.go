@@ -17,9 +17,9 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes/fake"
 
-	"github.com/kindstack-io/kind-aws/addons/config"
-	"github.com/kindstack-io/kind-aws/addons/kube"
-	"github.com/kindstack-io/kind-aws/addons/stack"
+	"github.com/blairham/kind-aws/addons/config"
+	"github.com/blairham/kind-aws/addons/kube"
+	"github.com/blairham/kind-aws/addons/stack"
 )
 
 var _ addon.Addon = Cluster(ClusterOptions{})

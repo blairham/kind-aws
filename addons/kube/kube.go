@@ -31,7 +31,7 @@ import (
 	"k8s.io/client-go/restmapper"
 	"k8s.io/client-go/tools/clientcmd"
 
-	"github.com/kindstack-io/kind-aws/addons/internal/output"
+	"github.com/blairham/kind-aws/addons/internal/output"
 )
 
 // FieldManager owns every field kind-aws applies.

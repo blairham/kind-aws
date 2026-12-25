@@ -16,8 +16,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 
-	"github.com/kindstack-io/kind-aws/addons/internal/output"
-	"github.com/kindstack-io/kind-aws/addons/kube"
+	"github.com/blairham/kind-aws/addons/internal/output"
+	"github.com/blairham/kind-aws/addons/kube"
 )
 
 // namespaceGoneTimeout bounds Uninstall's wait for kind-aws's namespace to

@@ -14,7 +14,7 @@ import (
 	"github.com/blairham/stack-spec/engine"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/kindstack-io/kind-aws/addons/stack"
+	"github.com/blairham/kind-aws/addons/stack"
 )
 
 // session is a connection to a kind-aws cluster. A kind cluster's API server

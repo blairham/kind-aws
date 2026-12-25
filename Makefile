@@ -4,7 +4,7 @@ ALIAS_NAME := kind-eks
 BUILD_DIR := build
 VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo "dev")
 INSTALL_DIR ?= $(shell go env GOPATH)/bin
-LDFLAGS := -ldflags "-X github.com/kindstack-io/kind-aws/command.Version=$(VERSION)"
+LDFLAGS := -ldflags "-X github.com/blairham/kind-aws/command.Version=$(VERSION)"
 IMAGE ?= kind-aws:$(VERSION)
 # The repository holds two Go modules: kind-aws and its add-on bundle (addons/, required through a replace
 # until it is released). `go test ./...` at the root reaches only the first.

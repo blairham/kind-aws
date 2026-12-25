@@ -18,9 +18,9 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	utilyaml "k8s.io/apimachinery/pkg/util/yaml"
 
-	"github.com/kindstack-io/kind-aws/addons/config"
-	"github.com/kindstack-io/kind-aws/addons/internal/output"
-	"github.com/kindstack-io/kind-aws/addons/kube"
+	"github.com/blairham/kind-aws/addons/config"
+	"github.com/blairham/kind-aws/addons/internal/output"
+	"github.com/blairham/kind-aws/addons/kube"
 )
 
 // certManagerManifest is cert-manager's release manifest

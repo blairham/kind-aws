@@ -18,11 +18,11 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/util/retry"
 
-	"github.com/kindstack-io/kind-aws/addons/config"
-	"github.com/kindstack-io/kind-aws/addons/kube"
-	"github.com/kindstack-io/kind-aws/addons/stack"
-	"github.com/kindstack-io/kind-aws/internal/lifecycle"
-	"github.com/kindstack-io/kind-aws/internal/output"
+	"github.com/blairham/kind-aws/addons/config"
+	"github.com/blairham/kind-aws/addons/kube"
+	"github.com/blairham/kind-aws/addons/stack"
+	"github.com/blairham/kind-aws/internal/lifecycle"
+	"github.com/blairham/kind-aws/internal/output"
 )
 
 // Who owns a cluster, and who deletes it.
@@ -127,16 +127,14 @@ func takeOwnership(
 	return ownerRecord(member(common), originTakeOwnership, nil, version), nil
 }
 
-// releaseOf is the release a kind-aws image is, published under either name
-// ("" for any other image, such as kind-aws:dev, which the next join then
-// re-installs).
+// releaseOf is the release a kind-aws image is ("" for any other image, such
+// as kind-aws:dev, which the next join then re-installs).
 func releaseOf(image string) string {
-	for _, repo := range []string{ReleaseImage, lifecycle.FormerReleaseImage} {
-		if v, ok := strings.CutPrefix(image, repo+":"); ok && lifecycle.IsRelease(v) {
-			return v
-		}
+	v, ok := strings.CutPrefix(image, ReleaseImage+":")
+	if !ok || !lifecycle.IsRelease(v) {
+		return ""
 	}
-	return ""
+	return v
 }
 
 // clusterSectionsDiffer names the top-level sections of kind-aws.yml in which

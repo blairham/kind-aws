@@ -5,9 +5,7 @@ stand-ins for RDS, ElastiCache, MSK, S3 and STS; and the services layer, which i
 ElastiCache, MSK, S3) into any cluster as a namespaced instance (`kind-aws services`). README.md describes what each
 stand-in does. The parent `AGENTS.md` (blairham) applies.
 
-The repository is `kindstack-io/kind-aws`, public, moved from `blairham/kind-aws` (itself renamed from `blairham/kind-eks`,
-#28; GitHub redirects the old URLs). Releases before the move published the image as `ghcr.io/blairham/kind-aws`
-(`lifecycle.FormerReleaseImage`, still read when taking over a cluster those releases made).
+The repository is `blairham/kind-aws`, public, renamed from `blairham/kind-eks` (#28; GitHub redirects the old URLs).
 It is governed by the `blairham/.github` baseline like the other public Go tools: `make sync REPO=kind-aws` there
 renders its lint, pre-commit, Renovate, CodeQL and Scorecard config, and the hand-written workflows call that
 baseline's reusable `go-ci.yml` and `go-release.yml`. Never hand-edit a synced file; change the baseline and re-sync.
@@ -91,7 +89,7 @@ is always generated under `kind-aws`.
 - `internal/lifecycle` — what create, install and delete do beside kind (the image, the load balancer controller,
   the add-ons, the registry mirrors, the containers delete clears), shared by the CLI, kind-compose's target provider
   and `provider/`. It writes only to the writer it is given and never touches the user's kubeconfig.
-- `addons/` — **a Go module of its own** (`github.com/kindstack-io/kind-aws/addons`): the add-ons and data services,
+- `addons/` — **a Go module of its own** (`github.com/blairham/kind-aws/addons`): the add-ons and data services,
   meant to install on any cluster. It must never depend on the root module, the kind library, docker or the AWS
   SDK; anything kind-specific (the load balancer controller, the nodes' registry mirrors, image loading) stays in
   the root, and the AWS side of the EKS CoreDNS store (`internal/eksaddon`) is injected. The root requires it
@@ -300,7 +298,7 @@ is always generated under `kind-aws`.
 
 release-please from the first commit (`initial-version` 0.0.0, empty manifest): merging its pull request tags
 `vX.Y.Z` and runs `release.yml`, which publishes the archives and the multi-arch
-image `ghcr.io/kindstack-io/kind-aws:X.Y.Z`, all signed and attested (SECURITY.md). A released binary defaults
+image `ghcr.io/blairham/kind-aws:X.Y.Z`, all signed and attested (SECURITY.md). A released binary defaults
 `-image` to that image (`DefaultImage`); anything that is not a plain `X.Y.Z` build uses `kind-aws:dev`. PR titles are
 Conventional Commits (CONTRIBUTING.md).
 

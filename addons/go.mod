@@ -1,4 +1,4 @@
-module github.com/kindstack-io/kind-aws/addons
+module github.com/blairham/kind-aws/addons
 
 go 1.27.5
 

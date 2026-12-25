@@ -46,7 +46,7 @@ func TestHelpNamesTheAlias(t *testing.T) {
 		t.Errorf("top-level help does not name kind-eks:\n%s", top)
 	}
 	create := run("create", "-help")
-	for _, want := range []string{"Usage: kind-eks create", "ghcr.io/kindstack-io/kind-aws:<version>", "kind-aws:dev"} {
+	for _, want := range []string{"Usage: kind-eks create", "ghcr.io/blairham/kind-aws:<version>", "kind-aws:dev"} {
 		if !strings.Contains(create, want) {
 			t.Errorf("create -help: missing %q:\n%s", want, create)
 		}

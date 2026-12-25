@@ -13,8 +13,8 @@ import (
 	"github.com/hashicorp/cli"
 	flags "github.com/jessevdk/go-flags"
 
-	"github.com/kindstack-io/kind-aws/addons/config"
-	"github.com/kindstack-io/kind-aws/internal/cluster"
+	"github.com/blairham/kind-aws/addons/config"
+	"github.com/blairham/kind-aws/internal/cluster"
 )
 
 // Meta is embedded in every command: the UI, the streams, and the general
