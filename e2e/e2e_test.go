@@ -21,10 +21,15 @@ import (
 	"testing"
 	"time"
 
+	kpcluster "github.com/blairham/cluster-providers/cluster"
+	"github.com/blairham/cluster-providers/existing"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/clientcmd"
+
+	"github.com/blairham/kind-aws/addons"
+	"github.com/blairham/kind-aws/addons/config"
 )
 
 // env is one test's isolated environment and the binary under test.
@@ -326,5 +331,56 @@ s3:
 	); code == 0 {
 		t.Error("s3 sync into a bucket install never made succeeded")
 	}
+	bundleBesideTheCLI(t, e, kubeconfig)
 	e.kindAWS(t, 5*time.Minute, append([]string{"services", "uninstall"}, target...)...)
+}
+
+// bundleBesideTheCLI installs a second instance through the add-on bundle,
+// on a session from cluster-providers' existing provider, beside the CLI's
+// team-a: the CLI reads it as an instance like its own, and uninstalling it
+// leaves team-a's.
+func bundleBesideTheCLI(t *testing.T, e *env, kubeconfig string) {
+	t.Helper()
+	f, err := config.ParseServices([]byte(`rds:
+  - endpoint: invoices.abc123.us-east-1.rds.amazonaws.com
+    version: "8.4"
+    masterUsername: admin
+    masterPassword: e2e-password
+`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := existing.New(existing.Options{Kubeconfig: kubeconfig, Context: "kind-kae2e-plain"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	defer cancel()
+	s, err := p.Open(ctx, kpcluster.Ref{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	a := addons.Services(addons.ServicesOptions{File: f, Namespace: "team-b"})
+	st, err := a.Install(ctx, s)
+	if err != nil {
+		t.Fatalf("bundle install: %v", err)
+	}
+	if !st.Installed || !st.Ready || len(st.Endpoints) == 0 {
+		t.Errorf("bundle install's status = %+v, want installed, ready, with endpoints", st)
+	}
+	teamB := []string{"-context", "kind-kae2e-plain", "-kubeconfig", kubeconfig, "-namespace", "team-b"}
+	if out := e.kindAWS(t, 2*time.Minute, append([]string{"services", "status"}, teamB...)...); !strings.Contains(
+		out, "invoices.abc123.us-east-1.rds.amazonaws.com",
+	) {
+		t.Errorf("services status of the bundle's instance does not name its endpoint:\n%s", out)
+	}
+	if uerr := a.Uninstall(ctx, s); uerr != nil {
+		t.Fatalf("bundle uninstall: %v", uerr)
+	}
+	if st, err = a.Status(ctx, s); err != nil || st.Installed {
+		t.Errorf("after uninstall: status %+v, %v; want not installed", st, err)
+	}
+	e.kindAWS(t, 2*time.Minute, "services", "status", "-context", "kind-kae2e-plain",
+		"-kubeconfig", kubeconfig, "-namespace", "team-a")
 }

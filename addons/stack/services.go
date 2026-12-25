@@ -387,8 +387,27 @@ type Status struct {
 	Recorded   []string
 	Workloads  []Workload
 	Forwards   []string
-	Installed  bool
+	// Endpoints are the stand-ins' Services, by name.
+	Endpoints []Endpoint
+	Installed bool
 }
+
+// Endpoint is one of an instance's Services, by its first port.
+type Endpoint struct {
+	// Component is the stand-in it belongs to: rds, elasticache, msk, s3, ...
+	Component, Namespace, Service string
+	Port                          int32
+}
+
+// ErrNoInstance is what ServicesStatus's error is, with errors.Is, when the
+// namespace has no instance at all.
+var ErrNoInstance = errors.New("no services instance")
+
+// noInstanceError is ErrNoInstance for one namespace.
+type noInstanceError string
+
+func (e noInstanceError) Error() string      { return "no services instance in namespace " + string(e) }
+func (noInstanceError) Is(target error) bool { return target == ErrNoInstance }
 
 // ServicesStatus reads the instance in ns.
 func ServicesStatus(ctx context.Context, c *kube.Client, ns string) (*Status, error) {
@@ -416,11 +435,11 @@ func ServicesStatus(ctx context.Context, c *kube.Client, ns string) (*Status, er
 	if s.Workloads, err = workloads(ctx, c, ns); err != nil {
 		return nil, err
 	}
-	if s.Forwards, err = forwards(ctx, c, ns); err != nil {
+	if s.Forwards, s.Endpoints, err = forwards(ctx, c, ns); err != nil {
 		return nil, err
 	}
 	if len(s.Recorded)+len(s.Workloads)+len(s.Section) == 0 {
-		return nil, fmt.Errorf("no services instance in namespace %s", ns)
+		return nil, noInstanceError(ns)
 	}
 	return s, nil
 }
@@ -454,21 +473,27 @@ func workloads(ctx context.Context, c *kube.Client, ns string) ([]Workload, erro
 }
 
 // forwards are the kubectl port-forwards that reach the stand-ins in ns.
-func forwards(ctx context.Context, c *kube.Client, ns string) ([]string, error) {
+// They are also its endpoints, each Service by its first port.
+func forwards(ctx context.Context, c *kube.Client, ns string) ([]string, []Endpoint, error) {
 	svcs, err := c.CS.CoreV1().Services(ns).List(ctx,
 		metav1.ListOptions{LabelSelector: servicesSelector(serviceComponents...)})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var out []string
+	var eps []Endpoint
 	for _, x := range svcs.Items {
 		if x.Spec.ClusterIP == corev1.ClusterIPNone || len(x.Spec.Ports) == 0 {
 			continue
 		}
 		out = append(out, fmt.Sprintf("port-forward -n %s svc/%s %d", ns, x.Name, x.Spec.Ports[0].Port))
+		eps = append(eps, Endpoint{
+			Component: x.Labels[componentLabel], Namespace: ns, Service: x.Name, Port: x.Spec.Ports[0].Port,
+		})
 	}
 	sort.Strings(out)
-	return out, nil
+	sort.Slice(eps, func(i, j int) bool { return eps[i].Service < eps[j].Service })
+	return out, eps, nil
 }
 
 func replicas(p *int32) int32 {
