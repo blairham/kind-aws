@@ -300,7 +300,7 @@ There is no Homebrew formula any more. If you installed `kind-aws` or `kind-eks`
 (`brew uninstall kind-eks kind-aws`); kind-compose's copy replaces them.
 
 Needs docker (colima, Docker Desktop, ...) and nothing else: kind is used as a library. A release pulls its own
-image, `ghcr.io/blairham/kind-aws:<version>`, the first time it needs it. A build from a checkout uses the locally
+image, `ghcr.io/kindstack-io/kind-aws:<version>`, the first time it needs it. A build from a checkout uses the locally
 built `kind-aws:dev`, so run `make image` first (or pass `-image`).
 
 See [docs/cli.md](docs/cli.md) for every command and option, [CONTRIBUTING.md](CONTRIBUTING.md) before opening a
@@ -422,7 +422,7 @@ podIdentity:
 
 ## How the pieces run
 
-One binary and one image (`ghcr.io/blairham/kind-aws`, distroless). In the cluster's `kind-aws` namespace: the webhook
+One binary and one image (`ghcr.io/kindstack-io/kind-aws`, distroless). In the cluster's `kind-aws` namespace: the webhook
 Deployment, the agent DaemonSet (host network, on every node), the STS stand-in, SeaweedFS, the registry, one MySQL or Postgres StatefulSet per RDS
 instance, a primary and a replica Deployment per ElastiCache replication group, and a StatefulSet (a pod per broker)
 per MSK cluster. Each node's containerd reads
