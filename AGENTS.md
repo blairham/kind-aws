@@ -97,10 +97,16 @@ is always generated under `kind-aws`.
   `stack` (the install, the services layer and the associations), `podidentity`, `kube` and `alb` are public
   only because kind-aws's CLI and image use them, and may change in any release. Make and CI run both modules
   (`MODULES`); `go test ./...` at the root reaches only the first. The module's root package is the bundle's
-  entry point, cluster-providers add-ons (`addon.Addon`) on a `cluster.Session`: `addons.Services` is the services
+  entry point, cluster-providers add-ons (`addon.Addon`) on a `cluster.Session`. `addons.Cluster` is the cluster
+  add-ons, taking a whole file from `config.Parse` and the image the nodes pull (a provider loads its own). It
+  refuses with `UnsupportedError` a section the session's `Capabilities` cannot carry (ECR without `Registry`, ALB
+  without a provided load balancer, a node group the cluster lacks), and uninstalls (`stack.Uninstall`) only what
+  it made: GPU capacity only where kind-aws's field manager owns the field, cert-manager and metrics-server only
+  when they are its own, and nothing while another services instance remains. `addons.Services` is the services
   layer, taking a file from `config.ParseServices` (bytes and a getenv, never a path or the process's
   environment). It keeps that module's library rules, and marks what it makes `managed-by=kind-aws` like the CLI,
-  so the two see one instance; the grid proves both on one cluster (`bundleBesideTheCLI`).
+  so the two see one instance; the grid proves both on one cluster (`bundleBesideTheCLI`), and the cluster add-on
+  on plain kind (`TestClusterAddonOnPlainKind`).
 - `internal/cluster` — kind cluster creation (node groups → workers with labels and kubeadm taints, and EKS's
   region, zone and instance-type labels: `topologyLabels`) and image loading. The zone and instance-type defaults are
   computed (`File.GroupZones`, `NodeGroup.Type`), never written into the file, so an installed config does not look

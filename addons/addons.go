@@ -5,6 +5,11 @@
 // [cluster-providers] add-ons ([addon.Addon]) that install on any cluster a
 // session reaches, not only on a kind cluster kind-aws made.
 //
+// [Cluster] makes a cluster EKS-shaped: Pod Identity, the STS stand-in,
+// storage classes, metrics-server, the cluster's own data services and, as
+// its file asks, the ECR and ALB stand-ins. Its options are a whole
+// kind-aws.yml, read with [config.Parse], and kind-aws's image.
+//
 // [Services] is the data services (the RDS, ElastiCache, MSK and S3
 // stand-ins) as one instance in a namespace, answering CoreDNS for the AWS
 // endpoint names the file declares. Its options are [config.File]'s

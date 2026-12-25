@@ -4,6 +4,7 @@ go 1.27.5
 
 require (
 	github.com/blairham/cluster-providers v0.0.0
+	github.com/blairham/stack-spec v0.1.0
 	github.com/vishvananda/netlink v1.3.1
 	k8s.io/api v0.38.0
 	k8s.io/apimachinery v0.38.0
@@ -13,7 +14,6 @@ require (
 )
 
 require (
-	github.com/blairham/stack-spec v0.1.0 // indirect
 	github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc // indirect
 	github.com/fxamacker/cbor/v2 v2.9.4 // indirect
 	github.com/go-logr/logr v1.4.4 // indirect

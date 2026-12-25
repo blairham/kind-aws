@@ -329,22 +329,43 @@ func LoadWithEnv(path string, getenv func(string) string) (*File, error) {
 	if err != nil {
 		return nil, err
 	}
-	var f File
-	if err = yaml.UnmarshalStrict(b, &f); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
-	}
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return nil, err
 	}
-	f.Path, f.Dir = abs, filepath.Dir(abs)
+	f, err := parse(b, getenv, filepath.Dir(abs))
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	f.Path = abs
+	return f, nil
+}
+
+// Parse is LoadWithEnv for a file's bytes, expanding ${VAR} with getenv (nil
+// expands every variable to empty). It reads nothing else: no file, and not
+// the process's environment. A relative path in it is relative to the
+// current directory.
+func Parse(b []byte, getenv func(string) string) (*File, error) {
+	if getenv == nil {
+		getenv = noEnv
+	}
+	return parse(b, getenv, "")
+}
+
+// parse reads and checks a cluster's file, with dir as its directory.
+func parse(b []byte, getenv func(string) string, dir string) (*File, error) {
+	var f File
+	if err := yaml.UnmarshalStrict(b, &f); err != nil {
+		return nil, err
+	}
+	f.Dir = dir
 	f.defaultsWith(getenv)
 	if f.Adopted() {
-		return nil, fmt.Errorf("%s: context: and kubeconfig: make a services-only file for kind-compose; "+
-			"install its services with kind-aws services install -context instead", path)
+		return nil, errors.New("context: and kubeconfig: make a services-only file for kind-compose; " +
+			"install its services with kind-aws services install -context instead")
 	}
 	if err := f.Validate(); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return nil, err
 	}
 	return &f, nil
 }
