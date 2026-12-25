@@ -222,13 +222,26 @@ func (c *AgentCommand) Run(args []string) int {
 	mux.Handle("/v1/credentials", &podidentity.Agent{
 		Log: logger, CS: kc.CS, Config: podidentity.SecretConfig(kc.CS, ns, name), Lifetime: c.opts.Lifetime,
 	})
-	addr := net.JoinHostPort(podidentity.AgentAddress, "80")
 	var lc net.ListenConfig
+	addr := net.JoinHostPort(podidentity.AgentAddress, strconv.Itoa(podidentity.AgentPort))
 	ln, err := lc.Listen(ctx, "tcp", addr)
 	if err != nil {
 		return c.result(err)
 	}
 	logger.Printf("listening on %s", addr)
+	// Port 80, for pods admitted before the agent moved off it; a failure
+	// there leaves the agent serving the pods given AgentPort.
+	legacy := net.JoinHostPort(podidentity.AgentAddress, strconv.Itoa(podidentity.LegacyAgentPort))
+	if lln, lerr := lc.Listen(ctx, "tcp", legacy); lerr != nil {
+		logger.Printf("not listening on %s: %v", legacy, lerr)
+	} else {
+		logger.Printf("listening on %s", legacy)
+		go func() {
+			if serr := serve(ctx, &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}, lln, "", ""); serr != nil {
+				logger.Printf("%s: %v", legacy, serr)
+			}
+		}()
+	}
 	return c.result(serve(ctx, &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}, ln, "", ""))
 }
 

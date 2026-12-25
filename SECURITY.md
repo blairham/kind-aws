@@ -18,7 +18,7 @@ at real credentials or data you cannot afford to have on a local disk.
     `127.0.0.1`).
 - **It runs privileged workloads in the cluster** (namespace `kind-aws`):
   - the **Pod Identity agent**, a DaemonSet on the host network, as root with `NET_ADMIN`. It adds `169.254.170.23`
-    to each node's loopback interface and may create TokenReviews;
+    to each node's loopback interface, answers there on ports 2703 and 80, and may create TokenReviews;
   - a **mutating admission webhook** that changes pods in every namespace except `kube-system` and `kind-aws`, but
     only pods running as a service account `kind-aws.yml` associates;
   - **MySQL and SeaweedFS**;

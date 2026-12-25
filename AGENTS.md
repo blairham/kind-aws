@@ -106,7 +106,8 @@ is always generated under `kind-aws`.
   layer, taking a file from `config.ParseServices` (bytes and a getenv, never a path or the process's
   environment). It keeps that module's library rules, and marks what it makes `managed-by=kind-aws` like the CLI,
   so the two see one instance; the grid proves both on one cluster (`bundleBesideTheCLI`), and the cluster add-on
-  on plain kind (`TestClusterAddonOnPlainKind`).
+  on plain kind (`TestClusterAddonOnPlainKind`) and on k3s made by cluster-providers' `k3s` provider
+  (`TestClusterAddonOnK3s`).
 - `internal/cluster` — kind cluster creation (node groups → workers with labels and kubeadm taints, and EKS's
   region, zone and instance-type labels: `topologyLabels`) and image loading. The zone and instance-type defaults are
   computed (`File.GroupZones`, `NodeGroup.Type`), never written into the file, so an installed config does not look
@@ -215,7 +216,9 @@ is always generated under `kind-aws`.
   change rewrites only its Secrets and restarts nothing; its localiam is one of `localiamHolders`.
 - `addons/podidentity` — the webhook (EKS's env, projected token with audience `pods.eks.amazonaws.com`, plus
   `AWS_ENDPOINT_URL_S3` and `AWS_ENDPOINT_URL_STS`) and the agent (TokenReview → association → the pod's own
-  credentials). **Per-pod credentials are stateless** (`session.go`): the session token is SeaweedFS's STS session
+  credentials). **The agent answers pods on `169.254.170.23:2703`, not EKS's port 80** (`AgentPort`): a host port 80
+  on the node (k3s's Traefik through ServiceLB, an ingress controller on kind) is a NAT rule over every local address,
+  the agent's included, and took its requests. Port 80 still answers pods admitted before the move. **Per-pod credentials are stateless** (`session.go`): the session token is SeaweedFS's STS session
   JWT, signed with the cluster's session key (`Config.SessionKey`, kept in the `pod-identity` Secret), and the key
   and secret derive from its session id, so the verifiers (SeaweedFS's `-s3.iam.config`, localiam's
   `-session-key-file` in the STS stand-in and each IAM RDS instance) need no registration. Never change the
@@ -285,7 +288,8 @@ is always generated under `kind-aws`.
 - **cert-manager and metrics-server are the cluster's if it has its own** (`addons/stack/shared.go`): install applies
   kind-aws's copy only when the cluster serves no such API, or when the one it runs was applied by kind-aws's field
   manager (`kube.AppliedByKindAWS`), which it then upgrades; never over another (k3s ships
-  `kube-system/metrics-server`, the name kind-aws's copy has). Another cert-manager must keep ClusterIssuer Secrets
+  `kube-system/metrics-server`, the name kind-aws's copy has). For metrics-server the Deployment decides before the
+  API does: a new k3s server deploys its copy before the API is registered. Another cert-manager must keep ClusterIssuer Secrets
   in `cert-manager`, where kind-aws's CA and the pods that trust it look, or install refuses it.
 - kind-aws's own pods do not tolerate node-group taints, except the agent DaemonSet, which must run everywhere.
 - **The ECR stand-in replaces the registry, never fronts it**: each `hosts.toml` sets `server` to the stand-in and has
@@ -306,8 +310,8 @@ Conventional Commits (CONTRIBUTING.md).
 
 The `e2e` package (`.github/workflows/e2e.yml`) drives the built binary against real kind clusters, with `HOME`,
 `KUBECONFIG` and `XDG_STATE_HOME` in a temporary directory. It skips unless `KIND_AWS_E2E=1`, so the workflow requires
-the `--- PASS:` line. Pull requests run `TestKindAWSCluster` (kind only) and `provider`'s `TestConformance` (cluster-providers' suite); the grid (`KIND_AWS_E2E_GRID=1`: services on
-a plain kind cluster, more providers as they land) runs nightly and on demand. A real-cluster check that a pull
+the `--- PASS:` line. Pull requests run `TestKindAWSCluster` (kind only) and `provider`'s `TestConformance` (cluster-providers' suite); the grid (`KIND_AWS_E2E_GRID=1`: services and
+the cluster add-on on a plain kind cluster, and the cluster add-on on k3s; more providers as they land) runs nightly and on demand. A real-cluster check that a pull
 request proves by hand belongs there once it can.
 
 Unit tests cover the CLI plumbing; the add-ons are tested against a real cluster. When changing one, prove it both
