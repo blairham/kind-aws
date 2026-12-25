@@ -341,13 +341,17 @@ func (c *ProxyCommand) Run(args []string) int {
 
 // ALBOptions are the ALB router's options.
 type ALBOptions struct {
-	Namespace string   `long:"namespace" required:"true"`
-	Service   string   `long:"service"   required:"true"`
-	Class     string   `long:"class"     required:"true"`
-	Address   string   `long:"address"                   default:"127.0.0.1"`
-	Health    string   `long:"health"                    default:":10254"`
-	Issuer    string   `long:"issuer"`
-	HostPorts []string `long:"host-port"`
+	Namespace string `long:"namespace" required:"true"`
+	Service   string `long:"service"   required:"true"`
+	Class     string `long:"class"`
+	Address   string `long:"address"                   default:"127.0.0.1"`
+	// ServiceAddress puts the address the Service is given in the Ingresses'
+	// status instead of Address: on a cluster whose own load balancer
+	// publishes it.
+	ServiceAddress bool     `long:"service-address"`
+	Health         string   `long:"health"          default:":10254"`
+	Issuer         string   `long:"issuer"`
+	HostPorts      []string `long:"host-port"`
 }
 
 // ALBCommand runs the ALB stand-in's router (in the cluster).
@@ -361,8 +365,11 @@ func (c *ALBCommand) Synopsis() string { return "Serve Ingresses of class alb" }
 
 // Help implements cli.Command.
 func (c *ALBCommand) Help() string {
-	return "Usage: kind-aws alb -namespace=<ns> -service=<name> -class=<class> [-address=127.0.0.1]\n" +
-		"    [-health=:10254] [-issuer=<cluster issuer>] [-host-port=LISTEN=HOST]..."
+	return "Usage: kind-aws alb -namespace=<ns> -service=<name> [-class=<class>]\n" +
+		"    [-address=127.0.0.1 | -service-address] [-health=:10254] [-issuer=<cluster issuer>]\n" +
+		"    [-host-port=LISTEN=HOST]...\n\n" +
+		"  Without -class the Service is the cluster's default load balancer's; with\n" +
+		"  -service-address the Ingresses' status is the address it gives the Service."
 }
 
 // Run implements cli.Command.
@@ -419,7 +426,7 @@ func (c *ALBCommand) Run(args []string) int {
 		Selector: map[string]string{
 			"kind-aws/app": c.opts.Service,
 		},
-		Address:   c.opts.Address,
+		Address:   albAddress(c.opts),
 		HostPorts: hostPorts,
 		Dyn:       dyn,
 		Issuer:    c.opts.Issuer,
@@ -474,4 +481,13 @@ func (c *CABundleCommand) Run(args []string) int {
 	}
 	return c.result(podidentity.WriteBundle(system, []byte(os.Getenv(podidentity.CAEnv)),
 		write(podidentity.TrustBundleFile), write(podidentity.TrustCAFile)))
+}
+
+// albAddress is the address the router writes into the Ingresses' status:
+// empty, the Service's own, with -service-address.
+func albAddress(o ALBOptions) string {
+	if o.ServiceAddress {
+		return ""
+	}
+	return o.Address
 }

@@ -42,6 +42,10 @@ type Options struct {
 	// ImageID changes when the image is rebuilt under the same tag; it is
 	// stamped on the pod templates so they roll.
 	ImageID string
+	// ClusterLoadBalancer is for a cluster kind-aws did not make: its own
+	// load balancer publishes the ALB stand-in's Service (no class), and the
+	// Ingresses' status is the address it gives that Service.
+	ClusterLoadBalancer bool
 }
 
 // Install applies every add-on f asks for and waits for them to be ready.

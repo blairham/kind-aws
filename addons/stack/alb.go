@@ -125,11 +125,18 @@ func albDeployment(f *config.File, o Options, lbl map[string]string) *appsv1.Dep
 		lbl[k] = v
 	}
 	args := make([]string, 0, 7+len(f.HostPorts()))
-	args = append(args,
-		"alb", "-namespace="+Namespace, "-service="+ALBName, "-class="+config.OwnClass,
-		"-address="+f.LoadBalancer.Address, fmt.Sprintf("-health=:%d", albHealthPort), "-issuer="+CAIssuer,
-	)
 	hp := f.HostPorts()
+	if o.ClusterLoadBalancer {
+		// The cluster's default load balancer publishes the Service, at the
+		// address it gives it.
+		args = append(args, "alb", "-namespace="+Namespace, "-service="+ALBName, "-service-address",
+			fmt.Sprintf("-health=:%d", albHealthPort), "-issuer="+CAIssuer)
+	} else {
+		args = append(args,
+			"alb", "-namespace="+Namespace, "-service="+ALBName, "-class="+config.OwnClass,
+			"-address="+f.LoadBalancer.Address, fmt.Sprintf("-health=:%d", albHealthPort), "-issuer="+CAIssuer,
+		)
+	}
 	ports := make([]int32, 0, len(hp))
 	for p := range hp {
 		ports = append(ports, p)

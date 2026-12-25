@@ -44,9 +44,11 @@ type Server struct {
 	Namespace, Service string
 	Selector           map[string]string
 	Labels             map[string]string
-	// Class is the Service's loadBalancerClass: the stand-in publishes it.
+	// Class is the Service's loadBalancerClass, the one that publishes it;
+	// empty is the cluster's default load balancer.
 	Class string
-	// Address is what the Ingresses' status says.
+	// Address is what the Ingresses' status says; empty is the address the
+	// Service is given, once it has one.
 	Address string
 	// HostPorts maps a listener port to the port it is published on, where
 	// they differ.
@@ -134,12 +136,16 @@ func (s *Server) reconcile(ctx context.Context) error {
 	if err := s.syncService(ctx); err != nil {
 		return fmt.Errorf("service: %w", err)
 	}
+	addr, err := s.address(ctx)
+	if err != nil {
+		return fmt.Errorf("service: %w", err)
+	}
 	for _, ing := range served {
-		addr := ""
+		var want networkingv1.IngressLoadBalancerIngress
 		if slices.Contains(t.Served, key(ing)) {
-			addr = s.Address
+			want = addr
 		}
-		s.setStatus(ctx, ing, addr)
+		s.setStatus(ctx, ing, want)
 	}
 	return nil
 }
@@ -251,12 +257,14 @@ func (s *Server) syncService(ctx context.Context) error {
 		if len(want) == 0 {
 			return nil
 		}
-		class := s.Class
+		spec := corev1.ServiceSpec{Type: corev1.ServiceTypeLoadBalancer, Selector: s.Selector, Ports: want}
+		if s.Class != "" {
+			class := s.Class
+			spec.LoadBalancerClass = &class
+		}
 		_, err = api.Create(ctx, &corev1.Service{
 			ObjectMeta: metav1.ObjectMeta{Name: s.Service, Namespace: s.Namespace, Labels: s.Labels},
-			Spec: corev1.ServiceSpec{
-				Type: corev1.ServiceTypeLoadBalancer, LoadBalancerClass: &class, Selector: s.Selector, Ports: want,
-			},
+			Spec:       spec,
 		}, metav1.CreateOptions{FieldManager: fieldManager})
 		return err
 	case err != nil:
@@ -277,15 +285,40 @@ func samePorts(a, b []corev1.ServicePort) bool {
 	})
 }
 
-// setStatus makes address the Ingress's only load balancer ingress, or
-// clears it when address is empty.
-func (s *Server) setStatus(ctx context.Context, ing *networkingv1.Ingress, address string) {
+// address is what a served Ingress's status says: Address, or without one
+// the router's Service's own, the zero value until it has one.
+func (s *Server) address(ctx context.Context) (networkingv1.IngressLoadBalancerIngress, error) {
+	if s.Address != "" {
+		return networkingv1.IngressLoadBalancerIngress{IP: s.Address}, nil
+	}
+	svc, err := s.CS.CoreV1().Services(s.Namespace).Get(ctx, s.Service, metav1.GetOptions{})
+	switch {
+	case apierrors.IsNotFound(err):
+		return networkingv1.IngressLoadBalancerIngress{}, nil
+	case err != nil:
+		return networkingv1.IngressLoadBalancerIngress{}, err
+	}
+	for _, in := range svc.Status.LoadBalancer.Ingress {
+		if in.IP != "" || in.Hostname != "" {
+			return networkingv1.IngressLoadBalancerIngress{IP: in.IP, Hostname: in.Hostname}, nil
+		}
+	}
+	return networkingv1.IngressLoadBalancerIngress{}, nil
+}
+
+// setStatus makes addr the Ingress's only load balancer ingress, or clears
+// it when addr is the zero value.
+func (s *Server) setStatus(
+	ctx context.Context,
+	ing *networkingv1.Ingress,
+	addr networkingv1.IngressLoadBalancerIngress,
+) {
 	var want []networkingv1.IngressLoadBalancerIngress
-	if address != "" {
-		want = []networkingv1.IngressLoadBalancerIngress{{IP: address}}
+	if addr.IP != "" || addr.Hostname != "" {
+		want = []networkingv1.IngressLoadBalancerIngress{addr}
 	}
 	cur := ing.Status.LoadBalancer.Ingress
-	if len(cur) == len(want) && (len(want) == 0 || (cur[0].IP == address && cur[0].Hostname == "")) {
+	if len(cur) == len(want) && (len(want) == 0 || (cur[0].IP == addr.IP && cur[0].Hostname == addr.Hostname)) {
 		return
 	}
 	ing.Status.LoadBalancer.Ingress = want

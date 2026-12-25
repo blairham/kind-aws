@@ -254,8 +254,12 @@ is always generated under `kind-aws`.
   after an annotation on the pod prompts the kubelet to sync its volumes). The webhook runs two replicas with a PDB,
   `maxUnavailable: 0` and a preStop drain, so an image roll never leaves it unanswered (#64). It **fails closed**: `failurePolicy: Fail`, and an error deciding on a pod refuses it (`TestAWebhookErrorRefusesThePod`, `TestPodIdentityWebhookFailsClosed`); never admit a pod unchanged for an error.
 - `addons/alb` — the ALB stand-in's router: Ingresses of class alb → listener rules in the AWS Load Balancer
-  Controller's order (`Build`), served per port; it owns its LoadBalancer Service (`kind-aws/alb`, kind-aws's own
-  class), whose ports follow the listeners, and writes the address into each served Ingress's status. HTTPS
+  Controller's order (`Build`), served per port; it owns its LoadBalancer Service (`kind-aws/alb`), whose ports follow the
+  listeners, and writes the address into each served Ingress's status. On a kind-aws cluster that Service is in
+  kind-aws's own class and the address is the host's; on another (`stack.Options.ClusterLoadBalancer`, set by
+  `addons.Cluster`; the router's `-service-address`) it has no class, so the cluster's default load balancer
+  publishes it, and the address is the one that load balancer gives it (`TestClusterAddonOnK3s` reaches a backend
+  there through k3s's ServiceLB). HTTPS
   listeners (the ACM stand-in) serve cert-manager Certificates it makes in `kind-aws` for each Ingress's hosts, from
   the `kind-aws-ca` ClusterIssuer (`addons/stack/certmanager.go`, cert-manager's manifest embedded gzipped: the
   synced hook caps files at 500 KB). **Trusting the CA is only ever `kind-aws trust`**, never create/install: it

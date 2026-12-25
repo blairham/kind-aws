@@ -113,7 +113,13 @@ func (a *clusterAddon) Install(ctx context.Context, s cluster.Session) (*addon.S
 	if err := stack.RefuseLegacy(ctx, c.CS, a.opts.File.ClusterName()); err != nil {
 		return nil, err
 	}
-	if err := stack.Install(ctx, io.Discard, c, a.opts.File, stack.Options{Image: a.opts.Image}); err != nil {
+	if err := stack.Install(
+		ctx,
+		io.Discard,
+		c,
+		a.opts.File,
+		stack.Options{Image: a.opts.Image, ClusterLoadBalancer: true},
+	); err != nil {
 		return nil, err
 	}
 	return clusterStatus(ctx, c)
