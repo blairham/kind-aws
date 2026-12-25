@@ -26,9 +26,20 @@ import (
 )
 
 // The EKS Pod Identity contract, as the AWS SDKs read it.
+//
+// The agent answers pods on AgentPort, not EKS's port 80: a host port 80 on
+// the node (k3s's Traefik through its ServiceLB, an ingress controller on
+// kind) is published by a NAT rule that takes port 80 on every local
+// address, the agent's included, so a pod's request would reach that
+// instead. The SDKs restrict the URI's host, not its port. LegacyAgentPort
+// still answers pods admitted before the move.
 const (
-	AgentAddress   = "169.254.170.23"
-	CredentialsURI = "http://" + AgentAddress + "/v1/credentials"
+	AgentAddress    = "169.254.170.23"
+	AgentPort       = 2703
+	LegacyAgentPort = 80
+	// CredentialsURI is http://AgentAddress:AgentPort/v1/credentials
+	// (TestCredentialsURIIsTheAgents).
+	CredentialsURI = "http://169.254.170.23:2703/v1/credentials"
 	Audience       = "pods.eks.amazonaws.com"
 	TokenDir       = "/var/run/secrets/pods.eks.amazonaws.com/serviceaccount"
 	TokenFile      = "eks-pod-identity-token"

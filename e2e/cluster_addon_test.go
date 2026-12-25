@@ -23,6 +23,7 @@ import (
 	"github.com/blairham/kind-aws/addons"
 	"github.com/blairham/kind-aws/addons/config"
 	"github.com/blairham/kind-aws/addons/kube"
+	"github.com/blairham/kind-aws/addons/podidentity"
 	"github.com/blairham/kind-aws/addons/stack"
 )
 
@@ -172,9 +173,9 @@ podIdentity:
 	}, metav1.CreateOptions{}); saErr != nil {
 		t.Fatal(saErr)
 	}
-	if env := admittedEnv(ctx, t, cs, "app"); env["AWS_CONTAINER_CREDENTIALS_FULL_URI"] == "" ||
+	if env := admittedEnv(ctx, t, cs, "app"); env["AWS_CONTAINER_CREDENTIALS_FULL_URI"] != podidentity.CredentialsURI ||
 		env["AWS_ENDPOINT_URL_STS"] == "" {
-		t.Errorf("an associated pod has no Pod Identity environment: %v", env)
+		t.Errorf("an associated pod's Pod Identity environment: %v, want the agent at %s", env, podidentity.CredentialsURI)
 	}
 
 	if uerr := a.Uninstall(ctx, s); uerr != nil {

@@ -301,7 +301,7 @@ func agentDaemonSet(o Options) *appsv1.DaemonSet {
 						},
 						ReadinessProbe: &corev1.Probe{
 							ProbeHandler: corev1.ProbeHandler{HTTPGet: &corev1.HTTPGetAction{
-								Host: podidentity.AgentAddress, Path: "/healthz", Port: intstr.FromInt32(80),
+								Host: podidentity.AgentAddress, Path: "/healthz", Port: intstr.FromInt32(podidentity.AgentPort),
 							}},
 							PeriodSeconds: 3,
 						},

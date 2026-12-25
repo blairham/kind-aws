@@ -216,7 +216,9 @@ is always generated under `kind-aws`.
   change rewrites only its Secrets and restarts nothing; its localiam is one of `localiamHolders`.
 - `addons/podidentity` — the webhook (EKS's env, projected token with audience `pods.eks.amazonaws.com`, plus
   `AWS_ENDPOINT_URL_S3` and `AWS_ENDPOINT_URL_STS`) and the agent (TokenReview → association → the pod's own
-  credentials). **Per-pod credentials are stateless** (`session.go`): the session token is SeaweedFS's STS session
+  credentials). **The agent answers pods on `169.254.170.23:2703`, not EKS's port 80** (`AgentPort`): a host port 80
+  on the node (k3s's Traefik through ServiceLB, an ingress controller on kind) is a NAT rule over every local address,
+  the agent's included, and took its requests. Port 80 still answers pods admitted before the move. **Per-pod credentials are stateless** (`session.go`): the session token is SeaweedFS's STS session
   JWT, signed with the cluster's session key (`Config.SessionKey`, kept in the `pod-identity` Secret), and the key
   and secret derive from its session id, so the verifiers (SeaweedFS's `-s3.iam.config`, localiam's
   `-session-key-file` in the STS stand-in and each IAM RDS instance) need no registration. Never change the
