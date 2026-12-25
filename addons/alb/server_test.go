@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
 )
@@ -124,5 +125,59 @@ status: {loadBalancer: {ingress: [{ip: 127.0.0.1}]}}
 	if c, err := d.DialContext(t.Context(), "tcp", "127.0.0.1:"+strconv.Itoa(int(port))); err == nil {
 		_ = c.Close() //nolint:errcheck // a test
 		t.Error("the closed listener still accepts")
+	}
+}
+
+// On a cluster kind-aws did not make, the router's Service is the cluster's
+// own load balancer's (no class), and a served Ingress's status is the
+// address that load balancer gives the Service: none until it has one, then
+// its IP or hostname.
+func TestOnAnotherClusterTheClustersLoadBalancerPublishes(t *testing.T) {
+	port := freePort(t)
+	ing := ingress(t, `
+metadata:
+  name: web
+  namespace: app
+  annotations:
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": `+itoa(port)+`}]'
+spec:
+  ingressClassName: alb
+  rules: [{http: {paths: [{path: /, pathType: Prefix, backend: {service: {name: web, port: {number: 80}}}}]}}]
+`)
+	cs := fake.NewClientset(ing)
+	s := &Server{
+		CS: cs, Log: log.New(io.Discard, "", 0), Namespace: "kind-aws", Service: "alb",
+		Selector: map[string]string{"kind-aws/app": "alb"}, listeners: map[int32]*listener{},
+	}
+	defer s.closeAll(t.Context())
+	status := func() []networkingv1.IngressLoadBalancerIngress {
+		t.Helper()
+		if err := s.reconcile(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		got, err := cs.NetworkingV1().Ingresses("app").Get(t.Context(), "web", metav1.GetOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.Status.LoadBalancer.Ingress
+	}
+	if got := status(); len(got) != 0 {
+		t.Errorf("status before the Service has an address: %+v, want none", got)
+	}
+	svc, err := cs.CoreV1().Services("kind-aws").Get(t.Context(), "alb", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if svc.Spec.LoadBalancerClass != nil {
+		t.Errorf("the Service's class is %q, want the cluster's default", *svc.Spec.LoadBalancerClass)
+	}
+	for _, given := range []corev1.LoadBalancerIngress{{IP: "172.18.0.3"}, {Hostname: "lb.example.test"}} {
+		svc.Status.LoadBalancer.Ingress = []corev1.LoadBalancerIngress{given}
+		if svc, err = cs.CoreV1().Services("kind-aws").UpdateStatus(t.Context(), svc, metav1.UpdateOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		if got := status(); len(got) != 1 || got[0].IP != given.IP || got[0].Hostname != given.Hostname {
+			t.Errorf("status with the Service at %+v: %+v", given, got)
+		}
 	}
 }

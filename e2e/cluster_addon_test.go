@@ -6,8 +6,14 @@ package e2e
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,8 +22,10 @@ import (
 	"github.com/blairham/cluster-providers/k3s"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/client-go/kubernetes"
 
 	"github.com/blairham/kind-aws/addons"
@@ -66,7 +74,7 @@ func TestClusterAddonOnPlainKind(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = s.Close() }()
-	roundTrip(ctx, t, s, cs, name)
+	roundTrip(ctx, t, s, cs, name, "", nil)
 }
 
 // The cluster add-on on a k3s cluster made by cluster-providers' k3s
@@ -131,7 +139,9 @@ func TestClusterAddonOnK3s(t *testing.T) {
 		}
 	}
 
-	roundTrip(ctx, t, s, cs, name)
+	// The ALB on 8081: k3s's Traefik holds 80 and 443 through the same
+	// ServiceLB.
+	roundTrip(ctx, t, s, cs, name, "loadBalancer: {alb: {}}\n", func() { albServes(ctx, t, cs, 8081) })
 
 	d, err := cs.AppsV1().Deployments("kube-system").Get(ctx, "metrics-server", metav1.GetOptions{})
 	if err != nil || kube.AppliedByKindAWS(d) || d.UID != ms.UID {
@@ -141,9 +151,12 @@ func TestClusterAddonOnK3s(t *testing.T) {
 }
 
 // roundTrip installs the cluster add-on on a cluster kind-aws did not make,
+// with extra appended to its file and check run once it is installed,
 // checks what it gives a pod, and uninstalls it back to nothing of
 // kind-aws's.
-func roundTrip(ctx context.Context, t *testing.T, s kpcluster.Session, cs kubernetes.Interface, name string) {
+func roundTrip(ctx context.Context, t *testing.T, s kpcluster.Session, cs kubernetes.Interface, name, extra string,
+	check func(),
+) {
 	t.Helper()
 	withECR := parseCluster(t, name+"\necr: {registries: [111122223333.dkr.ecr.us-east-1.amazonaws.com]}\n")
 	var unsupported *kpcluster.UnsupportedError
@@ -160,13 +173,16 @@ podIdentity:
   - namespace: default
     serviceAccount: app
     roleArn: arn:aws:iam::000000000000:role/app
-`), Image: "kind-aws:dev"})
+`+extra), Image: "kind-aws:dev"})
 	st, err := a.Install(ctx, s)
 	if err != nil {
 		t.Fatalf("cluster add-on install: %v", err)
 	}
 	if !st.Installed || !st.Ready {
 		t.Errorf("install's status = %+v, want installed and ready", st)
+	}
+	if check != nil {
+		check()
 	}
 	if _, saErr := cs.CoreV1().ServiceAccounts("default").Create(ctx, &corev1.ServiceAccount{
 		ObjectMeta: metav1.ObjectMeta{Name: "app"},
@@ -238,6 +254,9 @@ func leftovers(ctx context.Context, t *testing.T, cs kubernetes.Interface) {
 	if l, err := cs.StorageV1().StorageClasses().List(ctx, sel); err != nil || len(l.Items) > 0 {
 		t.Errorf("storage classes are left: %d (%v)", len(l.Items), err)
 	}
+	if l, err := cs.NetworkingV1().IngressClasses().List(ctx, sel); err != nil || len(l.Items) > 0 {
+		t.Errorf("ingress classes are left: %d (%v)", len(l.Items), err)
+	}
 	// A cluster's own metrics-server (k3s ships one) is not a leftover.
 	d, err := cs.AppsV1().Deployments("kube-system").Get(ctx, "metrics-server", metav1.GetOptions{})
 	switch {
@@ -247,4 +266,96 @@ func leftovers(ctx context.Context, t *testing.T, cs kubernetes.Interface) {
 	case kube.AppliedByKindAWS(d):
 		t.Error("kind-aws's metrics-server is left")
 	}
+}
+
+// albServes routes an Ingress of class alb on port to a backend, waits for
+// the address the cluster's load balancer gives the ALB stand-in to appear
+// in the Ingress's status, and reaches the backend there from outside the
+// cluster.
+func albServes(ctx context.Context, t *testing.T, cs kubernetes.Interface, port int32) {
+	t.Helper()
+	lbl := map[string]string{"app": "echo"}
+	one := int32(1)
+	if _, err := cs.AppsV1().Deployments("default").Create(ctx, &appsv1.Deployment{
+		ObjectMeta: metav1.ObjectMeta{Name: "echo"},
+		Spec: appsv1.DeploymentSpec{
+			Replicas: &one, Selector: &metav1.LabelSelector{MatchLabels: lbl},
+			Template: corev1.PodTemplateSpec{
+				ObjectMeta: metav1.ObjectMeta{Labels: lbl},
+				Spec: corev1.PodSpec{Containers: []corev1.Container{{
+					Name: "echo", Image: "registry.k8s.io/e2e-test-images/agnhost:2.53",
+					Args: []string{"netexec", "--http-port=8080"},
+				}}},
+			},
+		},
+	}, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cs.CoreV1().Services("default").Create(ctx, &corev1.Service{
+		ObjectMeta: metav1.ObjectMeta{Name: "echo"},
+		Spec: corev1.ServiceSpec{
+			Selector: lbl,
+			Ports:    []corev1.ServicePort{{Port: 80, TargetPort: intstr.FromInt32(8080)}},
+		},
+	}, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	class, prefix := "alb", networkingv1.PathTypePrefix
+	if _, err := cs.NetworkingV1().Ingresses("default").Create(ctx, &networkingv1.Ingress{
+		ObjectMeta: metav1.ObjectMeta{Name: "echo", Annotations: map[string]string{
+			"alb.ingress.kubernetes.io/listen-ports": fmt.Sprintf(`[{"HTTP": %d}]`, port),
+		}},
+		Spec: networkingv1.IngressSpec{IngressClassName: &class, Rules: []networkingv1.IngressRule{{
+			IngressRuleValue: networkingv1.IngressRuleValue{HTTP: &networkingv1.HTTPIngressRuleValue{
+				Paths: []networkingv1.HTTPIngressPath{{Path: "/", PathType: &prefix, Backend: networkingv1.IngressBackend{
+					Service: &networkingv1.IngressServiceBackend{Name: "echo", Port: networkingv1.ServiceBackendPort{Number: 80}},
+				}}},
+			}},
+		}}},
+	}, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+
+	deadline := time.Now().Add(5 * time.Minute)
+	var addr, last string
+	for time.Now().Before(deadline) {
+		if addr == "" {
+			ing, err := cs.NetworkingV1().Ingresses("default").Get(ctx, "echo", metav1.GetOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if lb := ing.Status.LoadBalancer.Ingress; len(lb) > 0 {
+				addr = lb[0].IP + lb[0].Hostname
+			}
+		}
+		if addr != "" {
+			body, err := httpGet(ctx, fmt.Sprintf("http://%s/hostname", net.JoinHostPort(addr, strconv.Itoa(int(port)))))
+			if err == nil && strings.HasPrefix(body, "echo-") {
+				t.Logf("the ALB at %s:%d reached %s", addr, port, body)
+				return
+			}
+			last = fmt.Sprintf("%q, %v", body, err)
+		}
+		time.Sleep(3 * time.Second)
+	}
+	t.Fatalf("the ALB never served the Ingress: status address %q, last answer %s", addr, last)
+}
+
+func httpGet(ctx context.Context, url string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
+	if err != nil {
+		return "", err
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = res.Body.Close() }()
+	b, err := io.ReadAll(res.Body)
+	if res.StatusCode != http.StatusOK {
+		return string(b), fmt.Errorf("status %s", res.Status)
+	}
+	return string(b), err
 }
