@@ -5,19 +5,12 @@ package command
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"fmt"
 	"io"
-	"regexp"
-	"strings"
 
 	"github.com/blairham/kind-aws/internal/addons"
 	"github.com/blairham/kind-aws/internal/cluster"
 	"github.com/blairham/kind-aws/internal/config"
-	"github.com/blairham/kind-aws/internal/docker"
-	"github.com/blairham/kind-aws/internal/kube"
-	"github.com/blairham/kind-aws/internal/lb"
+	"github.com/blairham/kind-aws/internal/lifecycle"
 	"github.com/blairham/kind-aws/internal/output"
 )
 
@@ -164,40 +157,14 @@ func (c *InstallCommand) Run(args []string) int {
 }
 
 // install loads kind-aws's image, starts the load balancer controller and
-// applies the add-ons.
+// applies the add-ons (lifecycle.Install), then says how to reach them.
 func install(ctx context.Context, w io.Writer, f *config.File, cl *cluster.Cluster, o InstallOptions) error {
-	if err := f.ValidateSecrets(); err != nil {
-		return err
-	}
-	cfg, err := kube.Config(cl.Kubeconfig())
-	if err != nil {
-		return err
-	}
-	kc, err := kube.New(cfg)
-	if err != nil {
-		return err
-	}
-	if legacy := addons.RefuseLegacy(ctx, kc.CS, f.ClusterName()); legacy != nil {
-		return legacy
-	}
 	image := o.Image
 	if image == "" {
 		image = DefaultImage(Version)
 	}
-	id, err := ensureImage(ctx, w, image)
+	kc, err := lifecycle.Install(ctx, w, f, cl, image)
 	if err != nil {
-		return err
-	}
-	if err := cl.LoadImages(ctx, w, []string{image}); err != nil {
-		return err
-	}
-	if err := startLBController(ctx, w, f, cl, image, id); err != nil {
-		return err
-	}
-	if err := addons.Install(ctx, w, kc, f, addons.Options{Image: image, ImageID: id}); err != nil {
-		return err
-	}
-	if err := mirrorRegistries(ctx, w, f, cl, kc); err != nil {
 		return err
 	}
 	output.Progress(
@@ -220,105 +187,12 @@ func install(ctx context.Context, w io.Writer, f *config.File, cl *cluster.Clust
 	return warnPorts(ctx, w, f, kc)
 }
 
-// mirrorRegistries points every node's containerd at the ECR stand-in for
-// the mirrored hosts, or removes the mirrors when there is no ecr: section.
-func mirrorRegistries(ctx context.Context, w io.Writer, f *config.File, cl *cluster.Cluster, kc *kube.Client) error {
-	if f.ECR == nil {
-		return cl.MirrorRegistries(w, "", nil)
-	}
-	server, err := addons.RegistryEndpoint(ctx, kc, f)
-	if err != nil {
-		return err
-	}
-	return cl.MirrorRegistries(w, server, f.MirroredHosts())
-}
-
 // ReleaseImage is where releases publish kind-aws's image.
-const ReleaseImage = "ghcr.io/blairham/kind-aws"
+const ReleaseImage = lifecycle.ReleaseImage
+
+// DevImage is what make image builds and a development build uses.
+const DevImage = lifecycle.DevImage
 
 // DefaultImage is the image a build of version uses: the release's own for a
 // release, the locally built kind-aws:dev for anything else (make image).
-func DefaultImage(version string) string {
-	v := strings.TrimPrefix(version, "v")
-	if !releaseVersion.MatchString(v) {
-		return DevImage
-	}
-	return ReleaseImage + ":" + v
-}
-
-// DevImage is what make image builds and a development build uses.
-const DevImage = "kind-aws:dev"
-
-// releaseVersion is a release's version: X.Y.Z, no prerelease or build part.
-var releaseVersion = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
-
-// ensureImage returns the image's docker ID, pulling a published image that
-// docker does not have. A local-only image (kind-aws:dev) is never pulled.
-func ensureImage(ctx context.Context, w io.Writer, image string) (string, error) {
-	if id := docker.ImageID(ctx, image); id != "" {
-		return id, nil
-	}
-	if !strings.Contains(image, "/") {
-		return "", fmt.Errorf("docker has no image %s: build it with 'make image' (or pass -image)", image)
-	}
-	output.Progress(w, "pulling %s", image)
-	if _, err := docker.Output(ctx, "pull", image); err != nil {
-		return "", err
-	}
-	if id := docker.ImageID(ctx, image); id != "" {
-		return id, nil
-	}
-	return "", fmt.Errorf("pulled %s but docker does not report it", image)
-}
-
-// lbControllerName is the controller's container.
-func lbControllerName(name string) string { return "kind-aws-lb-controller-" + name }
-
-// legacyLBControllerName is lbControllerName before the rename, which delete
-// still removes.
-func legacyLBControllerName(name string) string { return "kind-eks-lb-controller-" + name }
-
-// startLBController (re)starts the load balancer controller's container
-// when its configuration or image changed.
-func startLBController(ctx context.Context, w io.Writer, f *config.File, cl *cluster.Cluster, image, id string) error {
-	kc, err := cl.InternalKubeconfig()
-	if err != nil {
-		return err
-	}
-	args := []string{
-		cmdLBController, "-cluster=" + f.ClusterName(), "-image=" + image, "-address=" + f.LoadBalancer.Address,
-	}
-	for _, cls := range f.Classes() {
-		args = append(args, "-class="+cls)
-	}
-	if f.LoadBalancer.Default {
-		args = append(args, "-default")
-	}
-	sum := sha256.Sum256([]byte(strings.Join(append(args, id, kc), "\x00")))
-	hash := hex.EncodeToString(sum[:8])
-	name := lbControllerName(f.ClusterName())
-	if out, ierr := docker.Output(
-		ctx,
-		"inspect",
-		"--format",
-		`{{index .Config.Labels "kind-aws.spec"}} {{.State.Running}}`,
-		name,
-	); ierr == nil {
-		if strings.TrimSpace(string(out)) == hash+" true" {
-			return nil
-		}
-		if _, rerr := docker.Output(ctx, "rm", "-f", name); rerr != nil {
-			return rerr
-		}
-	}
-	output.Progress(w, "starting the load balancer controller (%s)", strings.Join(f.Classes(), ", "))
-	run := []string{
-		"run", "-d", "--name", name, "--network", "kind", "--restart", "unless-stopped", "--user", "0:0",
-		"--label", lb.LabelCluster + "-controller=" + f.ClusterName(), "--label", "kind-aws.spec=" + hash,
-		"-v", "/var/run/docker.sock:/var/run/docker.sock",
-		"-e", "KIND_AWS_KUBECONFIG=" + kc,
-		image,
-	}
-	_, err = docker.Output(ctx, append(run, args...)...)
-	return err
-}
+func DefaultImage(version string) string { return lifecycle.DefaultImage(version) }
