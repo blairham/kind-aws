@@ -12,7 +12,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/blairham/kind-aws/addons/kube"
+	"github.com/kindstack-io/kind-aws/addons/kube"
 )
 
 // cert-manager and metrics-server are cluster-wide, and a cluster kind-aws

@@ -14,7 +14,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/eks"
 	"github.com/aws/aws-sdk-go-v2/service/eks/types"
 
-	"github.com/blairham/kind-aws/addons/stack"
+	"github.com/kindstack-io/kind-aws/addons/stack"
 )
 
 // The add-on is what services install keeps the sections in.

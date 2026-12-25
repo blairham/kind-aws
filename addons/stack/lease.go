@@ -18,8 +18,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	coordinationclient "k8s.io/client-go/kubernetes/typed/coordination/v1"
 
-	"github.com/blairham/kind-aws/addons/internal/output"
-	"github.com/blairham/kind-aws/addons/kube"
+	"github.com/kindstack-io/kind-aws/addons/internal/output"
+	"github.com/kindstack-io/kind-aws/addons/kube"
 )
 
 // associationsLease serializes association changes (and installs): each

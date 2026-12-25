@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/blairham/kind-aws/addons/config"
+	"github.com/kindstack-io/kind-aws/addons/config"
 )
 
 // kindCorefile is the Corefile kind's CoreDNS ships with.

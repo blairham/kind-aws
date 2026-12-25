@@ -15,11 +15,11 @@ import (
 	"github.com/hashicorp/cli"
 	"sigs.k8s.io/yaml"
 
-	"github.com/blairham/kind-aws/addons/config"
-	"github.com/blairham/kind-aws/addons/kube"
-	"github.com/blairham/kind-aws/addons/podidentity"
-	"github.com/blairham/kind-aws/addons/stack"
-	"github.com/blairham/kind-aws/internal/cluster"
+	"github.com/kindstack-io/kind-aws/addons/config"
+	"github.com/kindstack-io/kind-aws/addons/kube"
+	"github.com/kindstack-io/kind-aws/addons/podidentity"
+	"github.com/kindstack-io/kind-aws/addons/stack"
+	"github.com/kindstack-io/kind-aws/internal/cluster"
 )
 
 // PodIdentityCommand is the parent of the pod-identity commands.

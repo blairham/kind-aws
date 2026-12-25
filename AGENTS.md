@@ -89,7 +89,7 @@ is always generated under `kind-aws`.
 - `internal/lifecycle` — what create, install and delete do beside kind (the image, the load balancer controller,
   the add-ons, the registry mirrors, the containers delete clears), shared by the CLI, kind-compose's target provider
   and `provider/`. It writes only to the writer it is given and never touches the user's kubeconfig.
-- `addons/` — **a Go module of its own** (`github.com/blairham/kind-aws/addons`): the add-ons and data services,
+- `addons/` — **a Go module of its own** (`github.com/kindstack-io/kind-aws/addons`): the add-ons and data services,
   meant to install on any cluster. It must never depend on the root module, the kind library, docker or the AWS
   SDK; anything kind-specific (the load balancer controller, the nodes' registry mirrors, image loading) stays in
   the root, and the AWS side of the EKS CoreDNS store (`internal/eksaddon`) is injected. The root requires it

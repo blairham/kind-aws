@@ -6,7 +6,7 @@ package command
 import (
 	"errors"
 
-	"github.com/blairham/kind-aws/internal/registry"
+	"github.com/kindstack-io/kind-aws/internal/registry"
 )
 
 // PushCommand pushes docker images into the ECR stand-in.

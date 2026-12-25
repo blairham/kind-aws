@@ -10,10 +10,10 @@ import (
 
 	"github.com/hashicorp/cli"
 
-	"github.com/blairham/kind-aws/addons/config"
-	"github.com/blairham/kind-aws/addons/kube"
-	"github.com/blairham/kind-aws/addons/stack"
-	"github.com/blairham/kind-aws/internal/eksaddon"
+	"github.com/kindstack-io/kind-aws/addons/config"
+	"github.com/kindstack-io/kind-aws/addons/kube"
+	"github.com/kindstack-io/kind-aws/addons/stack"
+	"github.com/kindstack-io/kind-aws/internal/eksaddon"
 )
 
 // ServicesCommand is the parent of the services commands.

@@ -16,10 +16,10 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	corev1ac "k8s.io/client-go/applyconfigurations/core/v1"
 
-	"github.com/blairham/kind-aws/addons/config"
-	"github.com/blairham/kind-aws/addons/internal/output"
-	"github.com/blairham/kind-aws/addons/kube"
-	"github.com/blairham/kind-aws/addons/podidentity"
+	"github.com/kindstack-io/kind-aws/addons/config"
+	"github.com/kindstack-io/kind-aws/addons/internal/output"
+	"github.com/kindstack-io/kind-aws/addons/kube"
+	"github.com/kindstack-io/kind-aws/addons/podidentity"
 )
 
 // SessionKey is a kind-aws cluster's Pod Identity session key, "" for a

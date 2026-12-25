@@ -13,7 +13,7 @@ import (
 
 	"github.com/hashicorp/cli"
 
-	"github.com/blairham/kind-aws/addons/stack"
+	"github.com/kindstack-io/kind-aws/addons/stack"
 )
 
 // The exit codes are part of the CLI's interface: a script that reads one

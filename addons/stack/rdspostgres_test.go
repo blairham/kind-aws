@@ -12,7 +12,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
-	"github.com/blairham/kind-aws/addons/config"
+	"github.com/kindstack-io/kind-aws/addons/config"
 )
 
 func testPostgres(version string) config.RDS {

@@ -21,12 +21,12 @@ import (
 
 	"k8s.io/client-go/dynamic"
 
-	"github.com/blairham/kind-aws/addons/alb"
-	"github.com/blairham/kind-aws/addons/kube"
-	"github.com/blairham/kind-aws/addons/podidentity"
-	"github.com/blairham/kind-aws/addons/stack"
-	"github.com/blairham/kind-aws/internal/lb"
-	"github.com/blairham/kind-aws/internal/s3sync"
+	"github.com/kindstack-io/kind-aws/addons/alb"
+	"github.com/kindstack-io/kind-aws/addons/kube"
+	"github.com/kindstack-io/kind-aws/addons/podidentity"
+	"github.com/kindstack-io/kind-aws/addons/stack"
+	"github.com/kindstack-io/kind-aws/internal/lb"
+	"github.com/kindstack-io/kind-aws/internal/s3sync"
 )
 
 // signalContext ends on SIGTERM or SIGINT.

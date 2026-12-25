@@ -23,7 +23,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/smithy-go"
 
-	"github.com/blairham/kind-aws/internal/output"
+	"github.com/kindstack-io/kind-aws/internal/output"
 )
 
 // New returns an S3 client for the stand-in at endpoint.

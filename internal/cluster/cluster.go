@@ -30,9 +30,9 @@ import (
 	"sigs.k8s.io/kind/pkg/cmd"
 	"sigs.k8s.io/yaml"
 
-	"github.com/blairham/kind-aws/addons/config"
-	"github.com/blairham/kind-aws/internal/docker"
-	"github.com/blairham/kind-aws/internal/output"
+	"github.com/kindstack-io/kind-aws/addons/config"
+	"github.com/kindstack-io/kind-aws/internal/docker"
+	"github.com/kindstack-io/kind-aws/internal/output"
 )
 
 // NodeGroupLabel is the label EKS puts on a managed node group's nodes.

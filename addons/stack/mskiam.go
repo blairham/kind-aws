@@ -12,7 +12,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
 
-	"github.com/blairham/kind-aws/addons/config"
+	"github.com/kindstack-io/kind-aws/addons/config"
 )
 
 // A cluster with IAM access control gets localiam in each broker pod, as an

@@ -9,7 +9,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
-	"github.com/blairham/kind-aws/addons/config"
+	"github.com/kindstack-io/kind-aws/addons/config"
 )
 
 // The hosts.toml names the stand-in as the server and lists no hosts: a

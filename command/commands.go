@@ -19,7 +19,7 @@ import (
 
 	"github.com/hashicorp/cli"
 
-	"github.com/blairham/kind-aws/internal/lifecycle"
+	"github.com/kindstack-io/kind-aws/internal/lifecycle"
 )
 
 // Version is stamped via -ldflags at build time.

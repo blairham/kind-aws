@@ -40,9 +40,9 @@ import (
 	"github.com/blairham/cluster-providers/cluster"
 	corev1 "k8s.io/api/core/v1"
 
-	"github.com/blairham/kind-aws/addons/config"
-	"github.com/blairham/kind-aws/addons/kube"
-	"github.com/blairham/kind-aws/addons/stack"
+	"github.com/kindstack-io/kind-aws/addons/config"
+	"github.com/kindstack-io/kind-aws/addons/kube"
+	"github.com/kindstack-io/kind-aws/addons/stack"
 )
 
 // ServicesName is the services add-on's name.
@@ -53,7 +53,7 @@ const ServicesName = "kind-aws-services"
 const develVersion = "devel"
 
 // modulePath is this module's path, for its version in a build.
-const modulePath = "github.com/blairham/kind-aws/addons"
+const modulePath = "github.com/kindstack-io/kind-aws/addons"
 
 // ServicesOptions say what instance of the data services to install.
 type ServicesOptions struct {

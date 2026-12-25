@@ -246,7 +246,7 @@ targets:
 
 ## As a cluster provider
 
-Package `github.com/blairham/kind-aws/provider` registers kind-aws with
+Package `github.com/kindstack-io/kind-aws/provider` registers kind-aws with
 [cluster-providers](https://github.com/blairham/cluster-providers), so a tool that picks its cluster by provider name
 can make an EKS-shaped one:
 
