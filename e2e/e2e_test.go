@@ -133,26 +133,60 @@ func client(t *testing.T, kubeconfig, kubeContext string) *kubernetes.Clientset 
 	return cs
 }
 
-// dumpOnFailure logs every pod that is not running, so a failed run says why.
+// dumpOnFailure logs every pod that is not ready, with its containers'
+// states and the end of their logs, and the cluster's warnings, so a failed
+// run says why.
 func dumpOnFailure(t *testing.T, cs *kubernetes.Clientset) {
 	t.Helper()
 	t.Cleanup(func() {
 		if !t.Failed() {
 			return
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
 		pods, err := cs.CoreV1().Pods("").List(ctx, metav1.ListOptions{})
 		if err != nil {
 			t.Logf("listing pods: %v", err)
 			return
 		}
-		for _, p := range pods.Items {
-			if p.Status.Phase != corev1.PodRunning && p.Status.Phase != corev1.PodSucceeded {
-				t.Logf("pod %s/%s: %s %s", p.Namespace, p.Name, p.Status.Phase, p.Status.Message)
+		for i := range pods.Items {
+			p := &pods.Items[i]
+			if p.Status.Phase == corev1.PodSucceeded || podReady(p) {
+				continue
+			}
+			t.Logf("pod %s/%s: %s %s", p.Namespace, p.Name, p.Status.Phase, p.Status.Message)
+			for _, c := range p.Status.ContainerStatuses {
+				t.Logf("  container %s: ready=%t restarts=%d state=%+v last=%+v",
+					c.Name, c.Ready, c.RestartCount, c.State, c.LastTerminationState)
+				for _, previous := range []bool{false, true} {
+					tail := int64(20)
+					b, lerr := cs.CoreV1().Pods(p.Namespace).GetLogs(p.Name, &corev1.PodLogOptions{
+						Container: c.Name, Previous: previous, TailLines: &tail,
+					}).DoRaw(ctx)
+					if lerr == nil && len(b) > 0 {
+						t.Logf("  %s's log (previous=%t):\n%s", c.Name, previous, b)
+					}
+				}
 			}
 		}
+		events, err := cs.CoreV1().Events("").List(ctx, metav1.ListOptions{FieldSelector: "type=Warning"})
+		if err != nil {
+			t.Logf("listing events: %v", err)
+			return
+		}
+		for _, ev := range events.Items {
+			t.Logf("warning %s/%s %s: %s", ev.InvolvedObject.Namespace, ev.InvolvedObject.Name, ev.Reason, ev.Message)
+		}
 	})
+}
+
+func podReady(p *corev1.Pod) bool {
+	for _, c := range p.Status.Conditions {
+		if c.Type == corev1.PodReady {
+			return c.Status == corev1.ConditionTrue
+		}
+	}
+	return false
 }
 
 // envOf is a pod's first container's environment.
