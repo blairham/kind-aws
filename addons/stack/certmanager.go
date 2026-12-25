@@ -59,7 +59,13 @@ func certManager(ctx context.Context, w io.Writer, c *kube.Client, f *config.Fil
 	if !f.NeedsCA() {
 		return nil
 	}
-	if err := installCertManager(ctx, w, c); err != nil {
+	install, err := shouldInstallCertManager(ctx, c)
+	if err != nil {
+		return err
+	}
+	if !install {
+		output.Progress(w, "  using the cluster's cert-manager")
+	} else if err := installCertManager(ctx, w, c); err != nil {
 		return err
 	}
 	return applyIssuers(ctx, w, c, caObjects(f))

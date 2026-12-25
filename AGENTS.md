@@ -276,6 +276,11 @@ is always generated under `kind-aws`.
   `delete` always removes the context.
 - **Keys survive re-installs**: `sharedConfig` reads the `pod-identity` Secret first, and is built once per install
   so the S3 identities and the agent agree (two independent builds on a first install was a real bug).
+- **cert-manager and metrics-server are the cluster's if it has its own** (`addons/stack/shared.go`): install applies
+  kind-aws's copy only when the cluster serves no such API, or when the one it runs was applied by kind-aws's field
+  manager (`kube.AppliedByKindAWS`), which it then upgrades; never over another (k3s ships
+  `kube-system/metrics-server`, the name kind-aws's copy has). Another cert-manager must keep ClusterIssuer Secrets
+  in `cert-manager`, where kind-aws's CA and the pods that trust it look, or install refuses it.
 - kind-aws's own pods do not tolerate node-group taints, except the agent DaemonSet, which must run everywhere.
 - **The ECR stand-in replaces the registry, never fronts it**: each `hosts.toml` sets `server` to the stand-in and has
   no `[host]` entries, so a missed pull fails instead of reaching AWS (`TestHostsTOMLReplacesTheRegistry`). kind's
