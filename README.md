@@ -142,8 +142,10 @@ targets:
     config: kind-aws.yml
 ```
 
-- **A cluster file** (no `context:`): `up` creates the kind cluster, with your home directory mounted
-  on every node so the project's bind mounts work. It installs the cluster-wide pieces (Pod Identity,
+- **A cluster file** (no `context:`): `up` creates the kind cluster. It mounts nothing from this
+  machine unless the file says `mountHome: true`, which mounts your home directory on every node so
+  the project's bind mounts under it work; that exposes every file in it to the cluster, so it is
+  off by default. The key is read only when `up` creates the cluster, and the CLI ignores it. It installs the cluster-wide pieces (Pod Identity,
   ECR, ALB, ACM, the load balancer controller), then puts the file's RDS, ElastiCache, MSK and S3
   stand-ins in the project's namespace. A cluster you made with `kind-aws create` keeps mounting
   nothing: the provider uses an existing cluster as it is.

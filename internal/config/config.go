@@ -73,9 +73,15 @@ type File struct {
 	// what is installed, and the cluster is then upgraded and deleted as one
 	// the provider made. The CLI ignores it.
 	TakeOwnership bool `json:"takeOwnership,omitempty"`
+	// MountHome (mountHome:) asks kind-compose's provider target to mount the
+	// home directory on every node of a cluster it creates, so a project's
+	// bind mounts under it reach its pods. Off unless the file asks: it
+	// exposes every file in the home directory to the cluster's nodes. The
+	// CLI ignores it.
+	MountHome bool `json:"mountHome,omitempty"`
 	// HostMounts are host paths mounted on every node at the same path. Only
-	// kind-compose's provider target sets them (the home directory, so a
-	// project's bind mounts reach its pods); the CLI mounts nothing.
+	// kind-compose's provider target sets them (the home directory, with
+	// mountHome:); the CLI mounts nothing.
 	HostMounts []string `json:"-"`
 }
 
