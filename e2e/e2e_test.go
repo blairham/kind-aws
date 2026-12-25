@@ -220,13 +220,13 @@ func TestKindAWSCluster(t *testing.T) {
 		t.Errorf("node group default's zones are %v, want us-east-1a and us-east-1b", zones)
 	}
 
-	if _, err := cs.CoreV1().ServiceAccounts("default").Create(ctx, &corev1.ServiceAccount{
+	if _, serr := cs.CoreV1().ServiceAccounts("default").Create(ctx, &corev1.ServiceAccount{
 		ObjectMeta: metav1.ObjectMeta{Name: "app"},
-	}, metav1.CreateOptions{}); err != nil {
-		t.Fatal(err)
+	}, metav1.CreateOptions{}); serr != nil {
+		t.Fatal(serr)
 	}
 	pod := func(name, sa string) *corev1.Pod {
-		p, err := cs.CoreV1().Pods("default").Create(ctx, &corev1.Pod{
+		p, perr := cs.CoreV1().Pods("default").Create(ctx, &corev1.Pod{
 			ObjectMeta: metav1.ObjectMeta{Name: name},
 			Spec: corev1.PodSpec{
 				ServiceAccountName: sa,
@@ -236,8 +236,8 @@ func TestKindAWSCluster(t *testing.T) {
 				}},
 			},
 		}, metav1.CreateOptions{})
-		if err != nil {
-			t.Fatalf("pod %s: %v", name, err)
+		if perr != nil {
+			t.Fatalf("pod %s: %v", name, perr)
 		}
 		return p
 	}
