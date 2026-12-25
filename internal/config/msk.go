@@ -248,7 +248,7 @@ func (m MSK) ServerProperties() [][2]string {
 	return out
 }
 
-func (m *MSK) defaults() {
+func (m *MSK) defaults(getenv func(string) string) {
 	t := &m.EncryptionInfo.EncryptionInTransit
 	if t.ClientBroker == "" {
 		t.ClientBroker = ClientBrokerTLS
@@ -264,7 +264,7 @@ func (m *MSK) defaults() {
 	for i := range m.ScramSecrets {
 		s := &m.ScramSecrets[i]
 		s.passwordSet = s.Password != ""
-		s.Password = os.ExpandEnv(s.Password)
+		s.Password = os.Expand(s.Password, getenv)
 	}
 }
 

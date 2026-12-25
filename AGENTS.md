@@ -76,6 +76,19 @@ is always generated under `kind-aws`.
   instance's data services. `up` on an existing cluster warns naming each cluster section of the file that
   differs from the installed config, and whose config it runs (`warnClusterDrift`, #128): those are never applied. A file with `context:` is services-only (`config.File.Adopted`),
   and `config.Load` refuses it.
+- `provider/` — kind-aws as a [cluster-providers](https://github.com/blairham/cluster-providers) provider (`Driver`,
+  name `kind-aws`): Ensure is create from `Options.Config` under the ref's name, through `internal/lifecycle`; Grant
+  is a runtime Pod Identity association (`addons.ChangeAssociations`, the same path as `pod-identity create`);
+  capabilities come from the cluster's installed file (`capabilities`). It keeps that module's library rules:
+  ownership is a record under `Settings.StateDir` written before create, nothing is written to the process's
+  streams (`cluster.NewQuiet`, `io.Discard`), the user's kubeconfig is never touched (`Cluster.DeleteOwn`), and
+  `${VAR}` in its file expands from `Settings.Env` (`config.LoadWithEnv`). Its departures are the kind
+  provider's: the kind library and docker use the process environment, and create cannot be interrupted. An owned
+  cluster with no installed file (an interrupted Ensure) is installed by the next Ensure. Unit tests use a fake
+  `backend`; `TestConformance` runs cluster-providers' suite on a real cluster in `e2e.yml`.
+- `internal/lifecycle` — what create, install and delete do beside kind (the image, the load balancer controller,
+  the add-ons, the registry mirrors, the containers delete clears), shared by the CLI, kind-compose's target provider
+  and `provider/`. It writes only to the writer it is given and never touches the user's kubeconfig.
 - `internal/cluster` — kind cluster creation (node groups → workers with labels and kubeadm taints, and EKS's
   region, zone and instance-type labels: `topologyLabels`) and image loading. The zone and instance-type defaults are
   computed (`File.GroupZones`, `NodeGroup.Type`), never written into the file, so an installed config does not look
@@ -269,7 +282,7 @@ Conventional Commits (CONTRIBUTING.md).
 
 The `e2e` package (`.github/workflows/e2e.yml`) drives the built binary against real kind clusters, with `HOME`,
 `KUBECONFIG` and `XDG_STATE_HOME` in a temporary directory. It skips unless `KIND_AWS_E2E=1`, so the workflow requires
-the `--- PASS:` line. Pull requests run `TestKindAWSCluster` (kind only); the grid (`KIND_AWS_E2E_GRID=1`: services on
+the `--- PASS:` line. Pull requests run `TestKindAWSCluster` (kind only) and `provider`'s `TestConformance` (cluster-providers' suite); the grid (`KIND_AWS_E2E_GRID=1`: services on
 a plain kind cluster, more providers as they land) runs nightly and on demand. A real-cluster check that a pull
 request proves by hand belongs there once it can.
 

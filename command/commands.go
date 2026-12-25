@@ -18,6 +18,8 @@ import (
 	"strings"
 
 	"github.com/hashicorp/cli"
+
+	"github.com/blairham/kind-aws/internal/lifecycle"
 )
 
 // Version is stamped via -ldflags at build time.
@@ -88,7 +90,7 @@ const (
 	cmdVersion      = "version"
 	cmdWebhook      = "webhook"
 	cmdAgent        = "agent"
-	cmdLBController = "lb-controller"
+	cmdLBController = lifecycle.LBControllerCommand
 	cmdProxy        = "proxy"
 	cmdALB          = "alb"
 	cmdCABundle     = "ca-bundle"

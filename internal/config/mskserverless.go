@@ -67,7 +67,7 @@ func (s MSKServerless) AsMSK(region string) MSK {
 		ClientAuthentication: &MSKClientAuthentication{Sasl: &MSKSasl{IAM: true}},
 		serverlessBootstrap:  strings.ToLower(s.Bootstrap),
 	}
-	m.defaults()
+	m.defaults(noEnv) // a Serverless cluster has no SCRAM secrets to expand
 	m.region = region
 	return m
 }

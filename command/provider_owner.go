@@ -21,6 +21,7 @@ import (
 	"github.com/blairham/kind-aws/internal/addons"
 	"github.com/blairham/kind-aws/internal/config"
 	"github.com/blairham/kind-aws/internal/kube"
+	"github.com/blairham/kind-aws/internal/lifecycle"
 	"github.com/blairham/kind-aws/internal/output"
 )
 
@@ -130,7 +131,7 @@ func takeOwnership(
 // as kind-aws:dev, which the next join then re-installs).
 func releaseOf(image string) string {
 	v, ok := strings.CutPrefix(image, ReleaseImage+":")
-	if !ok || !releaseVersion.MatchString(v) {
+	if !ok || !lifecycle.IsRelease(v) {
 		return ""
 	}
 	return v

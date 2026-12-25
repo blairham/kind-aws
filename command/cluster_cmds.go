@@ -13,9 +13,8 @@ import (
 
 	"github.com/blairham/kind-aws/internal/cluster"
 	"github.com/blairham/kind-aws/internal/config"
-	"github.com/blairham/kind-aws/internal/docker"
 	"github.com/blairham/kind-aws/internal/kube"
-	"github.com/blairham/kind-aws/internal/lb"
+	"github.com/blairham/kind-aws/internal/lifecycle"
 )
 
 // DeleteCommand deletes the cluster and everything kind-aws ran beside it.
@@ -60,29 +59,13 @@ func (c *DeleteCommand) Run(args []string) int {
 }
 
 // deleteCluster deletes the kind cluster and the containers kind-aws runs
-// beside it, warning about a container it could not remove.
+// beside it (lifecycle.Delete), then the context create merged into the
+// user's kubeconfig.
 func deleteCluster(ctx context.Context, w io.Writer, warn func(string), f *config.File, cl *cluster.Cluster) error {
-	if _, err := docker.Output(ctx, "rm", "-f", lbControllerName(f.ClusterName())); err != nil {
-		warn("load balancer controller: " + err.Error())
+	if err := lifecycle.Delete(ctx, w, warn, f, cl); err != nil {
+		return err
 	}
-	// The proxies, and anything a cluster made before the rename left under
-	// kind-eks's names: recreating is how such a cluster moves to kind-aws.
-	for _, filter := range []string{
-		"label=" + lb.LabelCluster + "=" + f.ClusterName(),
-		"label=" + lb.LegacyLabelCluster + "=" + f.ClusterName(),
-		"name=^" + legacyLBControllerName(f.ClusterName()) + "$",
-	} {
-		out, err := docker.Output(ctx, "ps", "-aq", "--filter", filter)
-		if err != nil {
-			continue
-		}
-		for _, id := range splitFields(string(out)) {
-			if _, rerr := docker.Output(ctx, "rm", "-f", id); rerr != nil {
-				warn("container " + id + ": " + rerr.Error())
-			}
-		}
-	}
-	return cl.Delete(w)
+	return cl.ForgetUserContext(w)
 }
 
 // LoadOptions are load's own options.

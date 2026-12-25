@@ -125,7 +125,7 @@ func (e ElastiCache) ReaderServiceName() string { return e.ServiceName() + "-ro"
 // Replicas is the number of read replicas.
 func (e ElastiCache) Replicas() int { return e.NumCacheClusters - 1 }
 
-func (e *ElastiCache) defaults() {
+func (e *ElastiCache) defaults(getenv func(string) string) {
 	if e.Port == 0 {
 		e.Port = DefaultCachePort
 	}
@@ -137,7 +137,7 @@ func (e *ElastiCache) defaults() {
 		e.NumCacheClusters = 1
 	}
 	e.authTokenSet = e.AuthToken != ""
-	e.AuthToken = os.ExpandEnv(e.AuthToken)
+	e.AuthToken = os.Expand(e.AuthToken, getenv)
 }
 
 var (

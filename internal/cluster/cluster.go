@@ -51,6 +51,12 @@ func New(f *config.File, kubeconfig string) *Cluster {
 	return &Cluster{f: f, provider: p, kubeconfig: kubeconfig}
 }
 
+// NewQuiet is New with kind's own logging off: a library caller's cluster
+// writes nothing to the process's streams.
+func NewQuiet(f *config.File, kubeconfig string) *Cluster {
+	return &Cluster{f: f, provider: cluster.NewProvider(), kubeconfig: kubeconfig}
+}
+
 // DefaultKubeconfig is where the cluster's kubeconfig is written when no path
 // is given: never ~/.kube/config, so the current context never changes.
 func DefaultKubeconfig(name string) string {
@@ -170,15 +176,18 @@ func (c *Cluster) create(w io.Writer) error {
 	)
 }
 
-// Delete deletes the cluster, and its context from the user's kubeconfig,
-// where create put it.
+// Delete deletes the cluster (DeleteOwn), and its context from the user's
+// kubeconfig, where create put it.
 func (c *Cluster) Delete(w io.Writer) error {
-	if err := c.provider.Delete(c.f.ClusterName(), c.kubeconfig); err != nil {
+	if err := c.DeleteOwn(w); err != nil {
 		return err
 	}
-	if err := forgetKubeconfig(c.kubeconfig, c.f.ClusterName()); err != nil {
-		return err
-	}
+	return c.ForgetUserContext(w)
+}
+
+// ForgetUserContext removes the cluster's context from the user's kubeconfig
+// (KUBECONFIG's, else ~/.kube/config), where create merged it.
+func (c *Cluster) ForgetUserContext(w io.Writer) error {
 	dest := userKubeconfig()
 	removed, err := removeContext(dest, c.f.Context())
 	if err != nil {
@@ -188,6 +197,15 @@ func (c *Cluster) Delete(w io.Writer) error {
 		output.Progress(w, "removed context %s from %s", c.f.Context(), dest)
 	}
 	return nil
+}
+
+// DeleteOwn deletes the cluster and its context from kind-aws's own
+// kubeconfig. It never reads or writes the user's.
+func (c *Cluster) DeleteOwn(io.Writer) error {
+	if err := c.provider.Delete(c.f.ClusterName(), c.kubeconfig); err != nil {
+		return err
+	}
+	return forgetKubeconfig(c.kubeconfig, c.f.ClusterName())
 }
 
 // InternalKubeconfig is a kubeconfig that reaches the API server from a
