@@ -503,24 +503,38 @@ func LoadServices(path string) (*File, error) {
 	if err != nil {
 		return nil, err
 	}
-	var f File
-	if err = yaml.UnmarshalStrict(b, &f); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
-	}
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return nil, err
 	}
+	f, err := ParseServices(b, os.Getenv)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
 	f.Path, f.Dir = abs, filepath.Dir(abs)
-	f.defaults()
+	return f, nil
+}
+
+// ParseServices is LoadServices for a file's bytes, expanding ${VAR} with
+// getenv (nil expands every variable to empty). It reads nothing else: no
+// file, and not the process's environment.
+func ParseServices(b []byte, getenv func(string) string) (*File, error) {
+	if getenv == nil {
+		getenv = noEnv
+	}
+	var f File
+	if err := yaml.UnmarshalStrict(b, &f); err != nil {
+		return nil, err
+	}
+	f.defaultsWith(getenv)
 	errs := append(f.validateServices(), f.validateRDSAccess()...)
 	errs = append(errs, f.validateMSKAccess()...)
 	errs = append(errs, f.validateElastiCacheAccess()...)
 	if err := errors.Join(append(errs, f.validateInstanceS3()...)...); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return nil, err
 	}
 	if !f.HasServices() {
-		return nil, fmt.Errorf("%s: no rds, elasticache, msk or s3 section", path)
+		return nil, errors.New("no rds, elasticache, msk or s3 section")
 	}
 	return &f, nil
 }
