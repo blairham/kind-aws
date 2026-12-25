@@ -293,7 +293,7 @@ func s3Deployment(in Instance, lbl, sel map[string]string, identities string, se
 				},
 				Spec: corev1.PodSpec{
 					Containers: []corev1.Container{{
-						Name:  "seaweedfs",
+						Name:  seaweedContainer,
 						Image: in.image(SeaweedFSImage),
 						Args:  append(args, fmt.Sprintf("-s3.port=%d", s3InternalPort), "-volume.max=0"),
 						Ports: []corev1.ContainerPort{{Name: "s3", ContainerPort: s3InternalPort}},

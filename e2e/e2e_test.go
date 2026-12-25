@@ -305,9 +305,26 @@ func TestServicesOnPlainKind(t *testing.T) {
     version: "8.4"
     masterUsername: admin
     masterPassword: e2e-password
+s3:
+  buckets: [orders]
 `)
 	target := []string{"-context", "kind-kae2e-plain", "-kubeconfig", kubeconfig, "-namespace", "team-a"}
 	e.kindAWS(t, 15*time.Minute, append([]string{"services", "install", "-f", file}, target...)...)
 	e.kindAWS(t, 2*time.Minute, append([]string{"services", "status"}, target...)...)
+	// The bucket install made takes an upload, and one nobody made refuses it.
+	seed := filepath.Join(e.dir, "seed")
+	if err := os.MkdirAll(seed, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	e.write(t, filepath.Join("seed", "a.txt"), "a")
+	e.kindAWS(t, 2*time.Minute, append([]string{"s3", "sync"}, append(target, seed, "s3://orders/seed")...)...)
+	if _, code := e.run(
+		t,
+		2*time.Minute,
+		e.bin,
+		append([]string{"s3", "sync"}, append(target, seed, "s3://nobody-made-this/seed")...)...,
+	); code == 0 {
+		t.Error("s3 sync into a bucket install never made succeeded")
+	}
 	e.kindAWS(t, 5*time.Minute, append([]string{"services", "uninstall"}, target...)...)
 }
