@@ -23,5 +23,11 @@
       matchPackageNames: ["/^k8s\\.io/.*$/", "/^sigs\\.k8s\\.io/.*$/"],
       groupName: "kubernetes",
     },
+    // Generated gRPC code is tied to both modules.
+    {
+      matchManagers: ["gomod"],
+      matchPackageNames: ["google.golang.org/grpc", "google.golang.org/protobuf"],
+      groupName: "grpc",
+    },
   ],
 }
