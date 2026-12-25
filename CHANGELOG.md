@@ -8,6 +8,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Pre-stable releases (`v0.x.y`)
 make no API-stability promise.
 
+## [0.19.0](https://github.com/blairham/kind-aws/compare/v0.18.0...v0.19.0) (2026-12-25)
+
+
+### ⚠ BREAKING CHANGES
+
+* **cli:** status and services status exit 5, not 1, when their check finds a problem, and wrong command lines exit 2, not 1.
+* **provider:** a project whose bind mounts live under the home directory needs mountHome: true in its kind-aws.yml before the provider creates its cluster. Files that adopt a context, and clusters made by kind-aws create, are unaffected.
+
+### Added
+
+* **cli:** JSON output and stable exit codes ([#143](https://github.com/blairham/kind-aws/issues/143)) ([da9b101](https://github.com/blairham/kind-aws/commit/da9b10143544ae17f976cc4d30bba702707abb38))
+* **cluster:** label nodes with their zone, region and instance type ([#144](https://github.com/blairham/kind-aws/issues/144)) ([3cb406c](https://github.com/blairham/kind-aws/commit/3cb406c4c41571fa89307eca3bfa15c1cd64817b))
+* **provider:** kind-aws as a cluster-providers provider ([#146](https://github.com/blairham/kind-aws/issues/146)) ([80a52bc](https://github.com/blairham/kind-aws/commit/80a52bc2793f63168194d6f5084bddd3c8107f15))
+* **provider:** report the ECR stand-in's push address in the kind handle ([#136](https://github.com/blairham/kind-aws/issues/136)) ([0238529](https://github.com/blairham/kind-aws/commit/02385295a2af3b8204d30b0e7f78e9e64e9ffde7)), closes [#135](https://github.com/blairham/kind-aws/issues/135)
+* **provider:** the last project out deletes the cluster, and takeOwnership hands over a kind-aws create cluster ([#138](https://github.com/blairham/kind-aws/issues/138)) ([f8e7a8d](https://github.com/blairham/kind-aws/commit/f8e7a8df1711ced2ecfa3e013750fbbf52289cc9))
+* **provider:** warn when a file's cluster sections differ from the installed config ([#139](https://github.com/blairham/kind-aws/issues/139)) ([c5ee564](https://github.com/blairham/kind-aws/commit/c5ee564e1ed085e9a474fbf57243a8ea4f59b220))
+* **services:** create an instance's buckets in its SeaweedFS pod ([#147](https://github.com/blairham/kind-aws/issues/147)) ([0d78e98](https://github.com/blairham/kind-aws/commit/0d78e988278e631420302c882b144352b8f38de0))
+
+
+### Fixed
+
+* **podidentity:** fail closed when the webhook cannot answer ([#140](https://github.com/blairham/kind-aws/issues/140)) ([cc22b5e](https://github.com/blairham/kind-aws/commit/cc22b5ec5a5f6f133f99c84707f862d9c1109c1b))
+* **provider:** mount the home directory only when the file asks ([#141](https://github.com/blairham/kind-aws/issues/141)) ([f0ad0e4](https://github.com/blairham/kind-aws/commit/f0ad0e46b43c7ead1d4bd3692dcbe8ef2aaf6f72))
+* **provider:** offer MSK Serverless clusters as provided services ([#142](https://github.com/blairham/kind-aws/issues/142)) ([0fbccb0](https://github.com/blairham/kind-aws/commit/0fbccb0ae6ad3b1fcd33f5f52ecdfb80084e4d24))
+
 ## [0.18.0](https://github.com/blairham/kind-aws/compare/v0.17.1...v0.18.0) (2026-12-23)
 
 
