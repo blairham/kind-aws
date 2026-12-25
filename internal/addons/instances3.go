@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -20,7 +21,6 @@ import (
 	"github.com/blairham/kind-aws/internal/kube"
 	"github.com/blairham/kind-aws/internal/output"
 	"github.com/blairham/kind-aws/internal/podidentity"
-	"github.com/blairham/kind-aws/internal/s3sync"
 )
 
 // S3 in a services instance. There is no Pod Identity to issue sessions and
@@ -110,26 +110,19 @@ func instanceS3Admin(ctx context.Context, c *kube.Client, ns string) (admin podi
 	return admin, false, fmt.Errorf("the %s/%s Secret has no %s identity", ns, s3ConfigSecret, s3AdminName)
 }
 
-// createBuckets creates the instance's buckets through a port forward, since
-// nothing publishes it on this machine.
+// createBuckets creates the instance's buckets with SeaweedFS's own shell,
+// run in its pod, so nothing on this machine needs an S3 client or a port
+// forward to it. The shell's exit status does not say whether a bucket was
+// made (it exits 0 when it cannot reach its master, and 1 for a bucket that
+// already exists), so the buckets are listed after and each must be there.
 func createBuckets(ctx context.Context, w io.Writer, c *kube.Client, in Instance, f *config.File) error {
 	if f.S3 == nil || len(f.S3.Buckets) == 0 {
 		return nil
 	}
-	s, err := InstanceS3(ctx, c, in.Namespace)
-	if err != nil {
-		return err
-	}
-	endpoint, stop, err := s.Forward(ctx, c)
-	if err != nil {
-		return err
-	}
-	defer stop()
-	// SeaweedFS's S3 port opens a moment before the store behind it answers.
-	s3c := s3sync.New(endpoint, s.Region, s.Admin.AccessKeyID, s.Admin.SecretAccessKey)
 	var last error
-	err = kube.Poll(ctx, time.Minute, func(ctx context.Context) (bool, error) {
-		last = s3sync.EnsureBuckets(ctx, s3c, f.S3.Buckets)
+	// SeaweedFS's pod is ready a moment before its master answers the shell.
+	err := kube.Poll(ctx, time.Minute, func(ctx context.Context) (bool, error) {
+		last = ensureBuckets(ctx, c, in.Namespace, f.S3.Buckets)
 		return last == nil, nil
 	})
 	if err != nil {
@@ -139,6 +132,61 @@ func createBuckets(ctx context.Context, w io.Writer, c *kube.Client, in Instance
 		output.Progress(w, "  bucket %s", b)
 	}
 	return nil
+}
+
+// ensureBuckets creates each bucket that is missing in the namespace's
+// SeaweedFS, then checks every one is listed.
+func ensureBuckets(ctx context.Context, c *kube.Client, ns string, buckets []string) error {
+	pods, err := c.CS.CoreV1().Pods(ns).List(ctx, metav1.ListOptions{LabelSelector: servicesSelector(componentS3)})
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(pods.Items, podReady)
+	if i < 0 {
+		return fmt.Errorf("the S3 stand-in in namespace %s has no ready pod", ns)
+	}
+	out, errOut, err := c.Exec(ctx, ns, pods.Items[i].Name, seaweedContainer,
+		[]string{"weed", "shell"}, strings.NewReader(bucketScript(buckets)))
+	if missing := missingBuckets(out, buckets); len(missing) > 0 {
+		return errors.Join(fmt.Errorf("SeaweedFS in namespace %s does not list bucket %s: %s",
+			ns, strings.Join(missing, ", "), strings.TrimSpace(out+errOut)), err)
+	}
+	return nil
+}
+
+// seaweedContainer is SeaweedFS's container in its pod.
+const seaweedContainer = "seaweedfs"
+
+// bucketScript is weed shell's input: create each bucket, then list them
+// all. Creating one that exists only prints that it does.
+func bucketScript(buckets []string) string {
+	var b strings.Builder
+	for _, name := range buckets {
+		fmt.Fprintf(&b, "s3.bucket.create -name %s\n", name)
+	}
+	b.WriteString("s3.bucket.list\n")
+	return b.String()
+}
+
+// missingBuckets are the buckets weed shell's s3.bucket.list output does not
+// show. Each bucket is a line of its own, its name first, indented.
+func missingBuckets(out string, buckets []string) []string {
+	listed := map[string]bool{}
+	for line := range strings.Lines(out) {
+		if !strings.HasPrefix(line, " ") && !strings.HasPrefix(line, "\t") {
+			continue
+		}
+		if fields := strings.Fields(line); len(fields) > 1 && strings.HasPrefix(fields[1], "size:") {
+			listed[fields[0]] = true
+		}
+	}
+	var missing []string
+	for _, b := range buckets {
+		if !listed[b] {
+			missing = append(missing, b)
+		}
+	}
+	return missing
 }
 
 // S3Access is admin access to a services instance's S3 stand-in.

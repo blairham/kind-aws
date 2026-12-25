@@ -122,8 +122,9 @@ is always generated under `kind-aws`.
   SeaweedFS knows: a kind-aws cluster's verifies sessions (`-s3.iam.config`, no association in its config), an
   instance's holds the `kind-aws-iam` Secret's static keys as identities scoped to the granted buckets
   (`s3Actions`), so a changed grant rolls it. Pods are given the explicit endpoint; the real S3 names are never
-  rewritten (pods do not trust the instance's CA). The machine side (buckets at install, `s3 sync`) goes through
-  `kube.Client.Forward`. An S3 grant without an `s3:` section is accepted by `LoadServices`: kind-compose-provider's
+  rewritten (pods do not trust the instance's CA). Its buckets are made at install by SeaweedFS's own `weed shell` in its pod
+  (`createBuckets`, through `kube.Client.Exec`), which then lists them: the shell's exit status does not say
+  whether a bucket was made. `s3 sync` goes through `kube.Client.Forward`. An S3 grant without an `s3:` section is accepted by `LoadServices`: kind-compose-provider's
   files carry grants for the host cluster's S3.
 - `internal/config/elasticache.go` — the ElastiCache stand-in's config: `aws_elasticache_replication_group`'s
   arguments in camelCase (README maps each one, for a future `kind-aws import` from `terraform show -json`), AWS's
