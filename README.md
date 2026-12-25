@@ -244,6 +244,36 @@ targets:
   Secret in the project's namespace, which a fragment reads through `x-kind-compose.secretEnv`, never
   the value.
 
+## As a cluster provider
+
+Package `github.com/blairham/kind-aws/provider` registers kind-aws with
+[cluster-providers](https://github.com/blairham/cluster-providers), so a tool that picks its cluster by provider name
+can make an EKS-shaped one:
+
+```go
+reg := cluster.NewRegistry()
+_ = reg.Register(provider.Driver()) // "kind-aws"
+p, _ := reg.Open(ctx, "kind-aws", &provider.Options{Config: "kind-aws.yml"},
+	cluster.Settings{Owner: "my-tool", StateDir: stateDir})
+info, _ := p.Ensure(ctx, cluster.Request{Ref: cluster.Ref{Name: "web"}})
+_ = p.Grant(ctx, info.Ref, cluster.Grant{
+	Namespace: "web", ServiceAccount: "api", Role: "arn:aws:iam::000000000000:role/api",
+})
+```
+
+- `Ensure` does what `kind-aws create` does, from `config` (a `kind-aws.yml`; empty means every default) under the
+  ref's name, and returns a cluster this owner already made as it is.
+- `Grant` is a Pod Identity association, as `kind-aws pod-identity create` makes; `Revoke` and `Grants` match it.
+- The capabilities say what the cluster offers: Pod Identity associations, failing closed; the load balancer when
+  `loadBalancer.default` is set; the `alb` class; the ECR stand-in's push address; the node groups with their labels
+  and taints.
+- Ownership is a record under the state directory. A cluster `kind-aws create` made, or any other kind cluster, is
+  never deleted or adopted unless asked. The caller's kubeconfig is never read or changed.
+- `image` (option) is kind-aws's image for the add-ons. By default it is the release image of the kind-aws version
+  the program was built with, or `kind-aws:dev` for an untagged build.
+
+The CLI and the kind-compose plugin are unchanged by it.
+
 ## Install
 
 kind-compose installs it, the way Terraform installs a provider. Install kind-compose
