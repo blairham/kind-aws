@@ -20,7 +20,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab AS runtime
 LABEL org.opencontainers.image.title="kind-aws" \
       org.opencontainers.image.description="The in-cluster parts of kind-aws: a kind cluster shaped like EKS" \
-      org.opencontainers.image.source="https://github.com/blairham/kind-aws" \
+      org.opencontainers.image.source="https://github.com/kindstack-io/kind-aws" \
       org.opencontainers.image.licenses="Apache-2.0"
 ENTRYPOINT ["/kind-aws"]
 

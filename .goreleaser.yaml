@@ -52,8 +52,8 @@ dockers_v2:
     labels:
       org.opencontainers.image.title: kind-aws
       org.opencontainers.image.description: The in-cluster parts of kind-aws, a kind cluster shaped like EKS
-      org.opencontainers.image.url: https://github.com/blairham/kind-aws
-      org.opencontainers.image.source: https://github.com/blairham/kind-aws
+      org.opencontainers.image.url: https://github.com/kindstack-io/kind-aws
+      org.opencontainers.image.source: https://github.com/kindstack-io/kind-aws
       org.opencontainers.image.licenses: Apache-2.0
       org.opencontainers.image.version: "{{ .Version }}"
       org.opencontainers.image.revision: "{{ .FullCommit }}"
@@ -124,4 +124,4 @@ release:
   prerelease: auto
   mode: replace
   footer: |
-    **Full Changelog**: https://github.com/blairham/kind-aws/compare/{{ .PreviousTag }}...{{ .Tag }}
+    **Full Changelog**: https://github.com/kindstack-io/kind-aws/compare/{{ .PreviousTag }}...{{ .Tag }}

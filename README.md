@@ -1,10 +1,10 @@
 # kind-aws
 
-[![CI](https://github.com/blairham/kind-aws/actions/workflows/ci.yml/badge.svg)](https://github.com/blairham/kind-aws/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/blairham/kind-aws?sort=semver)](https://github.com/blairham/kind-aws/releases/latest)
-[![CodeQL](https://github.com/blairham/kind-aws/actions/workflows/codeql.yml/badge.svg)](https://github.com/blairham/kind-aws/actions/workflows/codeql.yml)
-[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/blairham/kind-aws/badge)](https://scorecard.dev/viewer/?uri=github.com/blairham/kind-aws)
-[![Go version](https://img.shields.io/github/go-mod/go-version/blairham/kind-aws)](go.mod)
+[![CI](https://github.com/kindstack-io/kind-aws/actions/workflows/ci.yml/badge.svg)](https://github.com/kindstack-io/kind-aws/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/kindstack-io/kind-aws?sort=semver)](https://github.com/kindstack-io/kind-aws/releases/latest)
+[![CodeQL](https://github.com/kindstack-io/kind-aws/actions/workflows/codeql.yml/badge.svg)](https://github.com/kindstack-io/kind-aws/actions/workflows/codeql.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/kindstack-io/kind-aws/badge)](https://scorecard.dev/viewer/?uri=github.com/kindstack-io/kind-aws)
+[![Go version](https://img.shields.io/github/go-mod/go-version/kindstack-io/kind-aws)](go.mod)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
 A local AWS. Today that is a kind cluster shaped like an EKS cluster, with local stand-ins for the AWS services EKS workloads depend on, so
@@ -543,7 +543,7 @@ pods still holding the older keys (for up to six hours after 0.5.0 was installed
 
 ### The STS stand-in
 
-Every cluster with Pod Identity runs an STS stand-in, [localiam](https://github.com/blairham/localiam)'s
+Every cluster with Pod Identity runs an STS stand-in, [localiam](https://github.com/kindstack-io/localiam)'s
 (`localiam server -sts-listen`, the same pinned image as RDS IAM), as the `sts` Deployment and Service in `kind-aws`.
 The webhook sets `AWS_ENDPOINT_URL_STS=http://sts.kind-aws.svc.cluster.local` on every pod it mutates, so the
 unchanged `aws sts get-caller-identity` (or any SDK's `GetCallerIdentity`) is answered in the cluster, and the keys
@@ -579,7 +579,7 @@ $ kubectl -n app exec pod/api-7d9f-x2x8l -- aws sts get-caller-identity
 
 An `rds:` instance with `iamDatabaseAuthenticationEnabled: true` (`aws_db_instance`'s
 `iam_database_authentication_enabled`) takes RDS IAM auth tokens, as AWS does; without it nothing changes and no
-localiam runs. [localiam](https://github.com/blairham/localiam)'s proxy (`ghcr.io/blairham/localiam`, pinned) then
+localiam runs. [localiam](https://github.com/kindstack-io/localiam)'s proxy (`ghcr.io/blairham/localiam`, pinned) then
 holds the instance's port, and mysqld listens on loopback inside the pod behind it, so the proxy is the only way in:
 
 - **IAM users** are created as on RDS, by the master user, with AWS's own statements:

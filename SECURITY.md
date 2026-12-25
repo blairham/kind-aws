@@ -91,7 +91,7 @@ gh attestation verify "oci://ghcr.io/kindstack-io/kind-aws:${VERSION#v}" --repo 
 ## Reporting a vulnerability
 
 **Do not open a public issue.** Report it privately through GitHub:
-[Security → Report a vulnerability](https://github.com/blairham/kind-aws/security/advisories/new).
+[Security → Report a vulnerability](https://github.com/kindstack-io/kind-aws/security/advisories/new).
 
 Please include the affected version or commit, what an attacker can do, and the steps to reproduce. You should
 receive a response within a week.

@@ -1,5 +1,5 @@
 blank_issues_enabled: true
 contact_links:
   - name: Report a vulnerability
-    url: https://github.com/blairham/kind-aws/security/advisories/new
+    url: https://github.com/kindstack-io/kind-aws/security/advisories/new
     about: Privately, please -- especially kind-aws touching a cluster, context or kubeconfig it did not create, or writing outside its state folder.

@@ -25,7 +25,7 @@ import (
 	"github.com/kindstack-io/kind-aws/addons/podidentity"
 )
 
-// LocalIAMImage is localiam (github.com/blairham/localiam), which verifies
+// LocalIAMImage is localiam (github.com/kindstack-io/localiam), which verifies
 // the RDS IAM auth tokens the AWS SDKs sign, in front of an instance with
 // iamDatabaseAuthenticationEnabled. Pinned like every other image.
 const LocalIAMImage = "ghcr.io/blairham/localiam:0.6.0"
@@ -301,7 +301,7 @@ func withLocalIAM(
 func withMySQLIAM(in Instance, pod *corev1.PodTemplateSpec) {
 	my := &pod.Spec.Containers[0]
 	my.Args = append(my.Args, fmt.Sprintf("--port=%d", mysqlBackendPort), "--bind-address=127.0.0.1",
-		// IAM users are auth_socket accounts (blairham/localiam: the proxy
+		// IAM users are auth_socket accounts (kindstack-io/localiam: the proxy
 		// rewrites RDS's CREATE USER into one).
 		"--plugin-load-add=auth_socket.so",
 		"--ssl-ca="+mysqldTLSDir+"/ca.pem", "--ssl-cert="+mysqldTLSDir+"/server.pem",
