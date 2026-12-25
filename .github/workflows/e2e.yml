@@ -1,0 +1,114 @@
+name: E2E
+
+# The e2e package against real kind clusters, on an amd64 docker host: the
+# built binary and image, from no cluster back to no cluster.
+#
+# The budget: pull requests run kind only (a kind-aws cluster); the grid
+# (the services layer on clusters kind-aws did not make) runs nightly and on
+# demand. Its own workflow rather than a job in ci.yml: that file only calls
+# the shared go-ci.yml, and this takes far longer than the checks there.
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+  push:
+    branches: [main]
+  schedule:
+    # Nightly: the runner image, docker and the images the stand-ins pull all
+    # move without a commit here.
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The kind CLI makes the grid's plain clusters; kind-aws itself uses the
+  # kind library go.mod pins, and this matches it.
+  KIND_VERSION: v0.33.0
+
+jobs:
+  kind:
+    name: kind-aws cluster on kind (amd64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      # From source at a tag, so the Go checksum database vouches for it.
+      - name: Install kind
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/bin"
+          mkdir -p "$bin"
+          GOBIN="$bin" go install "sigs.k8s.io/kind@$KIND_VERSION"
+          echo "$bin" >> "$GITHUB_PATH"
+
+      # A development build runs kind-aws:dev, which make image tags.
+      - name: Build the binary and the image
+        run: make build image
+
+      # The test skips when KIND_AWS_E2E is unset, and a skip exits 0:
+      # require the pass line, so a run that tested nothing fails.
+      - name: Run the e2e test
+        env:
+          KIND_AWS_E2E: '1'
+        run: |
+          set -euo pipefail
+          go test ./e2e -run '^TestKindAWSCluster$' -count=1 -v -timeout 35m 2>&1 | tee "$RUNNER_TEMP/e2e.log"
+          grep -q '^--- PASS: TestKindAWSCluster ' "$RUNNER_TEMP/e2e.log"
+
+      - name: Show what is left when it fails
+        if: failure()
+        run: |
+          df -h /
+          kind get clusters
+          docker ps -a
+
+  grid:
+    name: services on plain kind (amd64)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Install kind
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/bin"
+          mkdir -p "$bin"
+          GOBIN="$bin" go install "sigs.k8s.io/kind@$KIND_VERSION"
+          echo "$bin" >> "$GITHUB_PATH"
+
+      - name: Build the binary
+        run: make build
+
+      - name: Run the grid
+        env:
+          KIND_AWS_E2E: '1'
+          KIND_AWS_E2E_GRID: '1'
+        run: |
+          set -euo pipefail
+          go test ./e2e -run '^TestServicesOnPlainKind$' -count=1 -v -timeout 35m 2>&1 | tee "$RUNNER_TEMP/e2e.log"
+          grep -q '^--- PASS: TestServicesOnPlainKind ' "$RUNNER_TEMP/e2e.log"
+
+      - name: Show what is left when it fails
+        if: failure()
+        run: |
+          df -h /
+          kind get clusters
+          docker ps -a
