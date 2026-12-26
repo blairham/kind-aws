@@ -38,6 +38,9 @@ env:
 jobs:
   publish:
     name: Publish
+    # The addons module's releases (addons/vX.Y.Z) carry no plugin: only the
+    # root's vX.Y.Z releases publish one.
+    if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'v')
     runs-on: ubuntu-latest
     permissions:
       contents: read # the release's assets
