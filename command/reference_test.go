@@ -31,6 +31,7 @@ var optionsOf = map[string]any{
 	cmdLBController: LBControllerOptions{},
 	cmdProxy:        ProxyOptions{},
 	cmdALB:          ALBOptions{},
+	cmdAPI:          APIOptions{},
 	cmdCABundle:     CABundleOptions{},
 	cmdTrust:        TrustOptions{},
 	cmdSvcInstall:   ServicesInstallOptions{},

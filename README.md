@@ -28,6 +28,7 @@ hostname, bucket name and Pod Identity association.
 | ECR | A registry every node pulls the ECR registries' images from, by their ECR names, and nothing else: an image never pushed fails to pull, as one missing from ECR does. `kind-aws push` fills it from docker |
 | EKS Pod Identity | A webhook that gives pods running as an associated service account EKS's environment and token, and an agent at `169.254.170.23` that exchanges the token for the role's credentials, allowed exactly the buckets the association names |
 | STS (`GetCallerIdentity`) | localiam's STS stand-in, which the webhook points pods at (`AWS_ENDPOINT_URL_STS`): `aws sts get-caller-identity` answers the association's assumed role, and the keys never reach AWS |
+| The AWS API endpoints | With `api:`, one endpoint on this machine (port 4566, LocalStack's) that answers the stand-ins' AWS APIs: S3 and STS relayed to their stand-ins, which verify the signature, and the RDS, ElastiCache and MSK control planes' reads. `AWS_ENDPOINT_URL=http://127.0.0.1:4566` and the AWS CLI and SDKs work unchanged |
 
 ## Use
 
@@ -411,6 +412,9 @@ s3:
 ecr:
   registries: [123456789012.dkr.ecr.us-east-1.amazonaws.com]  # the nodes pull these from the stand-in
   port: 5001                    # published on this machine: docker push 127.0.0.1:5001/<repo>:<tag> works too
+api:                            # the AWS API gateway (omit for none)
+  port: 4566                    # published on this machine (default 4566)
+  accountId: "000000000000"     # the account its ARNs name (default 000000000000)
 podIdentity:
   - namespace: app
     serviceAccount: data-sync
@@ -495,6 +499,36 @@ Every alb Ingress shares one address, where on EKS each Ingress or group gets it
 same port and overlapping rules meet in one rule list, ordered as above. AWS-only annotations (scheme, target type,
 subnets, health checks, load balancer name and attributes) are ignored; `conditions.<name>` is reported in the
 router's log and skipped. The listener ports must be free on this machine: `alb.ports` moves one.
+
+### The AWS API gateway
+
+With `api:`, kind-aws runs one endpoint for the AWS APIs, published on this machine like the S3 stand-in, so the AWS
+CLI, the SDKs and Terraform's provider reach the cluster's stand-ins through the endpoint override they already have:
+
+```sh
+export AWS_ENDPOINT_URL=http://127.0.0.1:4566
+aws rds describe-db-instances           # the RDS stand-ins, by their real endpoint names
+aws elasticache describe-replication-groups
+aws kafka get-bootstrap-brokers --cluster-arn "$(aws kafka list-clusters-v2 --query 'ClusterInfoList[0].ClusterArn' --output text)"
+eval "$(kind-aws s3 env)"; unset AWS_ENDPOINT_URL_S3; aws s3 ls   # S3, with the admin's keys
+curl -s http://127.0.0.1:4566/_kind-aws/health                      # what it answers
+```
+
+A request goes to the service its signature names (SigV4's credential scope), as AWS routes it by host name:
+
+| Service | Answered by | Operations |
+| --- | --- | --- |
+| S3 | the S3 stand-in (SeaweedFS), relayed unchanged | all it serves; the signature is verified there |
+| STS | the STS stand-in (localiam), relayed unchanged | all it serves (`GetCallerIdentity`, `AssumeRole`, ...); the signature is verified there |
+| RDS | the gateway, from the installed `kind-aws.yml` | `DescribeDBInstances` |
+| ElastiCache | the gateway, from the installed `kind-aws.yml` | `DescribeReplicationGroups` |
+| MSK (`kafka`) | the gateway, from the installed `kind-aws.yml` | `ListClusters`, `ListClustersV2`, `DescribeCluster`, `DescribeClusterV2`, `GetBootstrapBrokers` |
+
+Any other service gets HTTP 501 `NotImplemented` and any other operation `InvalidAction` (query protocol) or
+`NotImplemented` (REST-JSON): an error the SDKs report as such, never a made-up answer. ARNs name `api.accountId`.
+The gateway does not yet verify signatures itself for the services it answers, and changes nothing: creating and
+deleting resources through it is next ([docs/aws-api.md](docs/aws-api.md)). Use S3 through it path-style (the CLI's
+default for an endpoint URL; `UsePathStyle` in the SDKs).
 
 ### The ACM stand-in
 

@@ -94,6 +94,7 @@ const (
 	cmdProxy        = "proxy"
 	cmdALB          = "alb"
 	cmdCABundle     = "ca-bundle"
+	cmdAPI          = "api"
 )
 
 // Commands returns every command by name.
@@ -129,12 +130,13 @@ func Commands(meta Meta) map[string]cli.CommandFactory {
 		cmdProxy:        func() (cli.Command, error) { return &ProxyCommand{Meta: m()}, nil },
 		cmdALB:          func() (cli.Command, error) { return &ALBCommand{Meta: m()}, nil },
 		cmdCABundle:     func() (cli.Command, error) { return &CABundleCommand{Meta: m()}, nil },
+		cmdAPI:          func() (cli.Command, error) { return &APICommand{Meta: m()}, nil },
 	}
 }
 
 // hiddenCommands are kind-aws's own in-cluster and beside-cluster
 // processes, run from its image, never by people.
-var hiddenCommands = []string{cmdWebhook, cmdAgent, cmdLBController, cmdProxy, cmdALB, cmdCABundle}
+var hiddenCommands = []string{cmdWebhook, cmdAgent, cmdLBController, cmdProxy, cmdALB, cmdCABundle, cmdAPI}
 
 func hidden(name string) bool { return slices.Contains(hiddenCommands, name) }
 

@@ -43,6 +43,7 @@ const (
 type File struct {
 	S3            *S3             `json:"s3,omitempty"`
 	ECR           *ECR            `json:"ecr,omitempty"`
+	API           *API            `json:"api,omitempty"`
 	Name          string          `json:"name"`
 	NodeImage     string          `json:"nodeImage,omitempty"`
 	Region        string          `json:"region,omitempty"`
@@ -404,6 +405,9 @@ func (f *File) defaultsWith(getenv func(string) string) {
 			f.ECR.Storage = "50Gi"
 		}
 	}
+	if f.API != nil {
+		f.API.defaults()
+	}
 }
 
 var dnsLabel = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`)
@@ -428,6 +432,7 @@ func (f *File) Validate() error {
 	errs = append(errs, f.validateNodeGroups()...)
 	errs = append(errs, f.validateServices()...)
 	errs = append(errs, f.validateECR()...)
+	errs = append(errs, f.validateAPI()...)
 	if alb := f.LoadBalancer.ALB; alb != nil {
 		for k, v := range alb.Ports {
 			if n, err := strconv.ParseInt(k, 10, 32); err != nil || n < 1 || n > 65535 {

@@ -102,6 +102,9 @@ func installServices(ctx context.Context, w io.Writer, c *kube.Client, f *config
 	if err := albAddon(ctx, w, c, f, o); err != nil {
 		return err
 	}
+	if err := apiAddon(ctx, w, c, f, o); err != nil {
+		return err
+	}
 	if err := wait(ctx, w, c, f); err != nil {
 		return err
 	}
@@ -121,6 +124,11 @@ func wait(ctx context.Context, w io.Writer, c *kube.Client, f *config.File) erro
 	}
 	if f.S3 != nil {
 		if err := c.WaitDeployment(ctx, Namespace, s3Name, timeout); err != nil {
+			return err
+		}
+	}
+	if f.API != nil {
+		if err := c.WaitDeployment(ctx, Namespace, APIName, timeout); err != nil {
 			return err
 		}
 	}

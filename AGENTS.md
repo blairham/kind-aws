@@ -244,6 +244,15 @@ is always generated under `kind-aws`.
   holding its Secrets as written (`waitLocalIAM`: `GET /v1/config` on its loopback API through a port forward,
   after an annotation on the pod prompts the kubelet to sync its volumes). The webhook runs two replicas with a PDB,
   `maxUnavailable: 0` and a preStop drain, so an image roll never leaves it unanswered (#64). It **fails closed**: `failurePolicy: Fail`, and an error deciding on a pod refuses it (`TestAWebhookErrorRefusesThePod`, `TestPodIdentityWebhookFailsClosed`); never admit a pod unchanged for an error.
+- `addons/awsapi` — the AWS API gateway (`api:`, `kind-aws api` from the image; objects in `addons/stack/api.go`,
+  Deployment and LoadBalancer Service `aws-api` in kind-aws's own class on `api.port`, 4566 by default). It routes
+  by the service in the SigV4 credential scope; S3 and STS are relayed (`awsapi.Relay`) with Host and Authorization
+  unchanged, so SeaweedFS and localiam verify the signature: never rewrite a relayed request or add X-Forwarded-*.
+  RDS, ElastiCache and MSK (`kafka`) are answered from `stack.InstalledConfig` (read per request, cached 2s), whose
+  Secret is all its Role may read. The protocols (query XML, REST-JSON) are hand-written here because the addons
+  module may not use the AWS SDK; `internal/awsapitest` proves them with the SDK's own clients, so a new operation
+  gets a test there. An operation not implemented is an error the SDK reports (`InvalidAction`, `NotImplemented`),
+  never an empty success. ARNs name `File.AccountID()`. Roadmap: `docs/aws-api.md`.
 - `addons/alb` — the ALB stand-in's router: Ingresses of class alb → listener rules in the AWS Load Balancer
   Controller's order (`Build`), served per port; it owns its LoadBalancer Service (`kind-aws/alb`, kind-aws's own
   class), whose ports follow the listeners, and writes the address into each served Ingress's status. HTTPS

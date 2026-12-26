@@ -184,6 +184,10 @@ func install(ctx context.Context, w io.Writer, f *config.File, cl *cluster.Clust
 	if f.LoadBalancer.ALB != nil {
 		output.Progress(w, "  ALB:        Ingresses of class alb, on %s at their listen-ports", f.HostAddress())
 	}
+	if f.API != nil {
+		api := stack.HostAPIEndpoint(f)
+		output.Progress(w, "  AWS API:    %s (export AWS_ENDPOINT_URL=%s)", api, api)
+	}
 	return warnPorts(ctx, w, f, kc)
 }
 
