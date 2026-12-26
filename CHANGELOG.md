@@ -8,6 +8,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Pre-stable releases (`v0.x.y`)
 make no API-stability promise.
 
+## [0.21.1](https://github.com/blairham/kind-aws/compare/v0.21.0...v0.21.1) (2026-12-26)
+
+
+### Chores
+
+* release 0.21.1 ([#170](https://github.com/blairham/kind-aws/issues/170)) ([7602214](https://github.com/blairham/kind-aws/commit/7602214c4e08cba69e30dd702f431ef25feb629b))
+
 ## [0.21.0](https://github.com/blairham/kind-aws/compare/v0.20.1...v0.21.0) (2026-12-26)
 
 
