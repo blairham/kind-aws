@@ -8,6 +8,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Pre-stable releases (`v0.x.y`)
 make no API-stability promise.
 
+## [0.21.0](https://github.com/blairham/kind-aws/compare/v0.20.1...v0.21.0) (2026-12-26)
+
+
+### Added
+
+* **addons:** the services add-on does what kind-compose's target plugin does ([#167](https://github.com/blairham/kind-aws/issues/167)) ([5d5f847](https://github.com/blairham/kind-aws/commit/5d5f847e8f6deb6ebdff0522ac73f963cfe64772))
+
 ## [0.20.1](https://github.com/blairham/kind-aws/compare/v0.20.0...v0.20.1) (2026-12-26)
 
 
