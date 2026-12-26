@@ -10,8 +10,8 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/eks v1.108.3
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.118.1
 	github.com/aws/smithy-go v1.32.0
-	github.com/blairham/cluster-providers v0.0.0
-	github.com/blairham/cluster-providers/k3s v0.0.0-20261225215814-795a29a2b4b8
+	github.com/blairham/cluster-providers v0.1.0
+	github.com/blairham/cluster-providers/k3s v0.0.0
 	github.com/blairham/kind-aws/addons v0.0.0-00010101000000-000000000000
 	github.com/blairham/kind-compose v0.16.0
 	github.com/blairham/stack-spec v0.2.0

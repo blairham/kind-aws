@@ -3,7 +3,7 @@ module github.com/blairham/kind-aws/addons
 go 1.27.5
 
 require (
-	github.com/blairham/cluster-providers v0.0.0
+	github.com/blairham/cluster-providers v0.1.0
 	github.com/blairham/stack-spec v0.1.0
 	github.com/vishvananda/netlink v1.3.1
 	k8s.io/api v0.38.0
