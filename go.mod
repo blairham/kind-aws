@@ -12,7 +12,7 @@ require (
 	github.com/aws/smithy-go v1.32.0
 	github.com/blairham/cluster-providers v0.2.0
 	github.com/blairham/cluster-providers/k3s v0.0.0
-	github.com/blairham/kind-aws/addons v0.0.0-00010101000000-000000000000
+	github.com/blairham/kind-aws/addons v0.0.0
 	github.com/blairham/kind-compose v0.16.0
 	github.com/blairham/stack-spec v0.2.0
 	github.com/google/go-containerregistry v0.22.1
@@ -133,5 +133,3 @@ require (
 	sigs.k8s.io/randfill v1.0.0 // indirect
 	sigs.k8s.io/structured-merge-diff/v7 v7.0.1 // indirect
 )
-
-replace github.com/blairham/kind-aws/addons => ./addons

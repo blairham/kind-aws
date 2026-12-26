@@ -94,8 +94,9 @@ is always generated under `kind-aws`.
   meant to install on any cluster. It must never depend on the root module, the kind library, docker or the AWS
   SDK; anything kind-specific (the load balancer controller, the nodes' registry mirrors, image loading) stays in
   the root, and the AWS side of the EKS CoreDNS store (`internal/eksaddon`) is injected. The root requires it
-  through a `replace ./addons` until it is released; release-please releases it as its own package (tags
-  `addons/vX.Y.Z`), and the root requires it at a tag once one exists. `addons/config` is the bundle's options and its API;
+  at a tagged release (`addons/vX.Y.Z`, its own release-please package); `go.work` uses `./addons` for development,
+  so a change to both is made in one pull request and the root's requirement is bumped after the module is released.
+  `publish-plugin.yml` skips the module's releases. `addons/config` is the bundle's options and its API;
   `stack` (the install, the services layer and the associations), `podidentity`, `kube` and `alb` are public
   only because kind-aws's CLI and image use them, and may change in any release. Make and CI run both modules
   (`MODULES`); `go test ./...` at the root reaches only the first. The module's root package is the bundle's

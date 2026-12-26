@@ -6,8 +6,8 @@ VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo "dev
 INSTALL_DIR ?= $(shell go env GOPATH)/bin
 LDFLAGS := -ldflags "-X github.com/blairham/kind-aws/command.Version=$(VERSION)"
 IMAGE ?= kind-aws:$(VERSION)
-# The repository holds two Go modules: kind-aws and its add-on bundle (addons/, required through a replace
-# until it is released). `go test ./...` at the root reaches only the first.
+# The repository holds two Go modules: kind-aws and its add-on bundle (addons/, required at its
+# tagged release; go.work uses the local copy). `go test ./...` at the root reaches only the first.
 MODULES := . addons
 
 .PHONY: all build install image test e2e fmt vet tidy clean check docs

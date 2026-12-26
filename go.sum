@@ -60,6 +60,8 @@ github.com/blairham/cluster-providers v0.2.0 h1:Bf8OTvTTLjwVyIQnFG7TT8AYo7fIfAe3
 github.com/blairham/cluster-providers v0.2.0/go.mod h1:55qWchusG2E190MuD1h4qxuLhmgJsP5QidWcO1nUUbE=
 github.com/blairham/cluster-providers/k3s v0.0.0 h1:4f0ac7zWFtO00myRxWlemAXBLEze8rEx11UPV9GqDcI=
 github.com/blairham/cluster-providers/k3s v0.0.0/go.mod h1:eadTsvHL3bUIpxEmZtRsaxTHBPnvXFcZiSEnUFrVOPw=
+github.com/blairham/kind-aws/addons v0.0.0 h1:aqnNB8+UxRu2bhA7S4ZLDJWPYKNm7Zok2KLxLTC2+pE=
+github.com/blairham/kind-aws/addons v0.0.0/go.mod h1:Q7/Gq5KEFL8eRwkacso5K2iincD6rNIoidD213JZBac=
 github.com/blairham/kind-compose v0.16.0 h1:V4moXHeoOPkhQSnozwsH6ndzmILw2/CW+bZWmOlMpSw=
 github.com/blairham/kind-compose v0.16.0/go.mod h1:HMMEORCXqa4W93DgGcHUN+BpTm901C8PhND8ZUCIYU4=
 github.com/blairham/stack-spec v0.2.0 h1:6RmTtjbjJmKyfFQh+4zSEax1FNeiJ9oV1I8pVqbsvXI=
