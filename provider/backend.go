@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 
 	"github.com/blairham/cluster-providers/cluster"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -39,6 +40,9 @@ type backend interface {
 	Kubeconfig(name string) ([]byte, error)
 	// Client connects to the cluster with kubeconfig.
 	Client(kubeconfig []byte) (*kube.Client, error)
+	// ListNodes names the cluster's node containers, the control plane
+	// first, then the workers sorted.
+	ListNodes(name string) ([]string, error)
 }
 
 // kindBackend is the real backend: the kind library and internal/lifecycle,
@@ -46,6 +50,28 @@ type backend interface {
 type kindBackend struct{}
 
 func (kindBackend) List() ([]string, error) { return kindcluster.NewProvider().List() }
+
+func (kindBackend) ListNodes(name string) ([]string, error) {
+	ns, err := kindcluster.NewProvider().ListNodes(name)
+	if err != nil {
+		return nil, err
+	}
+	var control, workers []string
+	for _, n := range ns {
+		role, rerr := n.Role()
+		if rerr != nil {
+			return nil, rerr
+		}
+		if role == "control-plane" {
+			control = append(control, n.String())
+		} else {
+			workers = append(workers, n.String())
+		}
+	}
+	slices.Sort(control)
+	slices.Sort(workers)
+	return append(control, workers...), nil
+}
 
 func (kindBackend) Create(ctx context.Context, f *config.File, kubeconfig, image string) error {
 	cl := kacluster.NewQuiet(f, kubeconfig)

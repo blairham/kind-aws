@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/blairham/cluster-providers/cluster"
+	"github.com/blairham/stack-spec/engine"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -104,6 +105,10 @@ func (b *fakeBackend) Delete(_ context.Context, f *config.File, _ string) error 
 }
 
 func (b *fakeBackend) Kubeconfig(name string) ([]byte, error) { return []byte(name), nil }
+
+func (b *fakeBackend) ListNodes(name string) ([]string, error) {
+	return []string{name + "-control-plane", name + "-worker"}, nil
+}
 
 func (b *fakeBackend) Client(kubeconfig []byte) (*kube.Client, error) {
 	return &kube.Client{CS: b.clusters[string(kubeconfig)]}, nil
@@ -420,5 +425,21 @@ func TestGrantChange(t *testing.T) {
 	other.Role = "arn:aws:iam::000000000000:role/other"
 	if _, err := grant(other)(now, got); err == nil {
 		t.Error("a second role for the same ServiceAccount was granted")
+	}
+}
+
+// A kind-aws session names its node containers (cluster.NodeAccess), from
+// the backend, under the ref's name.
+func TestSessionNamesItsNodes(t *testing.T) {
+	b := &fakeBackend{}
+	s := &session{cl: engine.Cluster{Provider: Name(), Name: "dev"}, nodes: b.ListNodes}
+	var na cluster.NodeAccess = s
+	n, err := na.Nodes(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n.Runtime != "docker" || n.Network != "kind" ||
+		!slices.Equal(n.Names, []string{"dev-control-plane", "dev-worker"}) {
+		t.Errorf("Nodes = %+v", n)
 	}
 }

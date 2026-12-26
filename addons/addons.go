@@ -129,7 +129,24 @@ func (a *services) Install(ctx context.Context, s cluster.Session) (*addon.Statu
 	if err != nil {
 		return nil, err
 	}
-	if err := stack.InstallServices(ctx, io.Discard, c, a.opts.File, a.instance()); err != nil {
+	id, err := a.identity(ctx, s, c)
+	if err != nil {
+		return nil, err
+	}
+	prev, err := made(ctx, c, a.opts.Namespace)
+	if err != nil {
+		return nil, err
+	}
+	in, keys, err := a.podIdentity(ctx, io.Discard, id, prev)
+	if err != nil {
+		return nil, err
+	}
+	// The record goes in with the instance, so the associations it lists
+	// are the ones the next Install replaces and Uninstall removes.
+	if err := stack.InstallServices(ctx, io.Discard, c, a.opts.File, in, a.record(keys)); err != nil {
+		return nil, err
+	}
+	if err := stack.EnsureServiceAccounts(ctx, io.Discard, c, a.opts.Namespace, a.serviceAccounts()); err != nil {
 		return nil, err
 	}
 	return a.status(ctx, c)
@@ -181,6 +198,19 @@ func (a *services) Uninstall(ctx context.Context, s cluster.Session) error {
 	c, err := a.client(ctx, s)
 	if err != nil {
 		return err
+	}
+	prev, err := made(ctx, c, a.opts.Namespace)
+	if err != nil {
+		return err
+	}
+	if len(prev) > 0 {
+		id, ierr := a.identity(ctx, s, c)
+		if ierr != nil {
+			return ierr
+		}
+		if _, cerr := stack.ChangeAssociations(ctx, io.Discard, id.client, stack.ReplaceRuntime(prev, nil)); cerr != nil {
+			return cerr
+		}
 	}
 	return stack.UninstallServices(ctx, io.Discard, c, a.opts.Namespace, nil)
 }
