@@ -23,6 +23,7 @@ type session struct {
 	cl         engine.Cluster
 	kubeconfig []byte
 	caps       cluster.Capabilities
+	nodes      func(name string) ([]string, error)
 }
 
 func (s *session) Cluster() engine.Cluster { return s.cl }
@@ -41,6 +42,18 @@ func (*session) Names() cluster.NameMap { return nil }
 // Close holds nothing to release.
 func (*session) Close() error { return nil }
 
+// Nodes implements cluster.NodeAccess: a kind-aws cluster's nodes are kind
+// containers, on docker's kind network.
+func (s *session) Nodes(context.Context) (*cluster.Nodes, error) {
+	names, err := s.nodes(s.cl.Name)
+	if err != nil {
+		return nil, fmt.Errorf("kind-aws: listing the nodes of %q: %w", s.cl.Name, err)
+	}
+	return &cluster.Nodes{Runtime: "docker", Network: "kind", Names: names}, nil
+}
+
+var _ cluster.NodeAccess = (*session)(nil)
+
 // Open connects to a running cluster.
 func (p *provider) Open(ctx context.Context, ref cluster.Ref) (cluster.Session, error) {
 	c, err := p.connect(ctx, ref)
@@ -51,6 +64,7 @@ func (p *provider) Open(ctx context.Context, ref cluster.Ref) (cluster.Session, 
 		cl:         engine.Cluster{Provider: Name(), Name: ref.Name, ID: c.info.ID},
 		kubeconfig: slices.Clone(c.kubeconfig),
 		caps:       c.info.Capabilities,
+		nodes:      p.b.ListNodes,
 	}, nil
 }
 

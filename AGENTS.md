@@ -79,7 +79,8 @@ is always generated under `kind-aws`.
 - `provider/` — kind-aws as a [cluster-providers](https://github.com/blairham/cluster-providers) provider (`Driver`,
   name `kind-aws`): Ensure is create from `Options.Config` under the ref's name, through `internal/lifecycle`; Grant
   is a runtime Pod Identity association (`stack.ChangeAssociations`, the same path as `pod-identity create`);
-  capabilities come from the cluster's installed file (`capabilities`). It keeps that module's library rules:
+  capabilities come from the cluster's installed file (`capabilities`). Its sessions offer `cluster.NodeAccess` (the kind node containers, on
+  docker's `kind` network), so kind-compose loads images and runs its port proxy as on its own kind clusters. It keeps that module's library rules:
   ownership is a record under `Settings.StateDir` written before create, nothing is written to the process's
   streams (`cluster.NewQuiet`, `io.Discard`), the user's kubeconfig is never touched (`Cluster.DeleteOwn`), and
   `${VAR}` in its file expands from `Settings.Env` (`config.LoadWithEnv`). Its departures are the kind
@@ -93,7 +94,8 @@ is always generated under `kind-aws`.
   meant to install on any cluster. It must never depend on the root module, the kind library, docker or the AWS
   SDK; anything kind-specific (the load balancer controller, the nodes' registry mirrors, image loading) stays in
   the root, and the AWS side of the EKS CoreDNS store (`internal/eksaddon`) is injected. The root requires it
-  through a `replace ./addons` until it is released. `addons/config` is the bundle's options and its API;
+  through a `replace ./addons` until it is released; release-please releases it as its own package (tags
+  `addons/vX.Y.Z`), and the root requires it at a tag once one exists. `addons/config` is the bundle's options and its API;
   `stack` (the install, the services layer and the associations), `podidentity`, `kube` and `alb` are public
   only because kind-aws's CLI and image use them, and may change in any release. Make and CI run both modules
   (`MODULES`); `go test ./...` at the root reaches only the first. The module's root package is the bundle's
@@ -104,7 +106,12 @@ is always generated under `kind-aws`.
   it made: GPU capacity only where kind-aws's field manager owns the field, cert-manager and metrics-server only
   when they are its own, and nothing while another services instance remains. `addons.Services` is the services
   layer, taking a file from `config.ParseServices` (bytes and a getenv, never a path or the process's
-  environment). It keeps that module's library rules, and marks what it makes `managed-by=kind-aws` like the CLI,
+  environment). It does what the target provider's `Install`/`Uninstall` do for kind-compose: on a cluster
+  with kind-aws's Pod Identity the file's `podIdentity:` entries become runtime associations recorded in the
+  `kind-aws-project` ConfigMap (`addons/podidentity.go`), named for the host copy of each ServiceAccount when the
+  session is layered (its `Names()`, in place of kind-compose's `pkg/vcluster`), and their ServiceAccounts are made;
+  `Outputs` (`addon.Outputter`, `addons/outputs.go`) are the target provider's outputs and provided services,
+  pinned equal by `TestServicesAddonOutputsMatchTheTargetProvider`. It keeps that module's library rules, and marks what it makes `managed-by=kind-aws` like the CLI,
   so the two see one instance; the grid proves both on one cluster (`bundleBesideTheCLI`), and the cluster add-on
   on plain kind (`TestClusterAddonOnPlainKind`) and on k3s made by cluster-providers' `k3s` provider
   (`TestClusterAddonOnK3s`).

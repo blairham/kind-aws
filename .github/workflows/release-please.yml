@@ -50,6 +50,22 @@ jobs:
           token: ${{ steps.app.outputs.token }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+      # The addons module is released from the same commit as the root, and
+      # GitHub marks whichever release was created last as Latest: the
+      # module's, since the root's is created first. Latest is for the root,
+      # so move it back to the root's newest release whenever anything was
+      # released.
+      - name: Keep the root module's release marked Latest
+        if: steps.release.outputs.releases_created == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag=$(gh release list --exclude-drafts --exclude-pre-releases --limit 100 \
+            --json tagName --jq '[.[].tagName | select(test("^v[0-9]"))] | first')
+          if [ -n "$tag" ] && [ "$tag" != null ]; then
+            gh release edit "$tag" --latest
+          fi
 
   release:
     name: Release
