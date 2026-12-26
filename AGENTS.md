@@ -318,6 +318,10 @@ image `ghcr.io/blairham/kind-aws:X.Y.Z`, all signed and attested (SECURITY.md). 
 `-image` to that image (`DefaultImage`); anything that is not a plain `X.Y.Z` build uses `kind-aws:dev`. PR titles are
 Conventional Commits (CONTRIBUTING.md).
 
+Only `feat`, `fix` and `deps` commits open a release. To release after other kinds alone, land a commit with a
+`Release-As: X.Y.Z` footer that touches a file of the package being released: release-please gives a commit that
+touches no file to every package, so an empty one would release `addons` at that version too.
+
 ## Testing
 
 The `e2e` package (`.github/workflows/e2e.yml`) drives the built binary against real kind clusters, with `HOME`,
