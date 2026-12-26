@@ -4,8 +4,8 @@ github.com/BurntSushi/toml v1.4.0 h1:kuoIxZQy2WRRk1pttg9asf+WVv6tWQuBNVmK8+nqPr0
 github.com/BurntSushi/toml v1.4.0/go.mod h1:ukJfTF/6rtPPRCnwkur4qwRxa8vTRFBF0uk2lLoLwho=
 github.com/armon/go-socks5 v0.0.0-20160902184237-e75332964ef5 h1:0CwZNZbxp69SHPdPJAN/hZIm0C4OItdklCFmMRWYpio=
 github.com/armon/go-socks5 v0.0.0-20160902184237-e75332964ef5/go.mod h1:wHh0iHkYZB8zMSxRWpUBQtwG5a7fFgvEO+odwuTv2gs=
-github.com/blairham/cluster-providers v0.0.0 h1:ti7UBwpq+Df5LUkMxFcGTX2WxG4mQLSggf+MjJyoOcQ=
-github.com/blairham/cluster-providers v0.0.0/go.mod h1:55qWchusG2E190MuD1h4qxuLhmgJsP5QidWcO1nUUbE=
+github.com/blairham/cluster-providers v0.1.0 h1:L2Bj+dQXsYeGe2+sA8zBB119XRMVkYo9Bn4FExnNWrI=
+github.com/blairham/cluster-providers v0.1.0/go.mod h1:55qWchusG2E190MuD1h4qxuLhmgJsP5QidWcO1nUUbE=
 github.com/blairham/stack-spec v0.1.0 h1:iNGMB43EFjs3tyC69OT4dzbi1wl6508O4XQTEQIhLw4=
 github.com/blairham/stack-spec v0.1.0/go.mod h1:eU7BOWUszGbzXsbZhN/t8PQCkfqdFJ5q1ybkuUAf8Is=
 github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc h1:U9qPSI2PIWSS1VwoXQT9A3Wy9MM3WgvqSxFWenqJduM=
