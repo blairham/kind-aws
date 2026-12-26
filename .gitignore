@@ -1,5 +1,7 @@
 build/
 dist/
+# Written by go commands in workspace mode (go.work); the module go.sum files are the record.
+go.work.sum
 coverage.out
 coverage.html
 *.test
