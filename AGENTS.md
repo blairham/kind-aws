@@ -18,10 +18,12 @@ keeps it when it is one of the two names, falling back to `command.Name` for any
 a user's own symlink); `RunAs` rewrites the help's command invocations to it (`TestHelpNamesTheAlias`). docs/cli.md
 is always generated under `kind-aws`.
 
-- **No Homebrew formula.** kind-aws is a kind-compose plugin and reaches users only through the plugin registry,
-  the way Terraform installs a provider: kind-compose resolves, verifies and pins
-  `kind-compose/provider/kind-aws`, and `kind-compose plugin exec kind-aws -- <command>` runs its CLI. The tap's
-  `kind-aws` and transitional `kind-eks` formulae were removed; do not add `brews:` or `homebrew_bottles:` back.
+- **The command line is the `kind-aws` formula in blairham/homebrew-tap, with bottles** (`homebrew_bottles:`,
+  built by blairham/goreleaser through release.yml's `goreleaser-ref`; never `brews:`). It came back ahead of the
+  kind-compose target plugin's retirement: kind-compose 0.17 runs a kind-aws target itself, the plugin prints a
+  deprecation notice and is published for two more releases, and until then `publish-plugin.yml` still publishes
+  `kind-compose/provider/kind-aws`, which `kind-compose plugin exec kind-aws -- <command>` also runs. The
+  transitional `kind-eks` formula stays gone.
   Release asset names follow `project_name` (`kind-aws_<Os>_<arch>.tar.gz`), which `publish-plugin.yml` matches.
 - **Files and variables take the new name first and keep reading the old:** `kind-aws.yml`, else `kind-eks.yml`
   (`config.DefaultPath`); `KIND_AWS_<x>`, else `KIND_EKS_<x>` (`command.getenv`).

@@ -67,7 +67,7 @@ jobs:
     needs: version
     permissions:
       contents: write # the GitHub release and its assets
-      packages: write # the image on ghcr.io; GITHUB_TOKEN writes it
+      packages: write # the image and the formula's bottles on ghcr.io; GITHUB_TOKEN writes them
       id-token: write # keyless cosign and provenance signing
       attestations: write # store the provenance in the repository's attestations
     uses: blairham/.github/.github/workflows/go-release.yml@2153272b0201b125bdc7e86f60741df1be8a6f6d # v0.0.8
@@ -75,7 +75,12 @@ jobs:
       tag: ${{ inputs.tag }}
       snapshot: ${{ inputs.dry-run == true }}
       images: '["ghcr.io/blairham/kind-aws"]'
+      # blairham/goreleaser homebrew-bottles-layout-v4, as kind-compose pins it:
+      # goreleaser/goreleaser#7342's head, for the bottled formula.
+      goreleaser-ref: 232fb741a1e52b5ba532d33d2b2e2d6b86ccf568
     secrets:
+      # A token with contents:write on blairham/homebrew-tap.
+      HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
       MACOS_SIGN_P12: ${{ secrets.MACOS_SIGN_P12 }}
       MACOS_SIGN_PASSWORD: ${{ secrets.MACOS_SIGN_PASSWORD }}
       MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}

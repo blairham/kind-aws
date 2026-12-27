@@ -317,8 +317,8 @@ make install          # a local build, into $(go env GOPATH)/bin, with kind-eks 
 kind-compose dev link kind-compose/provider/kind-aws "$(go env GOPATH)/bin/kind-aws"   # and have kind-compose run it
 ```
 
-There is no Homebrew formula any more. If you installed `kind-aws` or `kind-eks` from `blairham/tap`, remove them
-(`brew uninstall kind-eks kind-aws`); kind-compose's copy replaces them.
+The command line also installs on its own: `brew install blairham/tap/kind-aws`, which is how to get it once the
+plugin is no longer published. If you still have the old `kind-eks` formula, remove it (`brew uninstall kind-eks`).
 
 Needs docker (colima, Docker Desktop, ...) and nothing else: kind is used as a library. A release pulls its own
 image, `ghcr.io/blairham/kind-aws:<version>`, the first time it needs it. A build from a checkout uses the locally
