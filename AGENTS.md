@@ -45,37 +45,11 @@ is always generated under `kind-aws`.
 
 - `command/` — the CLI (hashicorp/cli + go-flags, Nomad style, as kind-compose). Hidden commands `webhook`, `agent`,
   `lb-controller`, `proxy` and `alb` are the processes the image runs.
-- `command/provider.go` — kind-compose's target provider contract (`kindcompose.target.v1`, from
-  kind-compose's `pkg/plugin`), served by the same binary when go-plugin's cookie is in its environment
-  (`cmd/kind-aws`); published by `publish-plugin.yml` as `kind-compose/provider/kind-aws`. `Ensure`
-  creates and installs from `clusterFile` (the file without its data services, so the cluster's own
-  instance stays empty) and mounts the home directory only when the file asks (`mountHome:`,
-  `createMounts` → `config.File.HostMounts`, never set by the CLI): off by default, since it exposes
-  every file under it to the nodes. It never re-installs a cluster that has no `kind-aws-owner` record: one `kind-aws create` made
-  would lose its own instance. `Install`/`Uninstall` are the services layer in the project's
-  namespace. On a kind-aws cluster `Install` also makes the file's `podIdentity:` entries runtime
-  associations (`podIdentityFor`), each with its own `S3Endpoint` (the one the entry names, another project's
-  instance it is granted buckets in (#124), else the instance's, which the webhook gives
-  its pods in place of the cluster's), and installs the instance with the cluster's session key
-  (`Instance.SessionKey`), so its SeaweedFS and localiam accept sessions beside the static keys; a project with
-  S3 on a cluster with no key yet makes it (`stack.EnsureSessionKey`, under the associations' lease), since the
-  key otherwise comes only with the first association and its S3 would never verify sessions (#124). The
-  associations it made are the `kind-aws-project` ConfigMap's `associations` (`stack.ReplaceRuntime`).
-  An upgrade re-installs from the cluster's saved file (`installedOr`), never the joining project's.
-  The kind handle's `registry_push` (`registryPush`, kind-compose#121) maps each `ecr.registries` name to
-  `RegistryHost()`, only with `ecr:`, so kind-compose pushes a `registry:` that keeps the ECR name to the
-  stand-in; the nodes' `hosts.toml` already resolve that name there.
-  Ownership (`command/provider_owner.go`) is decided from the `kind-aws-owner` record, never the handle:
-  a cluster with one (Ensure created it, or `takeOwnership:` took it over from `kind-aws create`, #127,
-  after `clusterSectionsDiffer` finds the file's cluster sections match the installed ones) hands every
-  project an OWNED handle, so each one's `down -v` calls `Delete`; `Delete` removes the project's user
-  key and reads who is left (`otherUsers`) from the same conflict-retried update (`leaveCluster`), so the
-  last one out deletes it and anyone earlier succeeds and leaves it running. The creator is a user by its
-  user key only. `Uninstall` does not touch the record. No record, or an adopting file: never deleted.
-  An upgrade re-installs the saved file whole (`installedOr`), so a taken-over cluster keeps its own
-  instance's data services. `up` on an existing cluster warns naming each cluster section of the file that
-  differs from the installed config, and whose config it runs (`warnClusterDrift`, #128): those are never applied. A file with `context:` is services-only (`config.File.Adopted`),
-  and `config.Load` refuses it.
+- **No kind-compose target provider.** The binary served kind-compose's target provider contract
+  (`kindcompose.target.v1`) until #178. kind-compose 0.17 and later run a `provider: kind-aws` target themselves,
+  through `provider/` and `addons.Services`, and 0.18 removed the contract. The binary is still published as
+  `kind-compose/provider/kind-aws`, for `kind-compose plugin exec`. Do not bring the contract back. The root
+  module no longer requires kind-compose.
 - `provider/` — kind-aws as a [cluster-providers](https://github.com/blairham/cluster-providers) provider (`Driver`,
   name `kind-aws`): Ensure is create from `Options.Config` under the ref's name, through `internal/lifecycle`; Grant
   is a runtime Pod Identity association (`stack.ChangeAssociations`, the same path as `pod-identity create`);
@@ -88,7 +62,7 @@ is always generated under `kind-aws`.
   cluster with no installed file (an interrupted Ensure) is installed by the next Ensure. Unit tests use a fake
   `backend`; `TestConformance` runs cluster-providers' suite on a real cluster in `e2e.yml`.
 - `internal/lifecycle` — what create, install and delete do beside kind (the image, the load balancer controller,
-  the add-ons, the registry mirrors, the containers delete clears), shared by the CLI, kind-compose's target provider
+  the add-ons, the registry mirrors, the containers delete clears), shared by the CLI
   and `provider/`. It writes only to the writer it is given and never touches the user's kubeconfig.
 - `addons/` — **a Go module of its own** (`github.com/blairham/kind-aws/addons`): the add-ons and data services,
   meant to install on any cluster. It must never depend on the root module, the kind library, docker or the AWS
@@ -107,12 +81,13 @@ is always generated under `kind-aws`.
   it made: GPU capacity only where kind-aws's field manager owns the field, cert-manager and metrics-server only
   when they are its own, and nothing while another services instance remains. `addons.Services` is the services
   layer, taking a file from `config.ParseServices` (bytes and a getenv, never a path or the process's
-  environment). It does what the target provider's `Install`/`Uninstall` do for kind-compose: on a cluster
+  environment). It is what kind-compose installs for a kind-aws target's data services: on a cluster
   with kind-aws's Pod Identity the file's `podIdentity:` entries become runtime associations recorded in the
   `kind-aws-project` ConfigMap (`addons/podidentity.go`), named for the host copy of each ServiceAccount when the
-  session is layered (its `Names()`, in place of kind-compose's `pkg/vcluster`), and their ServiceAccounts are made;
-  `Outputs` (`addon.Outputter`, `addons/outputs.go`) are the target provider's outputs and provided services,
-  pinned equal by `TestServicesAddonOutputsMatchTheTargetProvider`. It keeps that module's library rules, and marks what it makes `managed-by=kind-aws` like the CLI,
+  session is layered (its `Names()`), and their ServiceAccounts are made;
+  `Outputs` (`addon.Outputter`, `addons/outputs.go`) are the outputs and provided services a project sees, the
+  removed target provider's unchanged, pinned by `TestServicesAddonOutputsAreStable` and its golden file
+  (`command/testdata/services-outputs.golden.json`). It keeps that module's library rules, and marks what it makes `managed-by=kind-aws` like the CLI,
   so the two see one instance; the grid proves both on one cluster (`bundleBesideTheCLI`), and the cluster add-on
   on plain kind (`TestClusterAddonOnPlainKind`) and on k3s made by cluster-providers' `k3s` provider
   (`TestClusterAddonOnK3s`).

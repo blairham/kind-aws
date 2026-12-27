@@ -1,0 +1,103 @@
+{
+  "Values": {
+    "KIND_AWS_ELASTICACHE_CARTS_CONFIGURATION_ENDPOINT": "clustercfg.carts.abc123.use1.cache.amazonaws.com",
+    "KIND_AWS_ELASTICACHE_SESSIONS_PRIMARY_ENDPOINT": "master.sessions.abc123.use1.cache.amazonaws.com",
+    "KIND_AWS_ELASTICACHE_SESSIONS_READER_ENDPOINT": "replica.sessions.abc123.use1.cache.amazonaws.com",
+    "KIND_AWS_MSK_EVENTS_BOOTSTRAP": "b-1.events.x.kafka.us-east-1.amazonaws.com:9092,b-2.events.x.kafka.us-east-1.amazonaws.com:9092",
+    "KIND_AWS_MSK_STREAM_BOOTSTRAP": "boot-x7k2m9qa.c2.kafka-serverless.us-east-1.amazonaws.com:9098",
+    "KIND_AWS_RDS_LEGACY_ENDPOINT": "legacy.abc123.us-east-1.rds.amazonaws.com",
+    "KIND_AWS_RDS_LEGACY_PORT": "3306",
+    "KIND_AWS_RDS_ORDERS_DB_ENDPOINT": "orders-db.abc123.us-east-1.rds.amazonaws.com",
+    "KIND_AWS_RDS_ORDERS_DB_PORT": "5432",
+    "KIND_AWS_S3_ENDPOINT": "http://s3.shop.svc.cluster.local:0",
+    "KIND_AWS_S3_MY_BUCKET_NAME": "my.bucket"
+  },
+  "Services": {
+    "msk/events": {
+      "Capabilities": {
+        "kafka": {
+          "Outputs": [
+            "bootstrap"
+          ],
+          "Secrets": null
+        }
+      },
+      "Outputs": {
+        "bootstrap": "b-1.events.x.kafka.us-east-1.amazonaws.com:9092,b-2.events.x.kafka.us-east-1.amazonaws.com:9092"
+      },
+      "Secrets": null
+    },
+    "msk/stream": {
+      "Capabilities": {
+        "kafka": {
+          "Outputs": [
+            "bootstrap"
+          ],
+          "Secrets": null
+        }
+      },
+      "Outputs": {
+        "bootstrap": "boot-x7k2m9qa.c2.kafka-serverless.us-east-1.amazonaws.com:9098"
+      },
+      "Secrets": null
+    },
+    "rds/legacy": {
+      "Capabilities": {
+        "mysql": {
+          "Outputs": [
+            "host",
+            "port",
+            "user"
+          ],
+          "Secrets": [
+            "password"
+          ]
+        }
+      },
+      "Outputs": {
+        "host": "legacy.abc123.us-east-1.rds.amazonaws.com",
+        "port": "3306",
+        "user": "root"
+      },
+      "Secrets": {
+        "password": {
+          "Namespace": "shop",
+          "Name": "rds-legacy",
+          "Keys": [
+            "MYSQL_ROOT_PASSWORD"
+          ]
+        }
+      }
+    },
+    "rds/orders-db": {
+      "Capabilities": {
+        "postgres": {
+          "Outputs": [
+            "host",
+            "port",
+            "user"
+          ],
+          "Secrets": [
+            "password"
+          ]
+        }
+      },
+      "Outputs": {
+        "database": "orders",
+        "host": "orders-db.abc123.us-east-1.rds.amazonaws.com",
+        "port": "5432",
+        "user": "app"
+      },
+      "Secrets": {
+        "password": {
+          "Namespace": "shop",
+          "Name": "rds-orders-db",
+          "Keys": [
+            "POSTGRES_PASSWORD"
+          ]
+        }
+      }
+    }
+  },
+  "Prefix": "KIND_AWS_"
+}
