@@ -280,6 +280,23 @@ The CLI and the kind-compose plugin are unchanged by it.
 
 ## Install
 
+**The kind-compose target provider plugin is deprecated** and is published for two more releases. kind-compose 0.17
+runs a `provider: kind-aws` target itself, on kind-aws's cluster provider and its services add-on, so a project
+needs no plugin for it. To move now, name the backend in a `backends.yaml` beside `kind-compose.yml` and drop
+kind-aws from `requires.providers`:
+
+```yaml
+backends:
+  aws:
+    cluster:
+      provider: kind-aws
+      options: {config: kind-aws.yml}
+```
+
+A file that adopts an existing cluster (`kubeconfig:` and `context:`) still needs the plugin while it is published; after that, install its
+services with `kind-aws services install -context` instead. A project the plugin set up keeps tearing down through
+the plugin build it recorded.
+
 kind-compose installs it, the way Terraform installs a provider. Install kind-compose
 (`brew install blairham/tap/kind-compose`) and require kind-aws in your project's `kind-compose.yml`:
 

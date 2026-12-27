@@ -138,6 +138,7 @@ func provided(f *config.File, ns string) map[string]*targetv1.ProvidedService {
 func (*Provider) Ensure(req *targetv1.EnsureRequest, s targetv1.TargetProvider_EnsureServer) error {
 	ctx, w := s.Context(), newEventWriter(s)
 	common := req.GetCommon()
+	output.Progress(w, "warning: %s", pluginDeprecated)
 	f, err := providerFile(common)
 	if err != nil {
 		return err
@@ -153,6 +154,13 @@ func (*Provider) Ensure(req *targetv1.EnsureRequest, s targetv1.TargetProvider_E
 	}
 	return s.Send(&targetv1.Event{Event: &targetv1.Event_Result{Result: &targetv1.EnsureResult{Cluster: c}}})
 }
+
+// pluginDeprecated is what Ensure says on every up: kind-compose runs a
+// kind-aws target itself now, as a backend on the kind-aws cluster
+// provider, and this plugin is published for two more releases.
+const pluginDeprecated = "the kind-aws target provider plugin is deprecated and is published for two more releases: " +
+	"kind-compose 0.17 runs a provider: kind-aws target itself, on kind-aws's cluster provider; " +
+	"name it in backends.yaml (cluster: {provider: kind-aws, options: {config: kind-aws.yml}}) and drop it from requires.providers"
 
 // Install installs the file's data services into one namespace.
 func (*Provider) Install(req *targetv1.InstallRequest, s targetv1.TargetProvider_InstallServer) error {
