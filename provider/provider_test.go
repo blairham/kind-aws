@@ -40,7 +40,9 @@ type fakeBackend struct {
 	ownerFile func(name string) string
 	owner     string
 	calls     []string
-	mu        sync.Mutex
+	// created is the file each cluster was made from.
+	created map[string]*config.File
+	mu      sync.Mutex
 }
 
 func newFakeBackend(t *testing.T, names ...string) *fakeBackend {
@@ -75,6 +77,10 @@ func (b *fakeBackend) List() ([]string, error) {
 
 func (b *fakeBackend) Create(ctx context.Context, f *config.File, kubeconfig, image string) error {
 	b.record("create " + f.ClusterName())
+	if b.created == nil {
+		b.created = map[string]*config.File{}
+	}
+	b.created[f.ClusterName()] = f
 	if b.ownerFile != nil {
 		got, err := os.ReadFile(b.ownerFile(f.ClusterName()))
 		if err != nil || strings.TrimSpace(string(got)) != b.owner {

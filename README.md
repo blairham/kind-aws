@@ -271,6 +271,10 @@ _ = p.Grant(ctx, info.Ref, cluster.Grant{
   never deleted or adopted unless asked. The caller's kubeconfig is never read or changed.
 - `image` (option) is kind-aws's image for the add-ons. By default it is the release image of the kind-aws version
   the program was built with, or `kind-aws:dev` for an untagged build.
+- `clusterOnly` (option) leaves the file's data services out of the cluster's own instance, for a caller that installs
+  them into its own namespace with the addons module's `Services` (kind-compose's backends do).
+- `mounts` (option) are host directories mounted on every node at the same path when the cluster is made; the file's
+  `mountHome: true` adds the home directory.
 
 The CLI and the kind-compose plugin are unchanged by it.
 
