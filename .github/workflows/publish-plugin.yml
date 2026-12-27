@@ -1,13 +1,14 @@
 name: Publish plugin
 
-# Publishes each release as a kind-compose target provider, ghcr.io/blairham/kind-compose/provider/kind-aws,
-# so kind-compose resolves, verifies and pins it (blairham/plugin-registry). It
+# Publishes each release as a kind-compose provider plugin, ghcr.io/blairham/kind-compose/provider/kind-aws,
+# so kind-compose resolves, verifies and pins it (blairham/plugin-registry) for
+# `kind-compose plugin exec kind-aws`, which runs its command line. It
 # runs on the release's published event, so it runs at the tag, and its keyless
 # signature names this workflow at refs/tags/vX.Y.Z: the identity kind-compose
 # trusts. That is why it is its own workflow and not a step of release.yml,
 # which release-please runs from its push to main.
 #
-# The binaries are the release's own (the same binary is the CLI and the plugin): it waits for GoReleaser to upload the
+# The binaries are the release's own: it waits for GoReleaser to upload the
 # archives, checks them against checksums.txt, and publishes what they hold.
 # To redo a publish, run it by hand on the tag (Use workflow from: the tag);
 # publishing the same binaries again only signs what is already there.
@@ -33,7 +34,7 @@ env:
   # registry also carry Homebrew bottles, and every release a source tarball), as
   # .goreleaser.yaml names them.
   ARCHIVES: '^kind-aws_(Darwin|Linux)_(x86_64|arm64)\.tar\.gz$'
-  PROTOCOL: '1' # kind-compose's target provider ProtocolVersion (pkg/plugin)
+  PROTOCOL: '1' # kind-compose's provider protocol version (providerProtocol in its internal/plugins)
 
 jobs:
   publish:

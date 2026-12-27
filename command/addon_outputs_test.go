@@ -4,8 +4,9 @@
 package command
 
 import (
-	"maps"
-	"slices"
+	"bytes"
+	"encoding/json"
+	"os"
 	"testing"
 
 	"github.com/blairham/cluster-providers/addon"
@@ -14,11 +15,13 @@ import (
 	"github.com/blairham/kind-aws/addons/config"
 )
 
-// The services add-on offers exactly what the target provider offers
-// kind-compose, for the same file and namespace: kind-compose moves from
-// one to the other, and a project's ${KIND_AWS_...} and fragments must
-// not notice.
-func TestServicesAddonOutputsMatchTheTargetProvider(t *testing.T) {
+// The services add-on's outputs and provided services are what kind-compose
+// offers a project as ${KIND_AWS_...} and to its fragments, so they must not
+// change by accident. The golden file was written when they were pinned equal
+// to the removed target provider plugin's, so projects that moved from the
+// plugin keep the same names and values. Set KIND_AWS_UPDATE_GOLDEN=1 to
+// rewrite it after a deliberate change.
+func TestServicesAddonOutputsAreStable(t *testing.T) {
 	const ns = "shop"
 	f := &config.File{
 		Region: "us-east-1",
@@ -58,36 +61,22 @@ func TestServicesAddonOutputsMatchTheTargetProvider(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Prefix != outputPrefix {
-		t.Errorf("prefix = %q, want %q", got.Prefix, outputPrefix)
+	gotJSON, err := json.MarshalIndent(got, "", "  ")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if want := outputs(f, ns); !maps.Equal(got.Values, want) {
-		t.Errorf("values = %v\nwant     %v", got.Values, want)
+	gotJSON = append(gotJSON, '\n')
+	const golden = "testdata/services-outputs.golden.json"
+	if os.Getenv("KIND_AWS_UPDATE_GOLDEN") == "1" {
+		if werr := os.WriteFile(golden, gotJSON, 0o644); werr != nil {
+			t.Fatal(werr)
+		}
 	}
-	want := provided(f, ns)
-	if len(got.Services) != len(want) || len(want) != 4 {
-		t.Fatalf("services = %v\nwant       %v", got.Services, want)
+	want, err := os.ReadFile(golden)
+	if err != nil {
+		t.Fatal(err)
 	}
-	for name, w := range want {
-		g, ok := got.Services[name]
-		if !ok || !maps.Equal(g.Outputs, w.GetOutputs()) || len(g.Capabilities) != len(w.GetCapabilities()) {
-			t.Errorf("%s = %+v\nwant %v", name, g, w)
-			continue
-		}
-		for cname, wc := range w.GetCapabilities() {
-			gc := g.Capabilities[cname]
-			if !slices.Equal(gc.Outputs, wc.GetOutputs()) || !slices.Equal(gc.Secrets, wc.GetSecrets()) {
-				t.Errorf("%s capability %s = %+v, want %v", name, cname, gc, wc)
-			}
-		}
-		if len(g.Secrets) != len(w.GetSecrets()) {
-			t.Errorf("%s secrets = %v, want %v", name, g.Secrets, w.GetSecrets())
-		}
-		for sname, ws := range w.GetSecrets() {
-			gs := g.Secrets[sname]
-			if gs.Namespace != ws.GetNamespace() || gs.Name != ws.GetName() || !slices.Equal(gs.Keys, ws.GetKeys()) {
-				t.Errorf("%s secret %s = %+v, want %v", name, sname, gs, ws)
-			}
-		}
+	if !bytes.Equal(gotJSON, want) {
+		t.Errorf("the services add-on's outputs changed; got\n%s\nwant (%s)\n%s", gotJSON, golden, want)
 	}
 }

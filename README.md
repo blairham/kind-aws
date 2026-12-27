@@ -144,92 +144,30 @@ cluster's CA; `kind-aws install` manages it, and the services commands refuse th
 uninstall. A cluster made before instances had sections has a single block, which its next `install` turns into the
 default instance's section in place (the same rules, under a section header).
 
-## As a kind-compose target provider
+## With kind-compose
 
-The same binary is a kind-compose target provider, published as `kind-compose/provider/kind-aws`.
-kind-compose resolves, verifies and pins it, then runs it when a target names it:
+kind-compose (0.17 or later) runs a `provider: kind-aws` target itself, through kind-aws's cluster provider
+(`provider/`, below) and the addons module's services layer, so a project needs no plugin. Name the backend in a
+`backends.yaml` beside `kind-compose.yml`:
 
 ```yaml
-requires:
-  providers:
-    kind-compose/provider/kind-aws: "^0.9"
-targets:
-  local:
-    provider: kind-aws
-    config: kind-aws.yml
+backends:
+  aws:
+    cluster:
+      provider: kind-aws
+      options: {config: kind-aws.yml}
 ```
 
-- **A cluster file** (no `context:`): `up` creates the kind cluster. It mounts nothing from this
-  machine unless the file says `mountHome: true`, which mounts your home directory on every node so
-  the project's bind mounts under it work; that exposes every file in it to the cluster, so it is
-  off by default. The key is read only when `up` creates the cluster, and the CLI ignores it. It installs the cluster-wide pieces (Pod Identity,
-  ECR, ALB, ACM, the load balancer controller), then puts the file's RDS, ElastiCache, MSK and S3
-  stand-ins in the project's namespace. A cluster you made with `kind-aws create` keeps mounting
-  nothing: the provider uses an existing cluster as it is.
-  With `ecr:`, the target's `registry:` can keep its EKS value
-  (`<account>.dkr.ecr.<region>.amazonaws.com/team`): the provider tells kind-compose (0.16.0 or later;
-  older ones ignore it) to
-  push built images for each `ecr.registries` name to the ECR stand-in at `127.0.0.1:<ecr.port>`, and the
-  pods pull them under the ECR name through the nodes' mirror, so nothing is pushed to AWS.
-  On a cluster that already exists, the file's cluster sections (node groups, ECR, load balancer,
-  ...) are not applied: the cluster keeps the config it was created with, and upgrades re-install that
-  one. `up` warns naming each section that differs and the project whose config the cluster runs.
-- **A services-only file** names an existing cluster with `context:` (and optionally `kubeconfig:`,
-  relative to the file). The provider creates nothing and installs the services into the project's
-  namespace, as `kind-aws services install -context` does. The CLI's `create` and `install` refuse
-  such a file.
-  When that context is a vcluster someone else made (kind-compose-provider makes one per run),
-  `vcluster:` says so: `name`, and its host's `hostContext`, `hostKubeconfig` and `hostNamespace`.
-  Pod Identity is then made on the host, exactly as under kind-compose's `isolation: vcluster`, and
-  the vcluster must sync ServiceAccounts to its host (`sync.toHost.serviceAccounts`).
-- `down -v` uninstalls the project's services and takes the project off the cluster's users. The
-  last one out deletes a cluster the provider created (or took over, below) for projects, whichever
-  project created it: while another project or a services instance still uses it, `down -v`
-  succeeds and leaves it running. A cluster made by `kind-aws create` and one a services-only file
-  adopts are never deleted. Who uses a cluster is recorded in it: the `kind-aws-owner` ConfigMap in
-  the `kind-aws` namespace (its creator, how it came to be the provider's, its users, mounts and the
-  kind-aws version of its components), and a `kind-aws-project` ConfigMap beside each instance.
-- **Taking over a cluster made by `kind-aws create`**: with `takeOwnership: true` in the file, `up`
-  records the project as the creator of an existing cluster that has no `kind-aws-owner` record,
-  provided the file's cluster sections (node groups, ECR, load balancer, ...) match what the cluster
-  was installed with; it is refused otherwise, naming the sections that differ. From then on the
-  cluster is the provider's: a newer kind-aws upgrades its components from the installed config
-  (its own instance's data services included), it still mounts nothing, and the last project out
-  deletes it. The CLI ignores the key.
-- **Pod Identity**: on a cluster kind-aws made (by the provider or by `kind-aws create`), the file's
-  `podIdentity:` entries become runtime associations, as `kind-aws pod-identity create` makes, so a
-  pod with the service account gets its own session exactly as on EKS. Its `AWS_ENDPOINT_URL_S3` is
-  the project's own S3, and the project's S3 and RDS IAM accept those sessions as well as the
-  instance's static keys. An entry may instead grant buckets in another project's S3 on the same
-  cluster, as separate workloads in one AWS account share buckets, by naming that instance in
-  `s3Endpoint` (the project needs no `s3:` of its own); its grants apply there as they would at home:
+The cluster is made from the file's cluster sections, and the file's RDS, ElastiCache, MSK and S3 stand-ins go into
+the project's namespace. kind-compose's own documentation describes ownership, mounts and teardown.
 
-  ```yaml
-  podIdentity:
-    - namespace: login
-      serviceAccount: app
-      roleArn: arn:aws:iam::111122223333:role/login
-      s3: { read: [shared] }
-      s3Endpoint: http://s3.platform.svc.cluster.local:8333   # the platform project's instance
-  ```
+The kind-compose target provider plugin this binary used to serve was removed. A file that adopts an existing
+cluster by `context:` runs on kind-compose's existing-cluster backend with its data services. For any other cluster,
+install the services with `kind-aws services install -context`. A project that an earlier release of the plugin set up
+must be torn down with that release (`kind-compose down -v` on kind-compose 0.17) before it moves.
 
-  A project that runs S3 makes the cluster's session key on its first install, even before any
-  association exists, so its S3 accepts the sessions other projects' associations bring later. The associations a project made are listed in its `kind-aws-project`
-  ConfigMap: a re-install replaces them, `down -v` deletes them, and one somebody else made for the
-  same service account is refused. On any other cluster the static keys stand in.
-  Install makes each entry's service account in the project's namespace if it is missing (compose has
-  no way to declare one), and `down -v` deletes the ones it made. Under `isolation: vcluster` the
-  services go into the vcluster and the associations are made on its host, for the copy of each
-  service account the vcluster syncs there (kind-compose's `pkg/vcluster.HostName`), which is the one
-  its pods run as: the host's webhook and agent need to know nothing about vclusters. Those pods
-  are given the project's own STS (the cluster's is not resolvable in a vcluster), and the project's
-  STS and RDS IAM hold the sessions under the host copy's name, which is the name a session carries.
-- `describe` names where each service keeps its credentials (the RDS master password, an
-  ElastiCache AUTH token, MSK's SCRAM users) and the instance's CA, as Secrets in the project's
-  namespace. It never shows a credential's value.
-- When a newer kind-aws ensures a shared cluster, it upgrades the cluster-wide pieces from the file
-  the cluster was installed from (its `kind-aws-config` Secret), never from the file of whichever
-  project ensures it next.
+What a project sees is unchanged from the plugin's (`TestServicesAddonOutputsAreStable` pins it):
+
 - The compose files may interpolate the file's names: `KIND_AWS_RDS_<ID>_ENDPOINT` and `_PORT`,
   `KIND_AWS_ELASTICACHE_<ID>_PRIMARY_ENDPOINT` and `_READER_ENDPOINT`, `KIND_AWS_MSK_<NAME>_BOOTSTRAP`
   `KIND_AWS_S3_<BUCKET>_NAME` and `KIND_AWS_S3_ENDPOINT` (the project's in-cluster S3, from the
@@ -276,29 +214,14 @@ _ = p.Grant(ctx, info.Ref, cluster.Grant{
 - `mounts` (option) are host directories mounted on every node at the same path when the cluster is made; the file's
   `mountHome: true` adds the home directory.
 
-The CLI and the kind-compose plugin are unchanged by it.
+The CLI is unchanged by it.
 
 ## Install
 
-**The kind-compose target provider plugin is deprecated** and is published for two more releases. kind-compose 0.17
-runs a `provider: kind-aws` target itself, on kind-aws's cluster provider and its services add-on, so a project
-needs no plugin for it. To move now, name the backend in a `backends.yaml` beside `kind-compose.yml` and drop
-kind-aws from `requires.providers`:
-
-```yaml
-backends:
-  aws:
-    cluster:
-      provider: kind-aws
-      options: {config: kind-aws.yml}
-```
-
-A file that adopts an existing cluster (`kubeconfig:` and `context:`) still needs the plugin while it is published; after that, install its
-services with `kind-aws services install -context` instead. A project the plugin set up keeps tearing down through
-the plugin build it recorded.
-
-kind-compose installs it, the way Terraform installs a provider. Install kind-compose
-(`brew install blairham/tap/kind-compose`) and require kind-aws in your project's `kind-compose.yml`:
+kind-compose installs the kind-aws command line, the way Terraform installs a provider. A project that runs on
+kind-aws does not need this ([With kind-compose](#with-kind-compose)); it is for running kind-aws's own commands.
+Install kind-compose (`brew install blairham/tap/kind-compose`) and require kind-aws in your project's
+`kind-compose.yml`:
 
 ```yaml
 requires:
