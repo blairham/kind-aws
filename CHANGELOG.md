@@ -8,6 +8,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Pre-stable releases (`v0.x.y`)
 make no API-stability promise.
 
+## [0.23.0](https://github.com/blairham/kind-aws/compare/v0.22.0...v0.23.0) (2026-12-27)
+
+
+### ⚠ BREAKING CHANGES
+
+* **command:** kind-aws no longer serves kind-compose's target provider contract. It was removed early, because kind-compose 0.18 dropped the protocol; the "two more releases" notice from #174 never shipped in a release. Earlier plugin versions stay in the registry, so projects pinned to kind-compose 0.17 keep working.
+
+### Added
+
+* **command:** deprecate the kind-compose target provider plugin ([#174](https://github.com/blairham/kind-aws/issues/174)) ([105de83](https://github.com/blairham/kind-aws/commit/105de837204b74aab0fd12055a64afe132385ab3))
+* **command:** remove the kind-compose target provider plugin ([#179](https://github.com/blairham/kind-aws/issues/179)) ([ac7d46e](https://github.com/blairham/kind-aws/commit/ac7d46e3957d1c5e8e9c2203bf3225b902869356)), closes [#178](https://github.com/blairham/kind-aws/issues/178)
+
 ## [0.22.0](https://github.com/blairham/kind-aws/compare/v0.21.1...v0.22.0) (2026-12-27)
 
 
