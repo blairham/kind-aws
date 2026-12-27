@@ -25,9 +25,11 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # The plugin-registry release that publishes; go.sum's checksum database
-  # pins its content.
-  PLUGIN_REGISTRY: github.com/blairham/plugin-registry/cmd/plugin-registry@v0.4.2
+  # The plugin-registry release that publishes; the Go checksum database
+  # pins its content. The annotation is the format of Renovate's
+  # customManagers:githubActionsVersions preset.
+  # renovate: datasource=go depName=github.com/blairham/plugin-registry
+  PLUGIN_REGISTRY_VERSION: v0.4.3
   ADDRESS: blairham/kind-compose/provider/kind-aws
   BINARY: kind-aws
   # The plugin's archives among the release's assets (releases before the
@@ -111,7 +113,7 @@ jobs:
             tar -xzf "dist/$a" -C "$dir" "$BINARY"
             args+=("-binary=$os/$arch=$dir/$BINARY")
           done
-          go run "$PLUGIN_REGISTRY" publish -to=ghcr.io -address="$ADDRESS" \
+          go run "github.com/blairham/plugin-registry/cmd/plugin-registry@$PLUGIN_REGISTRY_VERSION" publish -to=ghcr.io -address="$ADDRESS" \
             -version="$TAG" -protocol="$PROTOCOL" "${args[@]}"
 
       # The index picks the version up on its schedule regardless; this only
