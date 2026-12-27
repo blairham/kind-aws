@@ -69,6 +69,15 @@ type Options struct {
 	// of the kind-aws version this program was built with, or kind-aws:dev
 	// for an untagged build (make image builds it).
 	Image string `yaml:"image" long:"image" value-name:"REF" description:"kind-aws image for the add-ons"`
+	// ClusterOnly leaves the Config's data services (its rds, elasticache,
+	// msk and s3 sections and the podIdentity grants on them) out of the
+	// cluster's own instance, for a caller that installs them into its own
+	// namespace with the addons module's Services, as kind-compose does.
+	ClusterOnly bool `yaml:"clusterOnly" long:"cluster-only" description:"leave the data services out of the cluster's own instance"`
+	// Mounts are host directories mounted on every node at the same path,
+	// fixed when the cluster is made. The Config's mountHome: adds the home
+	// directory. Each must be an absolute path.
+	Mounts []string `yaml:"mounts" long:"mount" value-name:"DIR" description:"host directory to mount on every node at the same path (repeatable)"`
 }
 
 // Driver returns the driver that registers the provider.
@@ -112,6 +121,11 @@ func New(o Options, s cluster.Settings) (cluster.Provider, error) {
 		}
 		base = f
 	}
+	for _, m := range o.Mounts {
+		if !filepath.IsAbs(m) {
+			problems = append(problems, fmt.Sprintf("mount %q is not an absolute path", m))
+		}
+	}
 	if problems != nil {
 		return nil, &cluster.OptionsError{Provider: Name(), Problems: problems}
 	}
@@ -119,7 +133,9 @@ func New(o Options, s cluster.Settings) (cluster.Provider, error) {
 	if image == "" {
 		image = defaultImage()
 	}
-	return newProvider(s, base, image, kindBackend{}), nil
+	p := newProvider(s, base, image, kindBackend{})
+	p.clusterOnly, p.mounts = o.ClusterOnly, slices.Clone(o.Mounts)
+	return p, nil
 }
 
 // lookupIn looks a variable up in env, a list of "KEY=value".
@@ -135,7 +151,7 @@ func lookupIn(env []string) func(string) string {
 }
 
 func newProvider(s cluster.Settings, base *config.File, image string, b backend) *provider {
-	return &provider{settings: s, base: base, image: image, b: b}
+	return &provider{settings: s, base: base, image: image, b: b, home: os.UserHomeDir}
 }
 
 type provider struct {
@@ -144,6 +160,11 @@ type provider struct {
 	base     *config.File
 	image    string
 	settings cluster.Settings
+	// clusterOnly and mounts are Options' ClusterOnly and Mounts; home
+	// is the home directory mountHome: mounts.
+	home        func() (string, error)
+	mounts      []string
+	clusterOnly bool
 }
 
 func (*provider) Name() string { return Name() }
@@ -206,7 +227,24 @@ func (p *provider) file(ref cluster.Ref) (*config.File, error) {
 	if err != nil {
 		return nil, &cluster.OptionsError{Provider: Name(), Problems: []string{err.Error()}}
 	}
-	return f, nil
+	return f, p.shape(f)
+}
+
+// shape applies Options to the file a cluster is made from: the data
+// services left out with ClusterOnly, and the host mounts.
+func (p *provider) shape(f *config.File) error {
+	if p.clusterOnly {
+		f.RDS, f.ElastiCache, f.MSK, f.MSKServerless, f.S3, f.PodIdentity = nil, nil, nil, nil, nil, nil
+	}
+	f.HostMounts = slices.Clone(p.mounts)
+	if f.MountHome {
+		h, err := p.home()
+		if err != nil {
+			return fmt.Errorf("kind-aws: mountHome: %w", err)
+		}
+		f.HostMounts = append(f.HostMounts, h)
+	}
+	return nil
 }
 
 func (p *provider) exists(name string) (bool, error) {
