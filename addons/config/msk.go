@@ -34,7 +34,8 @@ const (
 
 // MSK is one Amazon MSK provisioned cluster, reached by its real broker
 // names and ports. The fields are aws_msk_cluster's arguments in camelCase
-// (CreateCluster's, nested as Terraform nests them; README maps each one),
+// (CreateCluster's, nested as Terraform nests them; docs/reference/msk.md
+// maps each one),
 // and so are the rules Validate enforces:
 // https://docs.aws.amazon.com/msk/1.0/apireference/clusters.html
 //

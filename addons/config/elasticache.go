@@ -20,7 +20,7 @@ const DefaultCachePort = 6379
 // configurationEndpoint; elasticachecluster.go), reached by its real
 // endpoint names. The fields are
 // CreateReplicationGroup's, and Terraform's aws_elasticache_replication_group
-// arguments in camelCase (README maps each one), and so are the rules
+// arguments in camelCase (docs/reference/elasticache.md maps each one), and so are the rules
 // Validate enforces:
 // https://docs.aws.amazon.com/AmazonElastiCache/latest/APIReference/API_CreateReplicationGroup.html
 //
