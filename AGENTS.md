@@ -2,8 +2,8 @@
 
 A local AWS. Today: a kind cluster shaped like EKS (node groups, Pod Identity, ECR, ALB, ACM, metrics-server), with
 stand-ins for RDS, ElastiCache, MSK, S3 and STS; and the services layer, which installs the data services (RDS,
-ElastiCache, MSK, S3) into any cluster as a namespaced instance (`kind-aws services`). README.md describes what each
-stand-in does. The parent `AGENTS.md` (blairham) applies.
+ElastiCache, MSK, S3) into any cluster as a namespaced instance (`kind-aws services`). README.md is the overview;
+`docs/reference/` describes what each stand-in does (`docs/README.md` indexes it). The parent `AGENTS.md` (blairham) applies.
 
 The repository is `blairham/kind-aws`, public, renamed from `blairham/kind-eks` (#28; GitHub redirects the old URLs).
 It is governed by the `blairham/.github` baseline like the other public Go tools: `make sync REPO=kind-aws` there
@@ -129,7 +129,7 @@ is always generated under `kind-aws`.
   whether a bucket was made. `s3 sync` goes through `kube.Client.Forward`. An S3 grant without an `s3:` section is accepted by `LoadServices`: kind-compose-provider's
   files carry grants for the host cluster's S3.
 - `addons/config/elasticache.go` — the ElastiCache stand-in's config: `aws_elasticache_replication_group`'s
-  arguments in camelCase (README maps each one, for a future `kind-aws import` from `terraform show -json`), AWS's
+  arguments in camelCase (docs/reference/elasticache.md maps each one, for a future `kind-aws import` from `terraform show -json`), AWS's
   rules (cited in the code), and `cacheVersions`, the engine versions ElastiCache offers, each with its pinned image.
   A version AWS adds goes there with the image that stands in for it.
 - `addons/stack/elasticachecluster.go` (config: `addons/config/elasticachecluster.go`) — cluster mode enabled

@@ -8,7 +8,7 @@ request -- both are non-negotiable.
 kind-aws's promise is that a workload written for EKS runs unchanged on it: the same node labels and taints, storage
 class names, load balancer class, RDS hostname, bucket names and Pod Identity contract. A stand-in that answers
 differently from the AWS service it replaces needs a design discussion in an issue first; where it cannot match AWS
-(IAM policy, TLS, credential expiry), the README says so rather than the stand-in pretending. And kind-aws must
+(IAM policy, TLS, credential expiry), the docs say so rather than the stand-in pretending. And kind-aws must
 never change the current kube context, or touch a cluster, container or kubeconfig entry it did not create. See
 [`SECURITY.md`](SECURITY.md).
 

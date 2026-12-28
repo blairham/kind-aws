@@ -105,6 +105,6 @@ In scope, among others:
 - a port published on an address other than `loadBalancer.address`;
 - a state file or kubeconfig created readable by other users.
 
-Out of scope: the stand-ins being weaker than AWS by design, as listed at the top and in the README (long-lived
+Out of scope: the stand-ins being weaker than AWS by design, as listed at the top and in the docs (long-lived
 keys, no IAM policy beyond bucket read and write, no TLS to the stand-ins), and what your own workloads do inside
 the cluster.
