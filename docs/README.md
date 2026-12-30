@@ -1,5 +1,10 @@
 # kind-aws docs
 
+> kind-aws has moved to [localcloud-io/localcloud-aws](https://github.com/localcloud-io/localcloud-aws). These docs
+> describe kind-aws's last release; the current ones are
+> [localcloud-aws's eks docs](https://github.com/localcloud-io/localcloud-aws/tree/main/docs/eks), and
+> [the README](../README.md#migration) says how to move.
+
 ## Using it
 
 | Doc | What it covers |

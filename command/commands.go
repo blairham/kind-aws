@@ -151,6 +151,13 @@ func RunCustom(args []string, in io.Reader, out, errOut io.Writer) int {
 	return RunAs(Name, args, in, out, errOut)
 }
 
+// movedNotice is the line every command people run prints to stderr first:
+// kind-aws has moved to localcloud-aws, and this is its last release. It goes
+// to stderr only, so stdout, exit codes and -json output stay as they were.
+// The hidden commands, the image's own processes, do not print it.
+const movedNotice = "kind-aws has moved to localcloud-io/localcloud-aws; " +
+	"see https://github.com/blairham/kind-aws#readme to migrate"
+
 // RunAs runs the command line with the given streams, its help and messages
 // naming app.
 func RunAs(app string, args []string, in io.Reader, out, errOut io.Writer) int {
@@ -178,6 +185,9 @@ func RunAs(app string, args []string, in io.Reader, out, errOut io.Writer) int {
 		}
 	}
 	args = hoistGlobals(args, commands)
+	if len(args) == 0 || !hidden(args[0]) {
+		_, _ = fmt.Fprintln(errOut, movedNotice) //nolint:errcheck // a notice; the command still runs
+	}
 	c := &cli.CLI{
 		Name:           app,
 		Version:        Version,
