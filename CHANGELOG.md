@@ -8,6 +8,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Pre-stable releases (`v0.x.y`)
 make no API-stability promise.
 
+## [0.24.0](https://github.com/blairham/kind-aws/compare/v0.23.0...v0.24.0) (2026-12-30)
+
+
+### Added
+
+* point kind-aws at localcloud-aws, its new home ([#191](https://github.com/blairham/kind-aws/issues/191)) ([2074e06](https://github.com/blairham/kind-aws/commit/2074e0637b42a1332e3023a6646ea4e0d3f10287)), closes [#190](https://github.com/blairham/kind-aws/issues/190)
+
 ## [0.23.0](https://github.com/blairham/kind-aws/compare/v0.22.0...v0.23.0) (2026-12-27)
 
 
